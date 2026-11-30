@@ -369,6 +369,9 @@ namespace cAlgo.Robots
         private int _ordersPlaced;
         private int _ordersFailed;
 
+	private int _pendingOrdersReplaced;
+	private int _pendingReplacementFailures;
+
         private int _liquidityTargetCount;
         private int _fallbackTargetCount;
         private int _breakEvenCount;
@@ -494,6 +497,8 @@ namespace cAlgo.Robots
             Print("Mitigated OB rejected: {0}", _mitigatedObRejected);
             Print("Orders placed: {0}", _ordersPlaced);
             Print("Orders failed: {0}", _ordersFailed);
+Print("Pending orders replaced: {0}", _pendingOrdersReplaced);
+Print("Pending replacement failures: {0}", _pendingReplacementFailures);
             Print("----------------------------------------");
             Print("Liquidity targets selected: {0}", _liquidityTargetCount);
             Print("Fallback RR targets: {0}", _fallbackTargetCount);
@@ -695,13 +700,15 @@ namespace cAlgo.Robots
             _lastLtfBarTime = currentLtfTime;
             _diagnosticBars++;
 
-            if (HasExposure())
-            {
-                // Preserve the Sweep drawing while its pending order / position exists.
-                ResetSetup(true);
-                PrintDiagnosticsIfDue();
-                return;
-            }
+            // An open position blocks new setups.
+// A pending order does NOT block scanning:
+// a newer valid setup may replace the waiting order.
+if (HasOpenPosition())
+{
+    ResetSetup(true);
+    PrintDiagnosticsIfDue();
+    return;
+}
 
             if (_direction != 0 &&
                 _sweepLtfIndex >= 0 &&
@@ -1014,6 +1021,9 @@ namespace cAlgo.Robots
             Print("Mitigated OB rejected: {0}", _mitigatedObRejected);
             Print("Orders placed: {0}", _ordersPlaced);
             Print("Orders failed: {0}", _ordersFailed);
+	Print("Pending orders replaced: {0}", _pendingOrdersReplaced);
+	Print("Pending replacement failures: {0}", _pendingReplacementFailures);
+
             Print("Liquidity targets: {0}", _liquidityTargetCount);
             Print("Fallback RR targets: {0}", _fallbackTargetCount);
             Print("Break-even activations: {0}", _breakEvenCount);
@@ -1960,35 +1970,43 @@ private bool WasLiquidityLevelPreviouslyBreached(
     int lastPivot = htfIndex - SwingStrength - 1;
 
     // MAJOR SWING
-    int swingHighIndex = FindMajorSwingHigh(
-        _htf, from, lastPivot);
+    // MAJOR SWING
+// Check every confirmed major swing, not only the newest one.
+// This allows the selector to skip previously consumed levels
+// and select the next available liquidity pool.
 
-    int swingLowIndex = FindMajorSwingLow(
-        _htf, from, lastPivot);
-
-    if (bullish && swingLowIndex >= 0 &&
-        swingLowIndex + SwingStrength < htfIndex)
+if (bullish)
+{
+    for (int i = lastPivot; i >= from; i--)
     {
-        int validFrom = swingLowIndex + SwingStrength + 1;
+        if (!IsMajorLow(_htf, i, SwingStrength))
+            continue;
+
+        int validFrom = i + SwingStrength + 1;
 
         consider(
-            _htf.LowPrices[swingLowIndex],
+            _htf.LowPrices[i],
             LiquiditySource.MajorSwing,
-            swingLowIndex,
+            i,
             validFrom);
     }
-
-    if (!bullish && swingHighIndex >= 0 &&
-        swingHighIndex + SwingStrength < htfIndex)
+}
+else
+{
+    for (int i = lastPivot; i >= from; i--)
     {
-        int validFrom = swingHighIndex + SwingStrength + 1;
+        if (!IsMajorHigh(_htf, i, SwingStrength))
+            continue;
+
+        int validFrom = i + SwingStrength + 1;
 
         consider(
-            _htf.HighPrices[swingHighIndex],
+            _htf.HighPrices[i],
             LiquiditySource.MajorSwing,
-            swingHighIndex,
+            i,
             validFrom);
     }
+}
 
     // PDH / PDL
     if (UsePdhPdl)
@@ -2228,10 +2246,10 @@ private bool WasLiquidityLevelPreviouslyBreached(
 
             _lastHtfBarTime = htfTime;
 
-            // An active setup must not block detection of a newer sweep.
-            // Open positions or pending exposure still block new setups.
-            if (HasExposure())
-                return;
+           // Open positions block new setups.
+// Existing pending orders are allowed while searching for a replacement.
+if (HasOpenPosition())
+    return;
 
             double candleHigh = _htf.HighPrices[htfIndex];
             double candleLow = _htf.LowPrices[htfIndex];
@@ -3051,12 +3069,12 @@ private bool WasLiquidityLevelPreviouslyBreached(
                 return;
             }
 
-            if (HasExposure())
-            {
-                Print("ORDER BLOCKED: Existing exposure.");
-                ResetSetup();
-                return;
-            }
+            if (HasOpenPosition())
+{
+    Print("ORDER BLOCKED: Existing open position.");
+    ResetSetup(true);
+    return;
+}
 
             double entry, stopLoss, stopLossPips;
             double requiredMinimumStopLoss, maximumStopLossPips;
@@ -3249,13 +3267,69 @@ private bool WasLiquidityLevelPreviouslyBreached(
             Print("Expiration: {0}", expiration);
             Print("========================================");
 
-            // Save the exact structural SL before order submission so it remains
-            // available after ResetSetup() and when the pending order becomes a position.
-            _expectedStopLoss = stopLoss;
-            _expectedStopLossTradeType = tradeType;
-            _hasExpectedStopLoss = true;
+            // REPLACE EXISTING PENDING ORDERS ONLY AFTER THE NEW SETUP
+// HAS PASSED ALL VALIDATION AND ITS PARAMETERS ARE READY.
 
-            var result = PlaceLimitOrder(
+var existingPendingOrders = PendingOrders
+    .Where(order =>
+        order.SymbolName == SymbolName &&
+        order.Label == BotLabel)
+    .ToArray();
+
+int cancelledOldOrders = 0;
+bool cancellationFailed = false;
+
+foreach (var oldOrder in existingPendingOrders)
+{
+    Print("REPLACEMENT: Cancelling old pending order {0}. Direction: {1}",
+        oldOrder.Id, oldOrder.TradeType);
+
+    var cancelResult = CancelPendingOrder(oldOrder);
+
+    if (cancelResult.IsSuccessful)
+    {
+        cancelledOldOrders++;
+
+        Print("REPLACEMENT: Old pending order {0} cancelled successfully.",
+            oldOrder.Id);
+    }
+    else
+    {
+        cancellationFailed = true;
+
+        Print("REPLACEMENT ERROR: Could not cancel old pending order {0}: {1}",
+            oldOrder.Id, cancelResult.Error);
+    }
+}
+
+// Never submit a new order if an old order could not be cancelled.
+// This prevents unintended simultaneous pending orders.
+if (cancellationFailed)
+{
+    _pendingReplacementFailures++;
+
+    Print("REPLACEMENT ABORTED: At least one old pending order remains.");
+
+    // Preserve the old expected SL because an old order may still exist.
+    ResetSetup(true);
+    return;
+}
+
+// Save the new exact structural SL before submitting the replacement.
+_expectedStopLoss = stopLoss;
+_expectedStopLossTradeType = tradeType;
+_hasExpectedStopLoss = true;
+
+var result = PlaceLimitOrder(
+    tradeType,
+    SymbolName,
+    volume,
+    entry,
+    BotLabel,
+    stopLoss,
+    takeProfitPrice,
+    ProtectionType.Absolute,
+    expiration);
                 tradeType,
                 SymbolName,
                 volume,
@@ -3267,21 +3341,47 @@ private bool WasLiquidityLevelPreviouslyBreached(
                 expiration);
 
             if (result.IsSuccessful)
-            {
-                _ordersPlaced++;
-                DrawTradePlanVisualization(entry, stopLoss, takeProfitPrice, tradeType);
-                Print("LIMIT ORDER PLACED SUCCESSFULLY.");
-                _retainedSweepVisualizationTime = _sweepCandleTime;
-                ResetSetup(true);
-            }
-            else
-            {
-                _ordersFailed++;
-                _hasExpectedStopLoss = false;
-                _expectedStopLoss = double.NaN;
-                Print("ORDER FAILED: {0}", result.Error);
-                ResetSetup();
-            }
+{
+    _ordersPlaced++;
+    _pendingOrdersReplaced += cancelledOldOrders;
+
+    DrawTradePlanVisualization(entry, stopLoss, takeProfitPrice, tradeType);
+
+    if (cancelledOldOrders > 0)
+    {
+        Print("PENDING ORDER REPLACED SUCCESSFULLY.");
+        Print("Old orders cancelled: {0}", cancelledOldOrders);
+        Print("New order ID: {0}", result.PendingOrder.Id);
+    }
+    else
+    {
+        Print("LIMIT ORDER PLACED SUCCESSFULLY.");
+    }
+
+    _retainedSweepVisualizationTime = _sweepCandleTime;
+    ResetSetup(true);
+}
+else
+{
+    _ordersFailed++;
+
+    if (cancelledOldOrders > 0)
+    {
+        _pendingReplacementFailures++;
+
+        Print("CRITICAL: Old pending order was cancelled, but replacement failed.");
+        Print("New order error: {0}", result.Error);
+    }
+    else
+    {
+        Print("ORDER FAILED: {0}", result.Error);
+    }
+
+    _hasExpectedStopLoss = false;
+    _expectedStopLoss = double.NaN;
+
+    ResetSetup();
+}
         }
 
         // Cancel an unfilled pending entry when the latest closed HTF structure
@@ -3368,6 +3468,14 @@ private bool WasLiquidityLevelPreviouslyBreached(
                         order.Id, result.Error);
             }
         }
+
+	// Checks only open positions belonging to this cBot.
+	private bool HasOpenPosition()
+	{
+    return Positions.Any(position =>
+        position.SymbolName == SymbolName &&
+        position.Label == BotLabel);
+}
 
         // EXPOSURE
         private bool HasExposure()
