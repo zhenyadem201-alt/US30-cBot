@@ -1,0 +1,81 @@
+﻿US30 ICT v1.9.2 — DIAGNOSTIC ANALYSIS
+Input log: C:\Users\zhenyademin\Documents\cAlgo\Data\cBots\US30ICTNEWVERSION\8adff9e1-34cd-4a1d-b9ff-78e9923a499f-Default\Backtesting\log.txt
+Lifecycle events parsed: 227426
+Unique SetupIDs: 231
+
+EVENT COUNTS
+ENTRY_SCAN_BLOCKED: 481
+EQUITY_PROTECTION_TRIGGERED: 4
+FVG_DETECTED: 6
+LIQUIDITY_TARGET_FALLBACK: 36
+MSS_CHECK_REJECTED: 1600
+MSS_CONFIRMED: 37
+OB_CHECK_REJECTED: 1
+OB_SELECTED: 36
+ORDER_GEOMETRY_VALIDATED: 36
+ORDER_PLAN_FINAL: 36
+PENDING_CANCEL_INTENT: 7
+PENDING_FILLED: 22
+PENDING_PLACED: 36
+PENDING_TERMINAL: 14
+POSITION_CLOSED: 21
+POSITION_MODIFIED_EVENT: 98
+POSITION_REGISTERED: 22
+SETUP_STAGE_END: 231
+SHADOW_SWEEP_BLOCKED: 931
+SWEEP_ACCEPTED: 231
+SWEEP_CANDIDATE: 231
+SWEEP_INVALIDATED: 135
+TRAILING_SKIPPED: 111537
+TRAILING_STOP_UPDATED: 98
+TRAILING_TRIGGER_REACHED: 111539
+
+MOST FREQUENT STAGE / REASON EVENTS
+POSITION_MANAGEMENT / TRAILING_TRIGGER_REACHED: 111539
+POSITION_MANAGEMENT / TRAILING_SKIPPED: 111537
+MSS / BODY_BELOW_AVERAGE_AND_ATR: 1178
+PRE_ENTRY_GATE / OUTSIDE_SESSION: 877
+GLOBAL_GUARD / EQUITY_PROTECTION: 481
+SWEEP / DETECTED: 231
+SWEEP / PASSED: 231
+SWEEP / TICK_EXTREME_BREACH: 135
+SETUP / TICK_INVALIDATION: 135
+MSS / BODY_BELOW_ATR_MINIMUM: 99
+POSITION_MANAGEMENT / TRAILING_STOP_UPDATED: 98
+POSITION_PROTECTION / SL: 98
+MSS / NO_POST_SWEEP_PIVOT_WINDOW: 90
+MSS / BEARISH_DISPLACEMENT_CANDLE_NOT_BEARISH: 57
+MSS / BULLISH_DISPLACEMENT_CANDLE_NOT_BULLISH: 56
+SETUP / RESET_UNCLASSIFIED: 41
+MSS / PASSED: 37
+ORDER_BLOCK / PASSED: 36
+RISK_AND_GEOMETRY / PASSED: 36
+TAKE_PROFIT / NO_VALID_LIQUIDITY_TARGET: 36
+RISK_AND_EXECUTION / PASSED: 36
+PENDING / PENDING_ORDER_PLACED: 36
+PENDING / PLACED: 35
+MSS / NO_CONFIRMED_POST_SWEEP_INTERNAL_LOW: 27
+MSS / CLOSE_DID_NOT_BREAK_INTERNAL_LOW_MINUS_BUFFER: 26
+MSS / BODY_BELOW_AVERAGE_MULTIPLIER: 24
+POSITION / OPEN: 22
+PENDING_TO_POSITION / FILLED: 22
+MSS / CLOSE_DID_NOT_BREAK_INTERNAL_HIGH_PLUS_BUFFER: 22
+MSS / NO_CONFIRMED_POST_SWEEP_INTERNAL_HIGH: 21
+
+WHAT TO INVESTIGATE
+- MSS / BODY_BELOW_AVERAGE_AND_ATR: 1178 event(s). MSS: compare BodyPips with RequiredAverageBodyPips and RequiredATRBodyPips. If many misses are marginal, test DisplacementMultiplier and DisplacementAtrMultiplier separately; do not loosen both in one run.
+- MSS / BODY_BELOW_AVERAGE_MULTIPLIER: 24 event(s). MSS: review DisplacementMultiplier against BodyPips and RequiredAverageBodyPips.
+- MSS / BODY_BELOW_ATR_MINIMUM: 99 event(s). MSS: review DisplacementAtrTimeframe, DisplacementAtrPeriod and DisplacementAtrMultiplier; compare actual ATR/body values first.
+- MSS / CLOSE_DID_NOT_BREAK_INTERNAL_HIGH_PLUS_BUFFER: 22 event(s). MSS BUY: compare Close, Structure and BreakBufferPips. Review LtfLookback, InternalSwingStrength and MssBreakBufferAtrMultiplier.
+- MSS / CLOSE_DID_NOT_BREAK_INTERNAL_LOW_MINUS_BUFFER: 26 event(s). MSS SELL: compare Close, Structure and BreakBufferPips. Review LtfLookback, InternalSwingStrength and MssBreakBufferAtrMultiplier.
+- MSS / NO_CONFIRMED_POST_SWEEP_INTERNAL_HIGH: 21 event(s). MSS BUY: review whether a confirmed post-Sweep pivot exists in the allowed window; inspect InternalSwingStrength and LtfLookback.
+- MSS / NO_CONFIRMED_POST_SWEEP_INTERNAL_LOW: 27 event(s). MSS SELL: review whether a confirmed post-Sweep pivot exists in the allowed window; inspect InternalSwingStrength and LtfLookback.
+- PENDING / EXPIRED: 7 event(s). Pending expired: inspect InitialDistancePips and BestApproachPips. Large best distance suggests entry placement/OB depth; very small distance suggests the order approached entry but was not filled.
+- Position management: 11 losing close(s) had positive MFE. Review whether BE/trailing/TP rules allowed favorable excursion to turn into a loss; inspect BREAK_EVEN_* and TRAILING_* events for those SetupIDs.
+
+IMPORTANT INTERPRETATION NOTES
+- SetupID=0 means the event could not be linked to a known setup (commonly after a cBot restart or recovery of an existing order/position).
+- SHADOW_SWEEP_BLOCKED is an observation only; it is not an activated trade setup.
+- Repeated MSS_CHECK_REJECTED rows are repeated bar checks for one setup, not separate unique setups.
+- MFE/MAE are tracked only while this cBot instance observes the open position; restart gaps can make them incomplete.
+- Use setup_lifecycle.csv for one row per unique SetupID and lifecycle_events.csv for the exact event timeline.
