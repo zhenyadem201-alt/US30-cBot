@@ -1960,35 +1960,43 @@ private bool WasLiquidityLevelPreviouslyBreached(
     int lastPivot = htfIndex - SwingStrength - 1;
 
     // MAJOR SWING
-    int swingHighIndex = FindMajorSwingHigh(
-        _htf, from, lastPivot);
+    // MAJOR SWING
+// Check every confirmed major swing, not only the newest one.
+// This allows the selector to skip previously consumed levels
+// and select the next available liquidity pool.
 
-    int swingLowIndex = FindMajorSwingLow(
-        _htf, from, lastPivot);
-
-    if (bullish && swingLowIndex >= 0 &&
-        swingLowIndex + SwingStrength < htfIndex)
+if (bullish)
+{
+    for (int i = lastPivot; i >= from; i--)
     {
-        int validFrom = swingLowIndex + SwingStrength + 1;
+        if (!IsMajorLow(_htf, i, SwingStrength))
+            continue;
+
+        int validFrom = i + SwingStrength + 1;
 
         consider(
-            _htf.LowPrices[swingLowIndex],
+            _htf.LowPrices[i],
             LiquiditySource.MajorSwing,
-            swingLowIndex,
+            i,
             validFrom);
     }
-
-    if (!bullish && swingHighIndex >= 0 &&
-        swingHighIndex + SwingStrength < htfIndex)
+}
+else
+{
+    for (int i = lastPivot; i >= from; i--)
     {
-        int validFrom = swingHighIndex + SwingStrength + 1;
+        if (!IsMajorHigh(_htf, i, SwingStrength))
+            continue;
+
+        int validFrom = i + SwingStrength + 1;
 
         consider(
-            _htf.HighPrices[swingHighIndex],
+            _htf.HighPrices[i],
             LiquiditySource.MajorSwing,
-            swingHighIndex,
+            i,
             validFrom);
     }
+}
 
     // PDH / PDL
     if (UsePdhPdl)
