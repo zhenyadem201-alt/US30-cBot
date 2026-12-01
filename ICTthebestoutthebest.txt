@@ -41,7 +41,7 @@ namespace cAlgo.Robots
     }
 
     [Robot(TimeZone = TimeZones.UTC, AccessRights = AccessRights.None)]
-    public class LiquiditySweepMSS_ICT_Balanced_v1_9_2 : Robot
+    public class LiquiditySweepMSS_ICT_Balanced_v1_9 : Robot
     {
         // 1. RISK AND EXECUTION
         [Parameter("Risk % of Equity", DefaultValue = 1.0, MinValue = 0.1, MaxValue = 10.0)]
@@ -65,16 +65,20 @@ namespace cAlgo.Robots
         [Parameter("Max Spread (Pips)", DefaultValue = 6, MinValue = 0.1)]
         public double MaxSpreadPips { get; set; }
 
+        // ATR reference for the maximum SL-distance cap in both modes;
+        // also supplies the minimum SL filter when StopLossMode is OrderBlock.
         [Parameter("Minimum SL ATR Timeframe", DefaultValue = AtrTimeframeChoice.H1)]
         public AtrTimeframeChoice MinimumSlAtrTimeframe { get; set; }
 
         [Parameter("Minimum SL ATR Period", DefaultValue = 14, MinValue = 2, MaxValue = 200)]
         public int MinimumSlAtrPeriod { get; set; }
 
+        // Enforced only in OrderBlock mode. LiquiditySweep mode keeps its structural SL.
         [Parameter("Minimum SL ATR Multiplier", DefaultValue = 0.8, MinValue = 0.05, MaxValue = 10)]
         public double MinimumSlAtrMultiplier { get; set; }
 
         // Hard cap for the final entry-to-SL distance, measured in Minimum-SL ATRs.
+        // Applies to both LiquiditySweep and OrderBlock stop modes.
         [Parameter("Maximum SL Distance ATR Multiplier", DefaultValue = 2.0, MinValue = 0.5, MaxValue = 10)]
         public double MaximumSlDistanceAtrMultiplier { get; set; }
 
@@ -259,9 +263,6 @@ namespace cAlgo.Robots
         [Parameter("Enable Diagnostics", DefaultValue = true)]
         public bool EnableDiagnostics { get; set; }
 
-        [Parameter("Detailed Setup Diagnostics", DefaultValue = true)]
-        public bool DetailedSetupDiagnostics { get; set; }
-
         [Parameter("Diagnostics Interval (M5 Bars)", DefaultValue = 288, MinValue = 1)]
         public int DiagnosticsIntervalBars { get; set; }
 
@@ -380,107 +381,11 @@ namespace cAlgo.Robots
         private int _breakEvenCount;
         private int _trailingStopCount;
 
-        // Detailed diagnostic telemetry. These counters observe decisions only;
-        // they do not participate in entry, exit, or risk calculations.
-        private readonly Dictionary<string, int> _diagnosticCounts =
-            new Dictionary<string, int>();
-        private long _setupSequence;
-        private long _activeSetupId;
-        private DateTime _activeSetupStartedAt = DateTime.MinValue;
-        private string _lastMssRejectReason = "NOT_CHECKED";
-        private int _activeMssChecks;
-        private int _activeMssRejects;
-        private double _lastMssBodyPips = double.NaN;
-        private double _lastMssAverageBodyPips = double.NaN;
-        private double _lastMssDisplacementAtrPips = double.NaN;
-        private double _lastMssRequiredAverageBodyPips = double.NaN;
-        private double _lastMssRequiredAtrBodyPips = double.NaN;
-        private double _lastMssStructurePrice = double.NaN;
-        private double _lastMssBreakBufferPips = double.NaN;
-        private int _lastMssPivotIndex = -1;
-        private string _lastObRejectReason = "NOT_CHECKED";
-        private DateTime _lastBlockedSweepObservationTime = DateTime.MinValue;
-        private int _barsBlockedOutsideSession;
-        private int _barsBlockedByPosition;
-        private int _barsBlockedBySpread;
-        private int _barsBlockedByWeekend;
-        private int _barsBlockedByEquityGuard;
-        private int _spreadSamples;
-        private int _spreadAboveLimitSamples;
-        private double _spreadSumPips;
-        private double _spreadMaximumPips;
-
-        // Single-pending-order telemetry (the strategy permits at most one).
-        private int _trackedPendingOrderId;
-        private long _trackedPendingSetupId;
-        private TradeType _trackedPendingTradeType;
-        private double _trackedPendingEntry = double.NaN;
-        private DateTime _trackedPendingPlacedAt = DateTime.MinValue;
-        private DateTime _trackedPendingExpiry = DateTime.MinValue;
-        private double _trackedPendingInitialDistancePips = double.NaN;
-        private double _trackedPendingBestDistancePips = double.NaN;
-        private string _trackedPendingLiquiditySource = "Unknown";
-
         private class PositionManagementState
         {
             public double InitialRiskPips;
             public bool BreakEvenCompleted;
-            public long SetupId;
-            public string LiquiditySource;
-            public DateTime RegisteredAt;
-            public double MaxFavorablePips;
-            public double MaxAdversePips;
-            public DateTime LastManagementDiagnosticBarTime = DateTime.MinValue;
-            public string LastManagementDiagnosticEvent = string.Empty;
-            public double LastKnownStopLoss = double.NaN;
-            public double LastKnownTakeProfit = double.NaN;
-            public double LastKnownVolume;
         }
-
-        // Full lifecycle ledger. It is diagnostic-only and never feeds trading decisions.
-        private class SetupDiagnosticState
-        {
-            public long SetupId;
-            public DateTime DetectedAt;
-            public DateTime SweepTime;
-            public string Direction;
-            public string LiquiditySource;
-            public double LiquidityLevel;
-            public double SweepExtreme;
-            public string LastStage;
-            public string FinalOutcome;
-            public int OrderId;
-            public int PositionId;
-            public bool IsTerminal;
-        }
-
-        private class OrderDiagnosticState
-        {
-            public int OrderId;
-            public long SetupId;
-            public int PositionId;
-            public string Direction;
-            public string LiquiditySource;
-            public DateTime SubmittedAt;
-            public DateTime ExpiryAt;
-            public double Entry;
-            public double StopLoss;
-            public double TakeProfit;
-            public double InitialDistancePips = double.NaN;
-            public double BestDistancePips = double.NaN;
-            public string RequestedCancelReason = "NONE";
-            public string LastCancelAttemptReason = "NONE";
-            public string TerminalOutcome = "ACTIVE";
-            public bool Filled;
-            public bool TerminalEventRecorded;
-        }
-
-        private readonly Dictionary<long, SetupDiagnosticState> _setupLedger =
-            new Dictionary<long, SetupDiagnosticState>();
-        private readonly Dictionary<int, OrderDiagnosticState> _orderLedger =
-            new Dictionary<int, OrderDiagnosticState>();
-        private int _lifecycleEvents;
-        private int _lifecycleUnknowns;
 
         private readonly Dictionary<int, PositionManagementState>
             _positionStates = new Dictionary<int, PositionManagementState>();
@@ -521,13 +426,6 @@ namespace cAlgo.Robots
             _dayStartEquity = Account.Equity;
             _peakEquitySinceStart = Account.Equity;
 
-            Positions.Closed += OnPositionClosed;
-            Positions.Modified += OnPositionModified;
-            PendingOrders.Created += OnPendingOrderCreated;
-            PendingOrders.Modified += OnPendingOrderModified;
-            PendingOrders.Filled += OnPendingOrderFilled;
-            PendingOrders.Cancelled += OnPendingOrderCancelled;
-
             _htf = MarketData.GetBars(TimeFrame.Minute15, SymbolName);
             _h1 = MarketData.GetBars(TimeFrame.Hour, SymbolName);
             _h4 = MarketData.GetBars(TimeFrame.Hour4, SymbolName);
@@ -538,17 +436,10 @@ namespace cAlgo.Robots
 
             Print("Chart visualization: {0}", EnableChartVisualization);
             Print("========================================");
-            Print("DIAGNOSTIC BUILD ID: US30_ICT_V1_9_2_FULL_DIAG_20261201_A");
-            Print("Detailed setup diagnostics: {0}", DetailedSetupDiagnostics);
-            Print("DIAGNOSTIC MODE: FULL LIFECYCLE LEDGER | Trading logic unchanged");
-            Print("Lifecycle events use SetupID -> OrderID -> PositionID correlation.");
-            Print("LiquiditySweepMSS ICT BALANCED v1.9.2 FULL DIAGNOSTICS STARTED");
+            Print("LiquiditySweepMSS ICT BALANCED v1.6 STARTED");
             Print("Symbol: {0}", SymbolName);
             Print("SYMBOL SPECS | PipSize: {0} | TickSize: {1} | Digits: {2}",
                 Symbol.PipSize, Symbol.TickSize, Symbol.Digits);
-            Print("ACCOUNT START | Balance: {0:F2} | Equity: {1:F2} | UTC: {2:yyyy-MM-dd HH:mm:ss}",
-                Account.Balance, Account.Equity, Server.Time);
-            PrintDiagnosticParameterSnapshot();
             Print("VOLUME SPECS | LotSize: {0} | MinUnits: {1} | MaxUnits: {2} | StepUnits: {3}",
                 Symbol.LotSize, Symbol.VolumeInUnitsMin, Symbol.VolumeInUnitsMax, Symbol.VolumeInUnitsStep);
             Print("Timeframes: H4 / H1 / M15 / M5");
@@ -567,9 +458,10 @@ namespace cAlgo.Robots
             Print("FVG Detection: {0}", EnableFvgDetection);
             Print("FVG Required: {0}", RequireFvgConfirmation);
             Print("Reject Mitigated OB: {0}", RejectMitigatedOrderBlocks);
-            Print("ATR SL reference: {0} | Period: {1} | Max distance multiplier: {2} | Minimum enforced in OrderBlock mode only: {3}",
-                MinimumSlAtrTimeframe, MinimumSlAtrPeriod, MaximumSlDistanceAtrMultiplier,
-                StopLossMode == StopLossReference.OrderBlock);
+            Print("ATR minimum SL reference: {0} | Period: {1} | Multiplier: {2} | Enforced in OrderBlock mode only",
+                MinimumSlAtrTimeframe, MinimumSlAtrPeriod, MinimumSlAtrMultiplier);
+            Print("Maximum SL ATR cap: {0}x ATR | Applied in both stop modes",
+                MaximumSlDistanceAtrMultiplier);
             Print("ATR Major Swing: {0} | Period: {1} | Multiplier: {2}",
                 MajorSwingAtrTimeframe, MajorSwingAtrPeriod, MajorSwingAtrMultiplier);
             Print("ATR Displacement: {0} | Period: {1} | Multiplier: {2}",
@@ -596,7 +488,7 @@ namespace cAlgo.Robots
         protected override void OnStop()
         {
             Print("========================================");
-            Print("ICT BALANCED v1.9.2 FULL DIAGNOSTICS SUMMARY");
+            Print("ICT BALANCED v1.5 DIAGNOSTICS SUMMARY");
             Print("Sweeps detected: {0}", _sweepsDetected);
             Print("Sweeps accepted: {0}", _sweepsAccepted);
             Print("Bias rejected at sweep: {0}", _biasRejected);
@@ -618,14 +510,6 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
             Print("Fallback RR targets: {0}", _fallbackTargetCount);
             Print("Break-even activations: {0}", _breakEvenCount);
             Print("Trailing stop updates: {0}", _trailingStopCount);
-            PrintDetailedDiagnosticSummary();
-            PrintLifecycleDiagnosticSummary();
-            Positions.Closed -= OnPositionClosed;
-            Positions.Modified -= OnPositionModified;
-            PendingOrders.Created -= OnPendingOrderCreated;
-            PendingOrders.Modified -= OnPendingOrderModified;
-            PendingOrders.Filled -= OnPendingOrderFilled;
-            PendingOrders.Cancelled -= OnPendingOrderCancelled;
             Print("========================================");
         }
 
@@ -645,19 +529,9 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
             if (_direction != 0 && _sweepLtfIndex >= 0 &&
                 IsSweepExtremeBreachedByLivePrice())
             {
-                double tickBreachPips = _direction == 1
-                    ? (_sweepExtreme - Symbol.Bid) / Symbol.PipSize
-                    : (Symbol.Bid - _sweepExtreme) / Symbol.PipSize;
-                CountDiagnostic("SWEEP_INVALIDATED_TICK");
-                Print("[DIAG][SETUP {0}] INVALIDATED_TICK | Direction: {1} | Sweep: {2} | Bid: {3} | Breach: {4:F2} pips | AgeBars: {5} | LastMSSReject: {6}",
-                    _activeSetupId,
+                Print("SETUP INVALIDATED IMMEDIATELY ON TICK | Direction: {0} | Sweep extreme: {1} | Bid: {2}",
                     _direction == 1 ? "BULLISH" : "BEARISH",
-                    _sweepExtreme, Symbol.Bid, tickBreachPips,
-                    _sweepLtfIndex >= 0 ? Bars.Count - 2 - _sweepLtfIndex : -1,
-                    _lastMssRejectReason);
-                LogLifecycle(_activeSetupId, "SWEEP_INVALIDATED", "SWEEP", "TICK_EXTREME_BREACH",
-                    string.Format("SweepExtreme={0};Bid={1};BreachPips={2:F2};AgeBars={3}", _sweepExtreme, Symbol.Bid, tickBreachPips, Bars.Count - 2 - _sweepLtfIndex));
-                FinishActiveSetup("TICK_INVALIDATION");
+                    _sweepExtreme, Symbol.Bid);
                 ResetSetup();
             }
 
@@ -681,7 +555,6 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
             ClearRetainedSweepVisualizationWhenFlat();
 
             EnforceSpreadProtection();
-            UpdateTrackedPendingOrderDiagnostics();
         }
 
         // Recover exact SL from a pending order after a cBot restart.
@@ -699,34 +572,12 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
                 _expectedStopLoss = matchingOrders[0].StopLoss.Value;
                 _expectedStopLossTradeType = matchingOrders[0].TradeType;
                 _hasExpectedStopLoss = true;
-                _trackedPendingOrderId = matchingOrders[0].Id;
-                _trackedPendingTradeType = matchingOrders[0].TradeType;
-                _trackedPendingEntry = matchingOrders[0].TargetPrice;
-                _trackedPendingPlacedAt = matchingOrders[0].SubmittedTime;
-                _trackedPendingExpiry = matchingOrders[0].ExpirationTime ?? DateTime.MinValue;
-                _trackedPendingBestDistancePips = double.NaN;
-                _trackedPendingInitialDistancePips = double.NaN;
-                _trackedPendingLiquiditySource = "RecoveredAfterRestart";
-                RegisterOrderDiagnostic(_trackedPendingOrderId, 0, _trackedPendingTradeType,
-                    _trackedPendingLiquiditySource, _trackedPendingPlacedAt, _trackedPendingExpiry,
-                    _trackedPendingEntry, matchingOrders[0].StopLoss ?? double.NaN,
-                    matchingOrders[0].TakeProfit ?? double.NaN, double.NaN);
-                LogLifecycle(0, "PENDING_RECOVERED", "PENDING", "BOT_RESTART_RECOVERY",
-                    string.Format("OrderID={0};Direction={1};Entry={2};SL={3};TP={4};Expiry={5:yyyy-MM-dd HH:mm:ss};SetupCorrelation=UNAVAILABLE_AFTER_RESTART",
-                        _trackedPendingOrderId, _trackedPendingTradeType, _trackedPendingEntry,
-                        matchingOrders[0].StopLoss, matchingOrders[0].TakeProfit, _trackedPendingExpiry));
-                Print("[DIAG][PENDING_RECOVERED] OrderID: {0} | Type: {1} | Entry: {2} | Expiry: {3}",
-                    _trackedPendingOrderId, _trackedPendingTradeType,
-                    _trackedPendingEntry, _trackedPendingExpiry);
 
                 Print("SL FAIL-SAFE: Recovered expected SL {0} from pending order {1}.",
                     _expectedStopLoss, matchingOrders[0].Id);
             }
             else if (matchingOrders.Length > 1)
             {
-                _lifecycleUnknowns++;
-                LogLifecycle(0, "PENDING_RECOVERY_AMBIGUOUS", "STARTUP_RECOVERY", "MULTIPLE_PENDING_ORDERS",
-                    string.Format("MatchingPendingOrders={0};ExpectedExactlyOne=true;ManualReviewRequired=true", matchingOrders.Length));
                 Print("CRITICAL: More than one matching pending order found. Expected SL recovery is ambiguous.");
             }
         }
@@ -758,8 +609,6 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
 
                     if (correctSide)
                     {
-                        LogLifecycle(0, "MISSING_SL_DETECTED", "POSITION_PROTECTION", "RESTORE_SAVED_SL",
-                            string.Format("PositionID={0};Direction={1};Entry={2};SavedSL={3};Bid={4};Ask={5}", position.Id, position.TradeType, position.EntryPrice, _expectedStopLoss, Symbol.Bid, Symbol.Ask));
                         Print("SL FAIL-SAFE: Position {0} has no SL. Restoring exact saved SL {1}.",
                             position.Id, _expectedStopLoss);
 
@@ -771,52 +620,38 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
 
                         if (modifyResult.IsSuccessful)
                         {
-                            LogLifecycle(0, "MISSING_SL_RESTORED", "POSITION_PROTECTION", "RESTORE_SUCCEEDED",
-                                string.Format("PositionID={0};RestoredSL={1}", position.Id, _expectedStopLoss));
                             Print("SL RESTORED SUCCESSFULLY | Position {0} | SL: {1}",
                                 position.Id, _expectedStopLoss);
                             continue;
                         }
 
-                        LogLifecycle(0, "MISSING_SL_RESTORE_FAILED", "POSITION_PROTECTION", "BROKER_REJECTED",
-                            string.Format("PositionID={0};SavedSL={1};Error={2}", position.Id, _expectedStopLoss, modifyResult.Error));
                         Print("CRITICAL: SL restoration rejected for position {0}. Error: {1}",
                             position.Id, modifyResult.Error);
                     }
                     else
                     {
-                        LogLifecycle(0, "MISSING_SL_RESTORE_FAILED", "POSITION_PROTECTION", "SAVED_SL_WRONG_SIDE",
-                            string.Format("PositionID={0};Entry={1};SavedSL={2};Bid={3};Ask={4}", position.Id, position.EntryPrice, _expectedStopLoss, Symbol.Bid, Symbol.Ask));
                         Print("CRITICAL: Saved SL {0} is no longer on a valid protective side of position {1}.",
                             _expectedStopLoss, position.Id);
                     }
                 }
                 else
                 {
-                    LogLifecycle(0, "MISSING_SL_RESTORE_FAILED", "POSITION_PROTECTION", "NO_RELIABLE_SAVED_SL",
-                        string.Format("PositionID={0};Direction={1};Entry={2};EmergencyCloseWillBeAttempted=true", position.Id, position.TradeType, position.EntryPrice));
                     Print("CRITICAL: No reliable saved SL exists for position {0}; cannot safely guess a stop price.",
                         position.Id);
                 }
 
                 // Never leave a naked position open when a reliable SL cannot be restored.
-                LogLifecycle(0, "EMERGENCY_CLOSE_ATTEMPT", "POSITION_PROTECTION", "UNPROTECTED_POSITION",
-                    string.Format("PositionID={0};Direction={1};Entry={2};CurrentPrice={3}", position.Id, position.TradeType, position.EntryPrice, position.CurrentPrice));
                 Print("EMERGENCY: Attempting to close unprotected position {0}.", position.Id);
                 var closeResult = ClosePosition(position);
 
                 if (closeResult.IsSuccessful)
                 {
-                    LogLifecycle(0, "EMERGENCY_CLOSE_RESULT", "POSITION_PROTECTION", "CLOSE_SUCCEEDED",
-                        string.Format("PositionID={0}", position.Id));
                     Print("EMERGENCY CLOSE SUCCESSFUL | Position {0} closed because SL protection could not be restored.",
                         position.Id);
                     _positionStates.Remove(position.Id);
                 }
                 else
                 {
-                    LogLifecycle(0, "EMERGENCY_CLOSE_RESULT", "POSITION_PROTECTION", "CLOSE_FAILED_MANUAL_INTERVENTION_REQUIRED",
-                        string.Format("PositionID={0};Error={1}", position.Id, closeResult.Error));
                     Print("!!! CRITICAL: EMERGENCY CLOSE FAILED | Position {0} | Error={1}. MANUAL INTERVENTION REQUIRED !!!",
                         position.Id, closeResult.Error);
                 }
@@ -826,44 +661,22 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
         // ON BAR
         protected override void OnBar()
         {
-            RecordSpreadSample();
-
             if (EnforceEquityProtection())
-            {
-                _barsBlockedByEquityGuard++;
-                CountDiagnostic("BAR_BLOCKED_EQUITY_GUARD");
-                LogLifecycle(_activeSetupId, "ENTRY_SCAN_BLOCKED", "GLOBAL_GUARD", "EQUITY_PROTECTION",
-                    string.Format("Equity={0:F2};DayStartEquity={1:F2};PeakEquity={2:F2};DailyLock={3};DrawdownLock={4}", Account.Equity, _dayStartEquity, _peakEquitySinceStart, _dailyEquityLock, _maxDrawdownLock));
-                ObserveBlockedSweep(_htf == null ? -1 : _htf.Count - 2, "EQUITY_GUARD");
                 return;
-            }
 
             if (IsWeekendProtectionActive())
             {
-                _barsBlockedByWeekend++;
-                CountDiagnostic("BAR_BLOCKED_WEEKEND");
-                ObserveBlockedSweep(_htf == null ? -1 : _htf.Count - 2, "WEEKEND");
                 EnforceWeekendProtection();
                 return;
             }
 
-            // Count real Sweep candidates that the session filter prevents the bot
-            // from processing. The observer is read-only and never submits orders.
+            // The session filter blocks new setups outside the configured UTC window.
+            // Position management is intentionally left active in OnTick().
             if (!IsWithinTradingHours())
-            {
-                _barsBlockedOutsideSession++;
-                CountDiagnostic("BAR_BLOCKED_OUTSIDE_SESSION");
-                // Bar-level blocking remains counted; candidate-level shadow sweeps are logged separately.
-
-                ObserveBlockedSweep(_htf == null ? -1 : _htf.Count - 2, "OUTSIDE_SESSION");
                 return;
-            }
 
             if (IsSpreadTooHigh())
             {
-                _barsBlockedBySpread++;
-                CountDiagnostic("BAR_BLOCKED_SPREAD");
-                ObserveBlockedSweep(_htf == null ? -1 : _htf.Count - 2, "SPREAD");
                 EnforceSpreadProtection();
                 return;
             }
@@ -875,10 +688,7 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
                 _h1.Count < H1StructureLookback + H1SwingStrength + 3 ||
                 _h4.Count < Math.Max(H4StructureLookback, PdRangeLookback) + H4SwingStrength + 3 ||
                 Bars.Count < LtfLookback + AverageBodyPeriod + 3)
-            {
-                CountDiagnostic("BAR_BLOCKED_INSUFFICIENT_HISTORY");
                 return;
-            }
 
             int ltfIndex = Bars.Count - 2;
             int htfIndex = _htf.Count - 2;
@@ -901,9 +711,6 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
 // a newer valid setup may replace the waiting order.
 if (HasOpenPosition())
 {
-    _barsBlockedByPosition++;
-    CountDiagnostic("BAR_BLOCKED_OPEN_POSITION");
-    ObserveBlockedSweep(htfIndex, "OPEN_POSITION");
     ResetSetup(true);
     PrintDiagnosticsIfDue();
     return;
@@ -913,14 +720,7 @@ if (HasOpenPosition())
                 _sweepLtfIndex >= 0 &&
                 ltfIndex - _sweepLtfIndex > SetupExpiryBars)
             {
-                CountDiagnostic("SETUP_EXPIRED");
-                Print("[DIAG][SETUP {0}] EXPIRED | AgeBars: {1} | AgeMinutes: {2:F1} | MSSChecks: {3} | LastMSSReject: {4}",
-                    _activeSetupId, ltfIndex - _sweepLtfIndex,
-                    _activeSetupStartedAt == DateTime.MinValue ? 0 : (Server.Time - _activeSetupStartedAt).TotalMinutes,
-                    _activeMssChecks, _lastMssRejectReason);
-                LogLifecycle(_activeSetupId, "SETUP_EXPIRED", "SETUP", "SETUP_EXPIRY_BARS",
-                    string.Format("AgeBars={0};MaxAgeBars={1};MSSChecks={2};LastMSSReason={3}", ltfIndex - _sweepLtfIndex, SetupExpiryBars, _activeMssChecks, _lastMssRejectReason));
-                FinishActiveSetup("EXPIRED");
+                Print("SETUP EXPIRED: No valid confirmation.");
                 ResetSetup();
             }
 
@@ -932,15 +732,8 @@ if (HasOpenPosition())
             if (_direction != 0 && _sweepLtfIndex >= 0 &&
                 IsSweepExtremeBreached(ltfIndex))
             {
-                double closedBarBreachPips = GetClosedBarSweepBreachPips(ltfIndex);
-                CountDiagnostic("SWEEP_INVALIDATED_M5");
-                Print("[DIAG][SETUP {0}] INVALIDATED_M5 | Direction: {1} | Sweep: {2} | MaxBreach: {3:F2} pips | AgeBars: {4} | LastMSSReject: {5}",
-                    _activeSetupId, _direction == 1 ? "BULLISH" : "BEARISH",
-                    _sweepExtreme, closedBarBreachPips,
-                    ltfIndex - _sweepLtfIndex, _lastMssRejectReason);
-                LogLifecycle(_activeSetupId, "SWEEP_INVALIDATED", "SWEEP", "M5_CLOSED_BAR_EXTREME_BREACH",
-                    string.Format("SweepExtreme={0};BarHigh={1};BarLow={2};BreachPips={3:F2};AgeBars={4}", _sweepExtreme, Bars.HighPrices[ltfIndex], Bars.LowPrices[ltfIndex], closedBarBreachPips, ltfIndex - _sweepLtfIndex));
-                FinishActiveSetup("M5_EXTREME_BREACH");
+                Print("SETUP INVALIDATED: Price breached the M15 sweep extreme before MSS. Direction: {0} | Sweep extreme: {1}",
+                    _direction == 1 ? "BULLISH" : "BEARISH", _sweepExtreme);
                 ResetSetup();
                 PrintDiagnosticsIfDue();
                 return;
@@ -965,19 +758,6 @@ if (HasOpenPosition())
             }
 
             _mssConfirmed++;
-            CountDiagnostic("MSS_CONFIRMED");
-            CountDiagnostic(string.Format("MSS_CONFIRMED_{0}_HOUR_{1:D2}", _direction == 1 ? "BUY" : "SELL", Server.Time.Hour));
-            Print("[DIAG][SETUP {0}] MSS_CONFIRMED | Checks: {1} | SweepAgeBars: {2}",
-                _activeSetupId, _activeMssChecks,
-                _sweepLtfIndex >= 0 ? ltfIndex - _sweepLtfIndex : -1);
-            _lastMssRejectReason = "CONFIRMED";
-            UpdateSetupDiagnostic(_activeSetupId, "MSS_CONFIRMED", "ACTIVE", false);
-            LogLifecycle(_activeSetupId, "MSS_CONFIRMED", "MSS", "PASSED",
-                string.Format("BarTime={0:yyyy-MM-dd HH:mm:ss};BodyPips={1:F2};AverageBodyPips={2:F2};RequiredAverageBodyPips={3:F2};ATRpips={4:F2};RequiredATRBodyPips={5:F2};PivotIndex={6};Structure={7};BreakBufferPips={8:F2}",
-                    Bars.OpenTimes[ltfIndex], _lastMssBodyPips, _lastMssAverageBodyPips,
-                    _lastMssRequiredAverageBodyPips, _lastMssDisplacementAtrPips,
-                    _lastMssRequiredAtrBodyPips, _lastMssPivotIndex,
-                    _lastMssStructurePrice, _lastMssBreakBufferPips));
 
             Print("MSS + DISPLACEMENT CONFIRMED");
             Print("Direction: {0}", _direction == 1 ? "BULLISH" : "BEARISH");
@@ -987,12 +767,6 @@ if (HasOpenPosition())
             if (!IsDirectionAllowedByBias(_direction))
             {
                 _biasRevalidatedRejected++;
-                CountDiagnostic("SETUP_REJECTED_BIAS_AFTER_MSS");
-                LogLifecycle(_activeSetupId, "SETUP_REJECTED_AFTER_MSS", "HTF_BIAS", "DIRECTION_NOT_ALLOWED",
-                    string.Format("Direction={0};H4={1};H1={2};EnableH4Bias={3};EnableH1Bias={4};AllowNeutral={5}", _direction == 1 ? "BUY" : "SELL", _h4Bias, _h1Bias, EnableH4Bias, EnableH1Bias, AllowNeutralBias));
-                Print("[DIAG][SETUP {0}] REJECTED_AFTER_MSS | Reason: HTF_BIAS | H4: {1} | H1: {2}",
-                    _activeSetupId, _h4Bias, _h1Bias);
-                FinishActiveSetup("BIAS_AFTER_MSS");
                 Print("SETUP REJECTED AFTER MSS: Current HTF bias no longer supports {0}. H4: {1}; H1: {2}; AllowNeutral: {3}",
                     _direction == 1 ? "BUY" : "SELL", _h4Bias, _h1Bias, AllowNeutralBias);
                 ResetSetup();
@@ -1005,9 +779,6 @@ if (HasOpenPosition())
             if (obIndex < 0)
             {
                 _obRejected++;
-                CountDiagnostic("SETUP_REJECTED_OB");
-                Print("[DIAG][SETUP {0}] REJECTED_OB | Reason: {1}", _activeSetupId, _lastObRejectReason);
-                FinishActiveSetup("OB_REJECTED_" + _lastObRejectReason);
                 Print("SETUP REJECTED: No valid Order Block.");
                 ResetSetup();
                 PrintDiagnosticsIfDue();
@@ -1234,864 +1005,6 @@ if (HasOpenPosition())
             entryText.IsInteractive = false;
         }
 
-        private void PrintDiagnosticParameterSnapshot()
-        {
-            if (!EnableDiagnostics || !DetailedSetupDiagnostics)
-                return;
-            Print("[PARAMS][RISK] RiskPercent={0};RR={1};SlippageBufferPips={2};StopLossMode={3};MaxSpreadPips={4};MinimumSlATR={5}/{6}/{7};MaximumSLATR={8};SpreadSLMultiplier={9};EquityProtection={10};DailyLoss={11};MaxDrawdown={12}",
-                RiskPercent, RiskReward, SlippageBufferPips, StopLossMode, MaxSpreadPips,
-                MinimumSlAtrTimeframe, MinimumSlAtrPeriod, MinimumSlAtrMultiplier,
-                MaximumSlDistanceAtrMultiplier, SpreadSlMultiplier,
-                EnableEquityProtection, MaxDailyLossPercent, MaxEquityDrawdownPercent);
-            Print("[PARAMS][EXIT] LiquidityTargets={0};MinimumLiquidityTP={1};BreakEven={2};BE_RR={3};BE_Buffer={4};BE_IncludeSpread={5};SwingTrailing={6};Trailing_RR={7};TrailingLookback={8};TrailingBuffer={9}",
-                EnableLiquidityTargets, MinimumLiquidityTargetPips, EnableBreakEven,
-                BreakEvenAtRR, BreakEvenBufferPips, BreakEvenIncludeSpread,
-                EnableSwingTrailing, TrailingStartAtRR, TrailingSwingLookback, TrailingBufferPips);
-            Print("[PARAMS][LIQUIDITY] SwingStrength={0};MajorSwingATR={1}/{2}/{3};HTFLookback={4};PDH_PDL={5};Asian={6}({7:D2}:{8:D2}-{9:D2}:{10:D2});EqualLevels={11};EqualTolerance={12};EqualTouches={13};EqualLookback={14}",
-                SwingStrength, MajorSwingAtrTimeframe, MajorSwingAtrPeriod,
-                MajorSwingAtrMultiplier, HtfLookback, UsePdhPdl, UseAsianLevels,
-                AsianStartHour, AsianStartMinute, AsianEndHour, AsianEndMinute,
-                UseEqualLevels, EqualTolerancePips, EqualMinimumTouches, EqualLookback);
-            Print("[PARAMS][CONTEXT] H4Bias={0};H1Bias={1};H4Strength={2};H1Strength={3};H4Lookback={4};H1Lookback={5};AllowNeutral={6};PremiumDiscount={7};EQBuffer={8};PDLookback={9}",
-                EnableH4Bias, EnableH1Bias, H4SwingStrength, H1SwingStrength,
-                H4StructureLookback, H1StructureLookback, AllowNeutralBias,
-                EnablePremiumDiscount, EquilibriumBufferPercent, PdRangeLookback);
-            Print("[PARAMS][MSS] LTFLookback={0};InternalSwingStrength={1};DisplacementMultiplier={2};AverageBodyPeriod={3};ATR={4}/{5}/{6};BreakBufferATR={7};SetupExpiryBars={8}",
-                LtfLookback, InternalSwingStrength, DisplacementMultiplier,
-                AverageBodyPeriod, DisplacementAtrTimeframe, DisplacementAtrPeriod,
-                DisplacementAtrMultiplier, MssBreakBufferAtrMultiplier, SetupExpiryBars);
-            Print("[PARAMS][OB_FVG] OBLookback={0};OBEntryPercent={1};SLBufferATR={2}/{3}/{4};RejectMitigatedOB={5};FVGEnabled={6};FVGRequired={7};FVGLookback={8};MinimumFVGSize={9}",
-                ObLookback, EntryPercent, SlBufferAtrTimeframe, SlBufferAtrPeriod,
-                SlBufferAtrMultiplier, RejectMitigatedOrderBlocks, EnableFvgDetection,
-                RequireFvgConfirmation, FvgSearchLookback, MinimumFvgSizePips);
-            Print("[PARAMS][SESSION] TradingHoursFilter={0};Start={1:D2}:{2:D2};End={3:D2}:{4:D2};FridayCutoff={5:D2}:{6:D2};PendingExpiryHours={7};Label={8}",
-                EnableTradingHoursFilter, TradingStartHourUtc, TradingStartMinuteUtc,
-                TradingEndHourUtc, TradingEndMinuteUtc, FridayCutoffHour,
-                FridayCutoffMinute, PendingExpiryHours, BotLabel);
-            Print("[PARAMS][DIAGNOSTICS] Enable={0};Detailed={1};IntervalBars={2};ChartVisualization={3}",
-                EnableDiagnostics, DetailedSetupDiagnostics, DiagnosticsIntervalBars,
-                EnableChartVisualization);
-        }
-
-        // FULL LIFECYCLE DIAGNOSTICS HELPERS
-        private void BeginSetupDiagnostic(long setupId, int direction, LiquidityLevel level,
-            DateTime sweepTime, double sweepExtreme)
-        {
-            if (!EnableDiagnostics || !DetailedSetupDiagnostics || setupId <= 0)
-                return;
-
-            SetupDiagnosticState state = new SetupDiagnosticState();
-            state.SetupId = setupId;
-            state.DetectedAt = Server.Time;
-            state.SweepTime = sweepTime;
-            state.Direction = direction == 1 ? "BUY" : "SELL";
-            state.LiquiditySource = level.Source.ToString();
-            state.LiquidityLevel = level.Price;
-            state.SweepExtreme = sweepExtreme;
-            state.LastStage = "SWEEP_CANDIDATE";
-            state.FinalOutcome = "IN_PROGRESS";
-            _setupLedger[setupId] = state;
-        }
-
-        private void UpdateSetupDiagnostic(long setupId, string stage, string outcome, bool terminal)
-        {
-            if (setupId <= 0)
-                return;
-            SetupDiagnosticState state;
-            if (!_setupLedger.TryGetValue(setupId, out state))
-                return;
-            state.LastStage = stage;
-            if (!string.IsNullOrEmpty(outcome))
-                state.FinalOutcome = outcome;
-            if (terminal)
-                state.IsTerminal = true;
-        }
-
-        private void FinishCandidateDiagnostic(long setupId, string outcome, string stage,
-            string reason, string details)
-        {
-            UpdateSetupDiagnostic(setupId, stage, outcome, true);
-            LogLifecycle(setupId, "SETUP_REJECTED", stage, reason, details);
-        }
-
-        private void RegisterOrderDiagnostic(int orderId, long setupId, TradeType tradeType,
-            string source, DateTime submitted, DateTime expiry, double entry, double stopLoss,
-            double takeProfit, double initialDistancePips)
-        {
-            if (orderId <= 0)
-                return;
-            OrderDiagnosticState state;
-            if (!_orderLedger.TryGetValue(orderId, out state))
-            {
-                state = new OrderDiagnosticState();
-                state.OrderId = orderId;
-                _orderLedger[orderId] = state;
-            }
-            if (setupId > 0) state.SetupId = setupId;
-            state.Direction = tradeType.ToString();
-            if (!string.IsNullOrEmpty(source) && source != "None") state.LiquiditySource = source;
-            if (submitted != DateTime.MinValue) state.SubmittedAt = submitted;
-            if (expiry != DateTime.MinValue) state.ExpiryAt = expiry;
-            if (!double.IsNaN(entry)) state.Entry = entry;
-            if (!double.IsNaN(stopLoss)) state.StopLoss = stopLoss;
-            if (!double.IsNaN(takeProfit)) state.TakeProfit = takeProfit;
-            if (!double.IsNaN(initialDistancePips))
-            {
-                if (double.IsNaN(state.InitialDistancePips))
-                    state.InitialDistancePips = initialDistancePips;
-                if (double.IsNaN(state.BestDistancePips) || initialDistancePips < state.BestDistancePips)
-                    state.BestDistancePips = initialDistancePips;
-            }
-
-            SetupDiagnosticState setup;
-            if (state.SetupId > 0 && _setupLedger.TryGetValue(state.SetupId, out setup))
-                setup.OrderId = orderId;
-        }
-
-        private void FinalizeOrderDiagnostic(int orderId, string outcome, string eventName)
-        {
-            OrderDiagnosticState state;
-            if (!_orderLedger.TryGetValue(orderId, out state) || state.TerminalEventRecorded)
-                return;
-            state.TerminalEventRecorded = true;
-            state.TerminalOutcome = outcome;
-            if (state.SetupId > 0)
-            {
-                SetupDiagnosticState setup;
-                if (_setupLedger.TryGetValue(state.SetupId, out setup) && !setup.IsTerminal)
-                    UpdateSetupDiagnostic(state.SetupId, eventName, outcome, !state.Filled);
-            }
-        }
-
-        private void RecordPendingFill(Position position, int orderId, long setupId,
-            string source, double targetEntry, DateTime submittedAt)
-        {
-            OrderDiagnosticState orderState;
-            if (!_orderLedger.TryGetValue(orderId, out orderState))
-            {
-                RegisterOrderDiagnostic(orderId, setupId, position.TradeType, source,
-                    submittedAt, DateTime.MinValue, targetEntry,
-                    position.StopLoss ?? double.NaN, position.TakeProfit ?? double.NaN, double.NaN);
-                _orderLedger.TryGetValue(orderId, out orderState);
-            }
-            if (orderState != null && orderState.Filled)
-            {
-                // The platform Filled event and position polling can race. Count/log only once.
-                return;
-            }
-
-            if (orderState != null)
-            {
-                orderState.Filled = true;
-                orderState.PositionId = position.Id;
-                orderState.TerminalOutcome = "FILLED";
-                orderState.TerminalEventRecorded = true;
-            }
-            if (setupId <= 0 && orderState != null) setupId = orderState.SetupId;
-            if ((string.IsNullOrEmpty(source) || source == "UNKNOWN_OR_RECOVERED") && orderState != null)
-                source = orderState.LiquiditySource;
-
-            RegisterPositionDiagnostic(position, orderId, setupId, source);
-            double fillDelay = submittedAt == DateTime.MinValue ? -1 : (Server.Time - submittedAt).TotalMinutes;
-            double bestDistance = orderState == null ? double.NaN : orderState.BestDistancePips;
-            double initialDistance = orderState == null ? double.NaN : orderState.InitialDistancePips;
-            double deviation = Symbol.PipSize > 0 ? Math.Abs(position.EntryPrice - targetEntry) / Symbol.PipSize : double.NaN;
-            CountDiagnostic("PENDING_ORDER_FILLED");
-            CountDiagnostic("PENDING_ORDER_FILLED_" + (position.TradeType == TradeType.Buy ? "BUY" : "SELL"));
-            LogLifecycle(setupId, "PENDING_FILLED", "PENDING_TO_POSITION", "FILLED",
-                string.Format("OrderID={0};PositionID={1};Direction={2};TargetEntry={3};ActualEntry={4};EntryDeviationPips={5:F2};FillDelayMinutes={6:F1};InitialDistancePips={7:F2};BestApproachPips={8:F2};Source={9}",
-                    orderId, position.Id, position.TradeType, targetEntry, position.EntryPrice,
-                    deviation, fillDelay, initialDistance, bestDistance, source));
-
-            SetupDiagnosticState setup;
-            if (setupId > 0 && _setupLedger.TryGetValue(setupId, out setup))
-            {
-                setup.PositionId = position.Id;
-                UpdateSetupDiagnostic(setupId, "POSITION_OPEN", "POSITION_ACTIVE", false);
-            }
-
-            if (orderId == _trackedPendingOrderId)
-                ClearTrackedPendingOrder();
-        }
-
-        private void RegisterPositionDiagnostic(Position position, int orderId, long setupId, string source)
-        {
-            PositionManagementState state;
-            if (_positionStates.TryGetValue(position.Id, out state))
-            {
-                if (state.SetupId <= 0 && setupId > 0) state.SetupId = setupId;
-                if (string.IsNullOrEmpty(state.LiquiditySource) || state.LiquiditySource.StartsWith("UNKNOWN"))
-                    state.LiquiditySource = source;
-                return;
-            }
-
-            state = new PositionManagementState();
-            state.SetupId = setupId;
-            state.LiquiditySource = string.IsNullOrEmpty(source) ? "UNKNOWN_OR_RESTARTED" : source;
-            state.RegisteredAt = Server.Time;
-            state.MaxFavorablePips = 0;
-            state.MaxAdversePips = 0;
-            if (position.StopLoss.HasValue)
-            {
-                state.InitialRiskPips = Math.Abs(position.EntryPrice - position.StopLoss.Value) / Symbol.PipSize;
-                if (position.TradeType == TradeType.Buy && position.StopLoss.Value >= position.EntryPrice)
-                    state.BreakEvenCompleted = true;
-                if (position.TradeType == TradeType.Sell && position.StopLoss.Value <= position.EntryPrice)
-                    state.BreakEvenCompleted = true;
-            }
-            state.LastKnownStopLoss = position.StopLoss.HasValue ? position.StopLoss.Value : double.NaN;
-            state.LastKnownTakeProfit = position.TakeProfit.HasValue ? position.TakeProfit.Value : double.NaN;
-            state.LastKnownVolume = position.VolumeInUnits;
-            _positionStates[position.Id] = state;
-            CountDiagnostic("POSITION_REGISTERED");
-            if (setupId <= 0)
-            {
-                _lifecycleUnknowns++;
-                CountDiagnostic("POSITION_REGISTERED_WITHOUT_SETUP_CORRELATION");
-            }
-            SetupDiagnosticState setup;
-            if (setupId > 0 && _setupLedger.TryGetValue(setupId, out setup))
-            {
-                setup.PositionId = position.Id;
-                UpdateSetupDiagnostic(setupId, "POSITION_OPEN", "POSITION_ACTIVE", false);
-            }
-            LogLifecycle(setupId, "POSITION_REGISTERED", "POSITION", "OPEN",
-                string.Format("OrderID={0};PositionID={1};Direction={2};Entry={3};SL={4};TP={5};InitialRiskPips={6:F2};Source={7};RegistrationTime={8:yyyy-MM-dd HH:mm:ss}",
-                    orderId, position.Id, position.TradeType, position.EntryPrice,
-                    position.StopLoss, position.TakeProfit, state.InitialRiskPips,
-                    state.LiquiditySource, Server.Time));
-            Print("[DIAG][POSITION_REGISTERED] Setup: {0} | PositionID: {1} | Direction: {2} | Entry: {3} | SL: {4} | InitialRisk: {5:F2} pips | Source: {6}",
-                state.SetupId, position.Id, position.TradeType, position.EntryPrice,
-                position.StopLoss, state.InitialRiskPips, state.LiquiditySource);
-        }
-
-        private void LogPositionLifecycle(Position position, PositionManagementState state,
-            string eventName, string details)
-        {
-            long setupId = state == null ? 0 : state.SetupId;
-            LogLifecycle(setupId, eventName, "POSITION_MANAGEMENT", eventName, 
-                string.Format("PositionID={0};Direction={1};Entry={2};CurrentSL={3};CurrentTP={4};Details={5}",
-                    position.Id, position.TradeType, position.EntryPrice,
-                    position.StopLoss, position.TakeProfit, details));
-        }
-
-        private void LogPositionLifecycleOncePerBar(Position position, PositionManagementState state,
-            string eventName, string details)
-        {
-            if (state != null)
-            {
-                DateTime barTime = Bars.Count > 0 ? Bars.OpenTimes[Bars.Count - 1] : Server.Time;
-                if (state.LastManagementDiagnosticBarTime == barTime &&
-                    state.LastManagementDiagnosticEvent == eventName)
-                    return;
-                state.LastManagementDiagnosticBarTime = barTime;
-                state.LastManagementDiagnosticEvent = eventName;
-            }
-            LogPositionLifecycle(position, state, eventName, details);
-        }
-
-        private void LogLifecycle(long setupId, string eventName, string stage,
-            string reason, string details)
-        {
-            if (!EnableDiagnostics || !DetailedSetupDiagnostics)
-                return;
-            _lifecycleEvents++;
-            string safeDetails = (details ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Replace("|", "/");
-            Print("[LIFECYCLE] Time={0:yyyy-MM-dd HH:mm:ss.fff}Z | SetupID={1} | Event={2} | Stage={3} | Reason={4} | Details={5}",
-                Server.Time, setupId, eventName, stage, reason, safeDetails);
-        }
-
-        private void PrintLifecycleDiagnosticSummary()
-        {
-            if (!EnableDiagnostics || !DetailedSetupDiagnostics)
-                return;
-            Print("========== FULL LIFECYCLE SUMMARY ==========");
-            Print("Lifecycle events emitted: {0} | Unknown/unattributed events: {1}", _lifecycleEvents, _lifecycleUnknowns);
-            Print("Unique setup records: {0}", _setupLedger.Count);
-            foreach (var group in _setupLedger.Values.GroupBy(x => x.FinalOutcome).OrderBy(x => x.Key))
-                Print("[LIFECYCLE_SUMMARY] SetupOutcome={0} | Count={1}", group.Key, group.Count());
-            Print("Unique order records: {0}", _orderLedger.Count);
-            foreach (var group in _orderLedger.Values.GroupBy(x => x.TerminalOutcome).OrderBy(x => x.Key))
-                Print("[LIFECYCLE_SUMMARY] OrderOutcome={0} | Count={1}", group.Key, group.Count());
-            foreach (var group in _orderLedger.Values.GroupBy(x => x.RequestedCancelReason).OrderBy(x => x.Key))
-                Print("[LIFECYCLE_SUMMARY] ConfirmedCancelReason={0} | Count={1}", group.Key, group.Count());
-            foreach (var group in _orderLedger.Values.GroupBy(x => x.LastCancelAttemptReason).OrderBy(x => x.Key))
-                Print("[LIFECYCLE_SUMMARY] LastCancelAttemptReason={0} | Count={1}", group.Key, group.Count());
-            Print("Open/unresolved setups: {0} | Active orders: {1} | Filled orders: {2}",
-                _setupLedger.Values.Count(x => !x.IsTerminal),
-                _orderLedger.Values.Count(x => x.TerminalOutcome == "ACTIVE"),
-                _orderLedger.Values.Count(x => x.Filled));
-            Print("============================================");
-        }
-
-        // DETAILED DIAGNOSTICS HELPERS
-        private void CountDiagnostic(string key)
-        {
-            if (!EnableDiagnostics || !DetailedSetupDiagnostics || string.IsNullOrEmpty(key))
-                return;
-
-            int value;
-            _diagnosticCounts.TryGetValue(key, out value);
-            _diagnosticCounts[key] = value + 1;
-        }
-
-        private void FinishActiveSetup(string outcome)
-        {
-            if (_activeSetupId == 0)
-                return;
-
-            int ageBars = _sweepLtfIndex >= 0 ? Math.Max(0, Bars.Count - 2 - _sweepLtfIndex) : -1;
-            double ageMinutes = _activeSetupStartedAt == DateTime.MinValue
-                ? 0 : Math.Max(0, (Server.Time - _activeSetupStartedAt).TotalMinutes);
-            CountDiagnostic("SETUP_END_" + outcome);
-            bool pendingLifecycle = outcome == "PENDING_ORDER_PLACED";
-            bool alreadyFilled = false;
-            if (pendingLifecycle)
-            {
-                SetupDiagnosticState lifecycleSetupState;
-                OrderDiagnosticState lifecycleOrderState;
-                if (_setupLedger.TryGetValue(_activeSetupId, out lifecycleSetupState) &&
-                    lifecycleSetupState.OrderId > 0 &&
-                    _orderLedger.TryGetValue(lifecycleSetupState.OrderId, out lifecycleOrderState) &&
-                    lifecycleOrderState.Filled)
-                    alreadyFilled = true;
-            }
-            if (alreadyFilled)
-                UpdateSetupDiagnostic(_activeSetupId, "POSITION_OPEN", "POSITION_ACTIVE", false);
-            else
-                UpdateSetupDiagnostic(_activeSetupId, pendingLifecycle ? "PENDING_ACTIVE" : "SETUP_TERMINAL",
-                    outcome, !pendingLifecycle);
-            LogLifecycle(_activeSetupId, "SETUP_STAGE_END", alreadyFilled ? "POSITION" : (pendingLifecycle ? "PENDING" : "SETUP"),
-                alreadyFilled ? "ORDER_FILLED_DURING_SUBMISSION" : outcome, string.Format("AgeBars={0};AgeMinutes={1:F1};MSSChecks={2};MSSRejects={3};LastMSSReason={4};LastBodyPips={5:F2};AverageBodyPips={6:F2};RequiredAverageBodyPips={7:F2};ATRpips={8:F2};RequiredATRBodyPips={9:F2};PivotIndex={10};Structure={11};BreakBufferPips={12:F2};OBReason={13}",
-                    ageBars, ageMinutes, _activeMssChecks, _activeMssRejects,
-                    _lastMssRejectReason, _lastMssBodyPips, _lastMssAverageBodyPips,
-                    _lastMssRequiredAverageBodyPips, _lastMssDisplacementAtrPips,
-                    _lastMssRequiredAtrBodyPips, _lastMssPivotIndex,
-                    _lastMssStructurePrice, _lastMssBreakBufferPips, _lastObRejectReason));
-            if (EnableDiagnostics && DetailedSetupDiagnostics)
-            {
-                Print("[DIAG][SETUP_END] ID: {0} | Outcome: {1} | Direction: {2} | Source: {3} | SweepTime: {4:yyyy-MM-dd HH:mm:ss} | AgeBars: {5} | AgeMin: {6:F1} | MSSChecks: {7} | MSSRejectChecks: {8} | LastMSSReject: {9} | LastBody: {10:F2} | AvgBody: {11:F2} | RequiredAvgBody: {12:F2} | DisplacementATR: {13:F2} | RequiredATRBody: {14:F2} | PivotIndex: {15} | Structure: {16} | BreakBuffer: {17:F2} | OBLastReason: {18}",
-                    _activeSetupId, outcome, _direction == 1 ? "BUY" : (_direction == -1 ? "SELL" : "N/A"),
-                    _sweepSource, _sweepCandleTime, ageBars, ageMinutes,
-                    _activeMssChecks, _activeMssRejects, _lastMssRejectReason,
-                    _lastMssBodyPips, _lastMssAverageBodyPips,
-                    _lastMssRequiredAverageBodyPips, _lastMssDisplacementAtrPips,
-                    _lastMssRequiredAtrBodyPips, _lastMssPivotIndex,
-                    _lastMssStructurePrice, _lastMssBreakBufferPips, _lastObRejectReason);
-            }
-            _activeSetupId = 0;
-            _activeSetupStartedAt = DateTime.MinValue;
-            _activeMssChecks = 0;
-            _activeMssRejects = 0;
-        }
-
-        private double GetClosedBarSweepBreachPips(int currentIndex)
-        {
-            if (_sweepLtfIndex < 0 || _direction == 0)
-                return 0;
-
-            double maximum = 0;
-            int first = _sweepLtfIndex + 1;
-            int last = Math.Min(currentIndex, Bars.Count - 2);
-            for (int i = first; i <= last; i++)
-            {
-                double breach = _direction == 1
-                    ? (_sweepExtreme - Bars.LowPrices[i]) / Symbol.PipSize
-                    : (Bars.HighPrices[i] - _sweepExtreme) / Symbol.PipSize;
-                if (breach > maximum)
-                    maximum = breach;
-            }
-            return Math.Max(0, maximum);
-        }
-
-        private void RecordSpreadSample()
-        {
-            double spread = GetCurrentSpreadPips();
-            if (double.IsNaN(spread) || double.IsInfinity(spread) || spread < 0)
-                return;
-
-            _spreadSamples++;
-            _spreadSumPips += spread;
-            if (spread > _spreadMaximumPips)
-                _spreadMaximumPips = spread;
-            if (spread > MaxSpreadPips)
-                _spreadAboveLimitSamples++;
-        }
-
-        // Read-only shadow observer. It detects actual M15 one-candle Sweep patterns
-        // during periods when trading is blocked by session/position/spread/guards.
-        // It never consumes the level and never modifies the live setup.
-        private void ObserveBlockedSweep(int htfIndex, string blockedBy)
-        {
-            if (!EnableDiagnostics || !DetailedSetupDiagnostics || _htf == null ||
-                htfIndex < 1 || htfIndex >= _htf.Count - 1)
-                return;
-
-            DateTime htfTime = _htf.OpenTimes[htfIndex];
-            if (htfTime == _lastBlockedSweepObservationTime)
-                return;
-            _lastBlockedSweepObservationTime = htfTime;
-
-            LiquidityLevel bullishLevel = GetNearestLiquidityLevel(htfIndex, true);
-            LiquidityLevel bearishLevel = GetNearestLiquidityLevel(htfIndex, false);
-
-            double candleHigh = _htf.HighPrices[htfIndex];
-            double candleLow = _htf.LowPrices[htfIndex];
-            double candleClose = _htf.ClosePrices[htfIndex];
-            double previousClose = _htf.ClosePrices[htfIndex - 1];
-
-            // Apply exactly the same one-candle sweep conditions as the live path.
-            // This is observation only: it does not mark a level used or create a setup.
-            bool bullish = bullishLevel.Valid &&
-                previousClose > bullishLevel.Price &&
-                candleLow < bullishLevel.Price &&
-                candleClose > bullishLevel.Price;
-            bool bearish = bearishLevel.Valid &&
-                previousClose < bearishLevel.Price &&
-                candleHigh > bearishLevel.Price &&
-                candleClose < bearishLevel.Price;
-
-            if (bullish == bearish)
-            {
-                if (bullish && bearish)
-                    CountDiagnostic("SHADOW_SWEEP_AMBIGUOUS_BOTH_DIRECTIONS");
-                return;
-            }
-
-            int direction = bullish ? 1 : -1;
-            LiquidityLevel level = bullish ? bullishLevel : bearishLevel;
-            CountDiagnostic("SHADOW_SWEEP_BLOCKED_" + blockedBy);
-            CountDiagnostic(string.Format("SHADOW_SWEEP_BLOCKED_{0}_{1}_{2}_HOUR_{3:D2}",
-                blockedBy, direction == 1 ? "BUY" : "SELL", level.Source, Server.Time.Hour));
-            LogLifecycle(0, "SHADOW_SWEEP_BLOCKED", "PRE_ENTRY_GATE", blockedBy,
-                string.Format("CandidateType=OBSERVATION_ONLY_NOT_ACTIVATED;BarTime={0:yyyy-MM-dd HH:mm:ss};Direction={1};Source={2};Level={3};High={4};Low={5};Close={6};PreviousClose={7};SpreadPips={8:F2};OpenPosition={9}",
-                    htfTime, direction == 1 ? "BUY" : "SELL", level.Source,
-                    level.Price, candleHigh, candleLow, candleClose, previousClose,
-                    GetCurrentSpreadPips(), HasOpenPosition()));
-            Print("[DIAG][SHADOW_SWEEP] BlockedBy: {0} | Time: {1:yyyy-MM-dd HH:mm:ss} | Direction: {2} | Source: {3} | Level: {4} | High: {5} | Low: {6} | Close: {7} | PreviousClose: {8} | Spread: {9:F2} | OpenPosition: {10}",
-                blockedBy, htfTime, direction == 1 ? "BUY" : "SELL", level.Source,
-                level.Price, _htf.HighPrices[htfIndex], _htf.LowPrices[htfIndex],
-                _htf.ClosePrices[htfIndex], _htf.ClosePrices[htfIndex - 1],
-                GetCurrentSpreadPips(), HasOpenPosition());
-        }
-
-        private void PreparePendingCancellation(PendingOrder order, string reason)
-        {
-            if (!EnableDiagnostics || !DetailedSetupDiagnostics || order == null)
-                return;
-            OrderDiagnosticState state;
-            if (!_orderLedger.TryGetValue(order.Id, out state))
-            {
-                RegisterOrderDiagnostic(order.Id,
-                    order.Id == _trackedPendingOrderId ? _trackedPendingSetupId : 0,
-                    order.TradeType,
-                    order.Id == _trackedPendingOrderId ? _trackedPendingLiquiditySource : "UNKNOWN",
-                    order.SubmittedTime, order.ExpirationTime ?? DateTime.MinValue,
-                    order.TargetPrice, order.StopLoss ?? double.NaN,
-                    order.TakeProfit ?? double.NaN,
-                    order.Id == _trackedPendingOrderId ? _trackedPendingInitialDistancePips : double.NaN);
-                _orderLedger.TryGetValue(order.Id, out state);
-            }
-            if (state != null)
-            {
-                state.LastCancelAttemptReason = reason;
-                state.RequestedCancelReason = reason;
-            }
-            LogLifecycle(state == null ? 0 : state.SetupId, "PENDING_CANCEL_INTENT", "PENDING", reason,
-                string.Format("OrderID={0};Direction={1};Target={2};APIRequestWillFollow=true", order.Id, order.TradeType, order.TargetPrice));
-        }
-
-        private void RecordPendingCancellation(PendingOrder order, string reason,
-            bool succeeded, string error)
-        {
-            if (!EnableDiagnostics || !DetailedSetupDiagnostics || order == null)
-                return;
-
-            CountDiagnostic("PENDING_CANCEL_" + reason + (succeeded ? "_SUCCESS" : "_FAILED"));
-            OrderDiagnosticState lifecycleOrder;
-            if (!_orderLedger.TryGetValue(order.Id, out lifecycleOrder))
-            {
-                RegisterOrderDiagnostic(order.Id, order.Id == _trackedPendingOrderId ? _trackedPendingSetupId : 0,
-                    order.TradeType, order.Id == _trackedPendingOrderId ? _trackedPendingLiquiditySource : "UNKNOWN",
-                    order.SubmittedTime, order.ExpirationTime ?? DateTime.MinValue,
-                    order.TargetPrice, order.StopLoss ?? double.NaN, order.TakeProfit ?? double.NaN,
-                    order.Id == _trackedPendingOrderId ? _trackedPendingInitialDistancePips : double.NaN);
-                _orderLedger.TryGetValue(order.Id, out lifecycleOrder);
-            }
-            if (lifecycleOrder != null)
-            {
-                lifecycleOrder.LastCancelAttemptReason = reason;
-                if (succeeded)
-                {
-                    lifecycleOrder.RequestedCancelReason = reason;
-                    if (!lifecycleOrder.TerminalEventRecorded)
-                    {
-                        FinalizeOrderDiagnostic(order.Id, "CANCELLED_" + reason, "PENDING_CANCELLED");
-                        LogLifecycle(lifecycleOrder.SetupId, "PENDING_TERMINAL", "PENDING", "CANCELLED_" + reason,
-                            string.Format("OrderID={0};APIRequestReason={1};MinutesAlive={2:F1};InitialDistancePips={3:F2};BestApproachPips={4:F2};Entry={5};Source={6}",
-                                order.Id, reason,
-                                lifecycleOrder.SubmittedAt == DateTime.MinValue ? 0 : (Server.Time - lifecycleOrder.SubmittedAt).TotalMinutes,
-                                lifecycleOrder.InitialDistancePips, lifecycleOrder.BestDistancePips,
-                                lifecycleOrder.Entry, lifecycleOrder.LiquiditySource));
-                    }
-                }
-                else if (!lifecycleOrder.TerminalEventRecorded)
-                {
-                    lifecycleOrder.RequestedCancelReason = "NONE";
-                }
-            }
-            Print("[DIAG][PENDING_CANCEL] OrderID: {0} | Reason: {1} | Success: {2} | Type: {3} | Target: {4} | Error: {5}",
-                order.Id, reason, succeeded, order.TradeType, order.TargetPrice,
-                string.IsNullOrEmpty(error) ? "None" : error);
-
-            // Log the tracked order lifetime before clearing it; the platform's
-            // Cancelled event may arrive after this explicit cancellation path.
-            if (succeeded && order.Id == _trackedPendingOrderId)
-            {
-                Print("[DIAG][PENDING_LIFETIME] Setup: {0} | OrderID: {1} | CodeReason: {2} | MinutesAlive: {3:F1} | BestApproach: {4:F2} pips | InitialDistance: {5:F2} pips | Entry: {6} | Source: {7}",
-                    _trackedPendingSetupId, order.Id, reason,
-                    _trackedPendingPlacedAt == DateTime.MinValue ? 0 :
-                        (Server.Time - _trackedPendingPlacedAt).TotalMinutes,
-                    _trackedPendingBestDistancePips, _trackedPendingInitialDistancePips,
-                    _trackedPendingEntry, _trackedPendingLiquiditySource);
-                ClearTrackedPendingOrder();
-            }
-        }
-
-        private void ClearTrackedPendingOrder()
-        {
-            _trackedPendingOrderId = 0;
-            _trackedPendingSetupId = 0;
-            _trackedPendingEntry = double.NaN;
-            _trackedPendingPlacedAt = DateTime.MinValue;
-            _trackedPendingExpiry = DateTime.MinValue;
-            _trackedPendingInitialDistancePips = double.NaN;
-            _trackedPendingBestDistancePips = double.NaN;
-            _trackedPendingLiquiditySource = "Unknown";
-        }
-
-        private void UpdateTrackedPendingOrderDiagnostics()
-        {
-            if (!EnableDiagnostics || !DetailedSetupDiagnostics || _trackedPendingOrderId <= 0)
-                return;
-
-            var pending = PendingOrders.FirstOrDefault(order =>
-                order.Id == _trackedPendingOrderId &&
-                order.SymbolName == SymbolName && order.Label == BotLabel);
-
-            if (pending != null)
-            {
-                double currentDistance = Math.Abs(
-                    (pending.TradeType == TradeType.Buy ? Symbol.Ask : Symbol.Bid) -
-                    _trackedPendingEntry) / Symbol.PipSize;
-                if (double.IsNaN(_trackedPendingBestDistancePips) ||
-                    currentDistance < _trackedPendingBestDistancePips)
-                    _trackedPendingBestDistancePips = currentDistance;
-                OrderDiagnosticState trackedState;
-                if (_orderLedger.TryGetValue(_trackedPendingOrderId, out trackedState) &&
-                    (double.IsNaN(trackedState.BestDistancePips) || currentDistance < trackedState.BestDistancePips))
-                    trackedState.BestDistancePips = currentDistance;
-                return;
-            }
-
-            if (HasOpenPosition())
-                return; // Fill is attributed when the new position is registered.
-
-            string reason = _trackedPendingExpiry != DateTime.MinValue &&
-                Server.Time >= _trackedPendingExpiry ? "EXPIRED_OR_REMOVED_AT_EXPIRY" : "REMOVED_WITHOUT_KNOWN_CANCEL_REASON";
-            CountDiagnostic("PENDING_REMOVED_UNCLASSIFIED");
-            FinalizeOrderDiagnostic(_trackedPendingOrderId, "UNKNOWN_REMOVAL", "PENDING_REMOVED_UNCLASSIFIED");
-            _lifecycleUnknowns++;
-            LogLifecycle(_trackedPendingSetupId, "PENDING_TERMINAL", "PENDING", "UNKNOWN_REMOVAL",
-                string.Format("OrderID={0};ReasonGuess={1};Placed={2:yyyy-MM-dd HH:mm:ss};Now={3:yyyy-MM-dd HH:mm:ss};Entry={4};InitialDistancePips={5:F2};BestDistancePips={6:F2};Source={7}",
-                    _trackedPendingOrderId, reason, _trackedPendingPlacedAt, Server.Time,
-                    _trackedPendingEntry, _trackedPendingInitialDistancePips,
-                    _trackedPendingBestDistancePips, _trackedPendingLiquiditySource));
-            Print("[DIAG][PENDING_REMOVED_UNKNOWN] Setup: {0} | OrderID: {1} | ReasonGuess: {2} | Placed: {3:yyyy-MM-dd HH:mm:ss} | Now: {4:yyyy-MM-dd HH:mm:ss} | Entry: {5} | InitialDistance: {6:F2} | BestDistance: {7:F2} | Source: {8}",
-                _trackedPendingSetupId, _trackedPendingOrderId, reason,
-                _trackedPendingPlacedAt, Server.Time, _trackedPendingEntry,
-                _trackedPendingInitialDistancePips, _trackedPendingBestDistancePips,
-                _trackedPendingLiquiditySource);
-            ClearTrackedPendingOrder();
-        }
-
-        private void OnPositionModified(PositionModifiedEventArgs args)
-        {
-            if (!EnableDiagnostics || !DetailedSetupDiagnostics || args == null || args.Position == null)
-                return;
-            Position position = args.Position;
-            if (position.SymbolName != SymbolName || position.Label != BotLabel)
-                return;
-
-            PositionManagementState state;
-            if (!_positionStates.TryGetValue(position.Id, out state))
-            {
-                RegisterPositionDiagnostic(position, 0, 0, "UNKNOWN_OR_EXTERNAL_MODIFICATION");
-                _positionStates.TryGetValue(position.Id, out state);
-            }
-
-            double newSl = position.StopLoss.HasValue ? position.StopLoss.Value : double.NaN;
-            double newTp = position.TakeProfit.HasValue ? position.TakeProfit.Value : double.NaN;
-            bool slChanged = state == null ||
-                (double.IsNaN(state.LastKnownStopLoss) != double.IsNaN(newSl)) ||
-                (!double.IsNaN(newSl) && Math.Abs(state.LastKnownStopLoss - newSl) >= Symbol.TickSize / 2.0);
-            bool tpChanged = state == null ||
-                (double.IsNaN(state.LastKnownTakeProfit) != double.IsNaN(newTp)) ||
-                (!double.IsNaN(newTp) && Math.Abs(state.LastKnownTakeProfit - newTp) >= Symbol.TickSize / 2.0);
-            bool volumeChanged = state == null || Math.Abs(state.LastKnownVolume - position.VolumeInUnits) > Symbol.VolumeInUnitsStep / 2.0;
-
-            if (slChanged || tpChanged || volumeChanged)
-            {
-                string changeType = string.Join("+", new string[] {
-                    slChanged ? "SL" : string.Empty,
-                    tpChanged ? "TP" : string.Empty,
-                    volumeChanged ? "VOLUME" : string.Empty
-                }.Where(x => !string.IsNullOrEmpty(x)).ToArray());
-                LogLifecycle(state == null ? 0 : state.SetupId, "POSITION_MODIFIED_EVENT",
-                    "POSITION_PROTECTION", changeType,
-                    string.Format("PositionID={0};OldSL={1};NewSL={2};OldTP={3};NewTP={4};OldVolumeUnits={5};NewVolumeUnits={6};CurrentPrice={7};NetProfit={8:F2}",
-                        position.Id,
-                        state == null ? double.NaN : state.LastKnownStopLoss, newSl,
-                        state == null ? double.NaN : state.LastKnownTakeProfit, newTp,
-                        state == null ? double.NaN : state.LastKnownVolume, position.VolumeInUnits,
-                        position.CurrentPrice, position.NetProfit));
-                CountDiagnostic("POSITION_MODIFIED_" + changeType.Replace("+", "_"));
-            }
-
-            if (state != null)
-            {
-                state.LastKnownStopLoss = newSl;
-                state.LastKnownTakeProfit = newTp;
-                state.LastKnownVolume = position.VolumeInUnits;
-            }
-        }
-
-        private void OnPositionClosed(PositionClosedEventArgs args)
-        {
-            if (!EnableDiagnostics || !DetailedSetupDiagnostics || args == null || args.Position == null)
-                return;
-
-            Position position = args.Position;
-            if (position.SymbolName != SymbolName || position.Label != BotLabel)
-                return;
-
-            PositionManagementState state;
-            _positionStates.TryGetValue(position.Id, out state);
-            double initialRisk = state == null ? 0 : state.InitialRiskPips;
-            double mfe = state == null ? double.NaN : state.MaxFavorablePips;
-            double mae = state == null ? double.NaN : state.MaxAdversePips;
-            long setupId = state == null ? 0 : state.SetupId;
-            string source = state == null ? "Unknown" : state.LiquiditySource;
-            if (state == null)
-            {
-                _lifecycleUnknowns++;
-                CountDiagnostic("POSITION_CLOSED_WITHOUT_TRACKED_STATE");
-            }
-            double resultR = initialRisk > 0 ? position.Pips / initialRisk : 0;
-            double closePriceFromPips = position.TradeType == TradeType.Buy
-                ? position.EntryPrice + position.Pips * Symbol.PipSize
-                : position.EntryPrice - position.Pips * Symbol.PipSize;
-            double holdMinutes = state == null ? 0 : Math.Max(0, (Server.Time - state.RegisteredAt).TotalMinutes);
-
-            CountDiagnostic("POSITION_CLOSED");
-            string closeOutcome = position.NetProfit >= 0 ? "CLOSED_PROFIT_OR_FLAT" : "CLOSED_LOSS";
-            if (setupId > 0)
-                UpdateSetupDiagnostic(setupId, "POSITION_CLOSED", closeOutcome, true);
-            LogLifecycle(setupId, "POSITION_CLOSED", "POSITION", closeOutcome,
-                string.Format("PositionID={0};Direction={1};Entry={2};ClosePriceFromPips={3};Pips={4:F2};NetProfit={5:F2};GrossProfit={6:F2};R={7:F3};MFE={8:F2};MAE={9:F2};HoldMinutes={10:F1};CloseReason={11};InitialRiskPips={12:F2}",
-                    position.Id, position.TradeType, position.EntryPrice, closePriceFromPips,
-                    position.Pips, position.NetProfit, position.GrossProfit, resultR,
-                    mfe, mae, holdMinutes, args.Reason, initialRisk));
-            CountDiagnostic("POSITION_CLOSED_" + (position.TradeType == TradeType.Buy ? "BUY" : "SELL"));
-            CountDiagnostic(string.Format("POSITION_CLOSED_{0}_HOUR_{1:D2}",
-                position.TradeType == TradeType.Buy ? "BUY" : "SELL", Server.Time.Hour));
-            Print("[DIAG][POSITION_CLOSED] Setup: {0} | PositionID: {1} | Direction: {2} | Source: {3} | Entry: {4} | Pips: {5:F2} | NetProfit: {6:F2} | GrossProfit: {7:F2} | R: {8:F2} | MFE: {9:F2} pips | MAE: {10:F2} pips | HoldMin: {11:F1} | CloseReason: {12}",
-                setupId, position.Id, position.TradeType, source, position.EntryPrice,
-                position.Pips, position.NetProfit, position.GrossProfit, resultR,
-                mfe, mae, holdMinutes, args.Reason);
-            _positionStates.Remove(position.Id);
-        }
-
-        private void OnPendingOrderCancelled(PendingOrderCancelledEventArgs args)
-        {
-            if (!EnableDiagnostics || !DetailedSetupDiagnostics || args == null || args.PendingOrder == null)
-                return;
-
-            PendingOrder order = args.PendingOrder;
-            if (order.SymbolName != SymbolName || order.Label != BotLabel)
-                return;
-
-            string apiReason = args.Reason.ToString();
-            OrderDiagnosticState state;
-            if (!_orderLedger.TryGetValue(order.Id, out state))
-            {
-                RegisterOrderDiagnostic(order.Id, order.Id == _trackedPendingOrderId ? _trackedPendingSetupId : 0,
-                    order.TradeType, order.Id == _trackedPendingOrderId ? _trackedPendingLiquiditySource : "UNKNOWN_OR_RECOVERED",
-                    order.SubmittedTime, order.ExpirationTime ?? DateTime.MinValue,
-                    order.TargetPrice, order.StopLoss ?? double.NaN, order.TakeProfit ?? double.NaN,
-                    order.Id == _trackedPendingOrderId ? _trackedPendingInitialDistancePips : double.NaN);
-                _orderLedger.TryGetValue(order.Id, out state);
-            }
-
-            bool duplicateTerminal = state != null && state.TerminalEventRecorded;
-            CountDiagnostic("PENDING_CANCEL_API_REASON_" + apiReason);
-            Print("[DIAG][PENDING_CANCEL_EVENT] OrderID: {0} | Setup: {1} | APIReason: {2} | RequestedReason: {3} | DuplicateTerminal: {4} | Type: {5} | Target: {6} | Submitted: {7:yyyy-MM-dd HH:mm:ss} | Expiry: {8}",
-                order.Id, state == null ? 0 : state.SetupId, apiReason,
-                state == null ? "UNKNOWN" : state.RequestedCancelReason,
-                duplicateTerminal, order.TradeType, order.TargetPrice,
-                order.SubmittedTime, order.ExpirationTime);
-
-            if (state != null && !state.TerminalEventRecorded)
-            {
-                string outcome = state.RequestedCancelReason != "NONE"
-                    ? "CANCELLED_" + state.RequestedCancelReason
-                    : (apiReason.IndexOf("Expire", StringComparison.OrdinalIgnoreCase) >= 0 ? "EXPIRED" : "CANCELLED_EXTERNAL_OR_PLATFORM");
-                FinalizeOrderDiagnostic(order.Id, outcome, "PENDING_CANCELLED_EVENT");
-                LogLifecycle(state.SetupId, "PENDING_TERMINAL", "PENDING", outcome,
-                    string.Format("OrderID={0};APIReason={1};RequestedReason={2};MinutesAlive={3:F1};BestApproachPips={4:F2};InitialDistancePips={5:F2}",
-                        order.Id, apiReason, state.RequestedCancelReason,
-                        state.SubmittedAt == DateTime.MinValue ? 0 : (Server.Time - state.SubmittedAt).TotalMinutes,
-                        state.BestDistancePips, state.InitialDistancePips));
-            }
-
-            if (order.Id == _trackedPendingOrderId)
-                ClearTrackedPendingOrder();
-        }
-
-        private void OnPendingOrderCreated(PendingOrderCreatedEventArgs args)
-        {
-            if (!EnableDiagnostics || !DetailedSetupDiagnostics || args == null || args.PendingOrder == null)
-                return;
-
-            PendingOrder order = args.PendingOrder;
-            if (order.SymbolName != SymbolName || order.Label != BotLabel)
-                return;
-
-            CountDiagnostic("PENDING_ORDER_CREATED_EVENT");
-            RegisterOrderDiagnostic(order.Id, _activeSetupId, order.TradeType,
-                _sweepSource.ToString(), order.SubmittedTime,
-                order.ExpirationTime ?? DateTime.MinValue, order.TargetPrice,
-                order.StopLoss ?? double.NaN, order.TakeProfit ?? double.NaN,
-                Math.Abs((order.TradeType == TradeType.Buy ? Symbol.Ask : Symbol.Bid) - order.TargetPrice) / Symbol.PipSize);
-            Print("[DIAG][PENDING_CREATED_EVENT] Setup: {0} | OrderID: {1} | Type: {2} | Target: {3} | SL: {4} | TP: {5} | Submitted: {6:yyyy-MM-dd HH:mm:ss} | Expiry: {7}",
-                _activeSetupId, order.Id, order.TradeType, order.TargetPrice,
-                order.StopLoss, order.TakeProfit, order.SubmittedTime, order.ExpirationTime);
-
-            // Capture the ID immediately when the platform raises Created. The
-            // placement result below fills in exact risk/source telemetry as well.
-            if (_activeSetupId > 0 && _trackedPendingOrderId == 0)
-            {
-                _trackedPendingOrderId = order.Id;
-                _trackedPendingSetupId = _activeSetupId;
-                _trackedPendingTradeType = order.TradeType;
-                _trackedPendingEntry = order.TargetPrice;
-                _trackedPendingPlacedAt = order.SubmittedTime;
-                _trackedPendingExpiry = order.ExpirationTime ?? DateTime.MinValue;
-                _trackedPendingLiquiditySource = _sweepSource.ToString();
-                _trackedPendingInitialDistancePips = Math.Abs(
-                    (order.TradeType == TradeType.Buy ? Symbol.Ask : Symbol.Bid) - order.TargetPrice) / Symbol.PipSize;
-                _trackedPendingBestDistancePips = _trackedPendingInitialDistancePips;
-            }
-        }
-
-        private void OnPendingOrderModified(PendingOrderModifiedEventArgs args)
-        {
-            if (!EnableDiagnostics || !DetailedSetupDiagnostics || args == null || args.PendingOrder == null)
-                return;
-
-            PendingOrder order = args.PendingOrder;
-            if (order.SymbolName != SymbolName || order.Label != BotLabel)
-                return;
-
-            CountDiagnostic("PENDING_ORDER_MODIFIED_EVENT");
-            double previousTarget = order.Id == _trackedPendingOrderId
-                ? _trackedPendingEntry : double.NaN;
-            LogLifecycle(order.Id == _trackedPendingOrderId ? _trackedPendingSetupId : 0,
-                "PENDING_MODIFIED", "PENDING", "ORDER_MODIFIED",
-                string.Format("OrderID={0};PreviousEntry={1};NewEntry={2};SL={3};TP={4};Expiry={5}",
-                    order.Id, order.Id == _trackedPendingOrderId ? _trackedPendingEntry : double.NaN,
-                    order.TargetPrice, order.StopLoss, order.TakeProfit, order.ExpirationTime));
-            Print("[DIAG][PENDING_MODIFIED_EVENT] Setup: {0} | OrderID: {1} | PreviousTrackedEntry: {2} | NewTarget: {3} | SL: {4} | TP: {5} | LastUpdate: {6} | Expiry: {7}",
-                order.Id == _trackedPendingOrderId ? _trackedPendingSetupId : 0,
-                order.Id, previousTarget, order.TargetPrice, order.StopLoss,
-                order.TakeProfit, order.LastUpdateTime, order.ExpirationTime);
-
-            OrderDiagnosticState modifiedState;
-            if (_orderLedger.TryGetValue(order.Id, out modifiedState))
-            {
-                modifiedState.Entry = order.TargetPrice;
-                modifiedState.StopLoss = order.StopLoss ?? double.NaN;
-                modifiedState.TakeProfit = order.TakeProfit ?? double.NaN;
-                modifiedState.ExpiryAt = order.ExpirationTime ?? DateTime.MinValue;
-            }
-
-            if (order.Id == _trackedPendingOrderId)
-            {
-                _trackedPendingEntry = order.TargetPrice;
-                _trackedPendingExpiry = order.ExpirationTime ?? DateTime.MinValue;
-                double modifiedDistance = Math.Abs(
-                    (order.TradeType == TradeType.Buy ? Symbol.Ask : Symbol.Bid) - order.TargetPrice) / Symbol.PipSize;
-                if (double.IsNaN(_trackedPendingBestDistancePips) || modifiedDistance < _trackedPendingBestDistancePips)
-                    _trackedPendingBestDistancePips = modifiedDistance;
-                if (_orderLedger.TryGetValue(order.Id, out modifiedState) &&
-                    (double.IsNaN(modifiedState.BestDistancePips) || modifiedDistance < modifiedState.BestDistancePips))
-                    modifiedState.BestDistancePips = modifiedDistance;
-            }
-        }
-
-        private void OnPendingOrderFilled(PendingOrderFilledEventArgs args)
-        {
-            if (!EnableDiagnostics || !DetailedSetupDiagnostics || args == null || args.PendingOrder == null || args.Position == null)
-                return;
-
-            PendingOrder order = args.PendingOrder;
-            Position position = args.Position;
-            if (order.SymbolName != SymbolName || order.Label != BotLabel ||
-                position.SymbolName != SymbolName || position.Label != BotLabel)
-                return;
-
-            int orderId = order.Id;
-            OrderDiagnosticState orderState;
-            if (!_orderLedger.TryGetValue(orderId, out orderState))
-            {
-                long recoveredSetupId = orderId == _trackedPendingOrderId ? _trackedPendingSetupId : 0;
-                string recoveredSource = orderId == _trackedPendingOrderId ? _trackedPendingLiquiditySource : "UNKNOWN_OR_RECOVERED";
-                double initialDistance = orderId == _trackedPendingOrderId ? _trackedPendingInitialDistancePips : double.NaN;
-                RegisterOrderDiagnostic(orderId, recoveredSetupId, order.TradeType,
-                    recoveredSource, order.SubmittedTime, order.ExpirationTime ?? DateTime.MinValue,
-                    order.TargetPrice, order.StopLoss ?? double.NaN, order.TakeProfit ?? double.NaN,
-                    initialDistance);
-                _orderLedger.TryGetValue(orderId, out orderState);
-            }
-
-            RecordPendingFill(position, orderId, orderState == null ? 0 : orderState.SetupId,
-                orderState == null ? "UNKNOWN_OR_RECOVERED" : orderState.LiquiditySource,
-                order.TargetPrice, order.SubmittedTime);
-        }
-
-        private void PrintDetailedDiagnosticSummary()
-        {
-            if (!EnableDiagnostics || !DetailedSetupDiagnostics)
-                return;
-
-            Print("========== DETAILED DIAGNOSTIC SUMMARY ==========");
-            Print("Counter note: LIQUIDITY_* counts candidate-level filter outcomes; EQUAL_* counts confirmed-pivot cluster scans. These are scan events, not trade counts.");
-            Print("Setup sequence total: {0} | Active setup at report: {1}", _setupSequence, _activeSetupId);
-            Print("Bars blocked | Session: {0} | Position: {1} | Spread: {2} | Weekend: {3} | EquityGuard: {4}",
-                _barsBlockedOutsideSession, _barsBlockedByPosition, _barsBlockedBySpread,
-                _barsBlockedByWeekend, _barsBlockedByEquityGuard);
-            Print("Spread samples | Count: {0} | Above MaxSpread: {1} | Average: {2:F2} pips | Maximum: {3:F2} pips",
-                _spreadSamples, _spreadAboveLimitSamples,
-                _spreadSamples > 0 ? _spreadSumPips / _spreadSamples : 0,
-                _spreadMaximumPips);
-            Print("Tracked pending order | ID: {0} | Setup: {1} | Best approach: {2}",
-                _trackedPendingOrderId, _trackedPendingSetupId,
-                double.IsNaN(_trackedPendingBestDistancePips) ? "N/A" : _trackedPendingBestDistancePips.ToString("F2") + " pips");
-            foreach (var item in _diagnosticCounts.OrderBy(item => item.Key))
-                Print("[DIAG_COUNT] {0} = {1}", item.Key, item.Value);
-            Print("=================================================");
-        }
-
         // DIAGNOSTICS
         private void PrintDiagnosticsIfDue()
         {
@@ -2121,19 +1034,6 @@ if (HasOpenPosition())
             Print("Fallback RR targets: {0}", _fallbackTargetCount);
             Print("Break-even activations: {0}", _breakEvenCount);
             Print("Trailing updates: {0}", _trailingStopCount);
-
-            if (DetailedSetupDiagnostics)
-            {
-                Print("----- LIQUIDITY / EQUAL-LEVEL DIAGNOSTICS (cumulative) -----");
-                foreach (var item in _diagnosticCounts
-                    .Where(item => item.Key.StartsWith("LIQUIDITY_", StringComparison.Ordinal) ||
-                                   item.Key.StartsWith("EQUAL_", StringComparison.Ordinal))
-                    .OrderBy(item => item.Key))
-                {
-                    Print("[DIAG_COUNT] {0} = {1}", item.Key, item.Value);
-                }
-            }
-
             Print("==========================================");
 
             _diagnosticBars = 0;
@@ -2448,167 +1348,189 @@ if (HasOpenPosition())
             return found && asianHigh > asianLow;
         }
 
-        // Evaluate every confirmed pivot pair and retain the cluster with the
-        // greatest number of touches. If clusters tie, prefer the most recent one.
-        // Only pivots confirmed before the current M15 candle are considered.
-        private bool FindEqualPivotCluster(
-            int htfIndex,
-            bool highs,
-            out double level,
-            out int validFromIndex,
-            out int bestTouches)
+        private bool FindEqualHighs(int htfIndex, out double level)
         {
             level = double.NaN;
-            validFromIndex = -1;
-            bestTouches = 0;
 
             int lastPivot = htfIndex - SwingStrength - 1;
             int firstPivot = Math.Max(0, lastPivot - EqualLookback);
+            double tolerance = EqualTolerancePips * Symbol.PipSize;
 
-            if (lastPivot < firstPivot)
+            int firstMatch = -1;
+            int secondMatch = -1;
+
+            for (int i = lastPivot; i >= firstPivot; i--)
+            {
+                if (!IsPivotHigh(_htf, i, SwingStrength))
+                    continue;
+
+                for (int j = i - 1; j >= firstPivot; j--)
+                {
+                    if (!IsPivotHigh(_htf, j, SwingStrength))
+                        continue;
+
+                    if (Math.Abs(_htf.HighPrices[i] - _htf.HighPrices[j]) <= tolerance)
+                    {
+                        firstMatch = i;
+                        secondMatch = j;
+                        break;
+                    }
+                }
+
+                if (firstMatch >= 0)
+                    break;
+            }
+
+            if (firstMatch < 0 || secondMatch < 0)
                 return false;
 
-            double tolerance = EqualTolerancePips * Symbol.PipSize;
-            var pivots = new List<int>();
+            double reference = (_htf.HighPrices[firstMatch] + _htf.HighPrices[secondMatch]) / 2.0;
+            int touches = 0;
 
             for (int i = firstPivot; i <= lastPivot; i++)
             {
-                bool isPivot = highs
-                    ? IsPivotHigh(_htf, i, SwingStrength)
-                    : IsPivotLow(_htf, i, SwingStrength);
-
-                if (isPivot)
-                    pivots.Add(i);
+                if (IsPivotHigh(_htf, i, SwingStrength) &&
+                    Math.Abs(_htf.HighPrices[i] - reference) <= tolerance)
+                    touches++;
             }
 
-            if (pivots.Count < EqualMinimumTouches)
-            {
-                CountDiagnostic(highs
-                    ? "EQUAL_HIGH_REJECT_INSUFFICIENT_PIVOTS"
-                    : "EQUAL_LOW_REJECT_INSUFFICIENT_PIVOTS");
+            if (touches < EqualMinimumTouches)
                 return false;
-            }
 
-            int bestNewestPivot = -1;
-            double bestDeviation = double.MaxValue;
-
-            for (int a = 0; a < pivots.Count - 1; a++)
-            {
-                int firstIndex = pivots[a];
-                double firstPrice = highs
-                    ? _htf.HighPrices[firstIndex]
-                    : _htf.LowPrices[firstIndex];
-
-                for (int b = a + 1; b < pivots.Count; b++)
-                {
-                    int secondIndex = pivots[b];
-                    double secondPrice = highs
-                        ? _htf.HighPrices[secondIndex]
-                        : _htf.LowPrices[secondIndex];
-
-                    if (Math.Abs(firstPrice - secondPrice) > tolerance)
-                        continue;
-
-                    CountDiagnostic(highs
-                        ? "EQUAL_HIGH_PAIR_MATCHES"
-                        : "EQUAL_LOW_PAIR_MATCHES");
-
-                    double reference = (firstPrice + secondPrice) / 2.0;
-                    int touches = 0;
-                    int newestTouch = -1;
-                    double maximumDeviation = 0;
-
-                    for (int k = 0; k < pivots.Count; k++)
-                    {
-                        int pivotIndex = pivots[k];
-                        double pivotPrice = highs
-                            ? _htf.HighPrices[pivotIndex]
-                            : _htf.LowPrices[pivotIndex];
-
-                        double deviation = Math.Abs(pivotPrice - reference);
-                        if (deviation <= tolerance)
-                        {
-                            touches++;
-                            if (pivotIndex > newestTouch)
-                                newestTouch = pivotIndex;
-                            if (deviation > maximumDeviation)
-                                maximumDeviation = deviation;
-                        }
-                    }
-
-                    bool betterCluster =
-                        touches > bestTouches ||
-                        (touches == bestTouches && touches >= EqualMinimumTouches &&
-                         newestTouch > bestNewestPivot) ||
-                        (touches == bestTouches && touches >= EqualMinimumTouches &&
-                         newestTouch == bestNewestPivot &&
-                         maximumDeviation < bestDeviation);
-
-                    if (touches >= EqualMinimumTouches && betterCluster)
-                    {
-                        bestTouches = touches;
-                        bestNewestPivot = newestTouch;
-                        bestDeviation = maximumDeviation;
-                        level = reference;
-                    }
-                }
-            }
-
-            if (bestTouches < EqualMinimumTouches || bestNewestPivot < 0)
-            {
-                CountDiagnostic(highs
-                    ? "EQUAL_HIGH_REJECT_NO_VALID_CLUSTER"
-                    : "EQUAL_LOW_REJECT_NO_VALID_CLUSTER");
-                return false;
-            }
-
-            validFromIndex = bestNewestPivot + SwingStrength + 1;
-            CountDiagnostic(highs
-                ? "EQUAL_HIGH_CLUSTER_SELECTED"
-                : "EQUAL_LOW_CLUSTER_SELECTED");
-            CountDiagnostic(string.Format(
-                "{0}_CLUSTER_SELECTED_TOUCHES_{1}",
-                highs ? "EQUAL_HIGH" : "EQUAL_LOW",
-                bestTouches));
-
+            level = reference;
             return true;
         }
 
-        private bool FindEqualHighs(int htfIndex, out double level)
-        {
-            int validFromIndex;
-            int touches;
-            return FindEqualPivotCluster(
-                htfIndex, true, out level, out validFromIndex, out touches);
-        }
+	// Returns the first candle from which the confirmed Equal High level
+// became available for trading.
+private bool FindEqualHighs(
+    int htfIndex,
+    out double level,
+    out int validFromIndex)
+{
+    validFromIndex = -1;
 
-        private bool FindEqualHighs(
-            int htfIndex,
-            out double level,
-            out int validFromIndex)
+    if (!FindEqualHighs(htfIndex, out level))
+        return false;
+
+    int lastPivot = htfIndex - SwingStrength - 1;
+    int firstPivot = Math.Max(0, lastPivot - EqualLookback);
+
+    double tolerance = EqualTolerancePips * Symbol.PipSize;
+
+    int newestMatchingPivot = -1;
+
+    for (int i = lastPivot; i >= firstPivot; i--)
+    {
+        if (!IsPivotHigh(_htf, i, SwingStrength))
+            continue;
+
+        if (Math.Abs(_htf.HighPrices[i] - level) <= tolerance)
         {
-            int touches;
-            return FindEqualPivotCluster(
-                htfIndex, true, out level, out validFromIndex, out touches);
+            newestMatchingPivot = i;
+            break;
         }
+    }
+
+    if (newestMatchingPivot < 0)
+        return false;
+
+    validFromIndex = newestMatchingPivot + SwingStrength + 1;
+
+    return true;
+}
 
         private bool FindEqualLows(int htfIndex, out double level)
         {
-            int validFromIndex;
-            int touches;
-            return FindEqualPivotCluster(
-                htfIndex, false, out level, out validFromIndex, out touches);
+            level = double.NaN;
+
+            int lastPivot = htfIndex - SwingStrength - 1;
+            int firstPivot = Math.Max(0, lastPivot - EqualLookback);
+            double tolerance = EqualTolerancePips * Symbol.PipSize;
+
+            int firstMatch = -1;
+            int secondMatch = -1;
+
+            for (int i = lastPivot; i >= firstPivot; i--)
+            {
+                if (!IsPivotLow(_htf, i, SwingStrength))
+                    continue;
+
+                for (int j = i - 1; j >= firstPivot; j--)
+                {
+                    if (!IsPivotLow(_htf, j, SwingStrength))
+                        continue;
+
+                    if (Math.Abs(_htf.LowPrices[i] - _htf.LowPrices[j]) <= tolerance)
+                    {
+                        firstMatch = i;
+                        secondMatch = j;
+                        break;
+                    }
+                }
+
+                if (firstMatch >= 0)
+                    break;
+            }
+
+            if (firstMatch < 0 || secondMatch < 0)
+                return false;
+
+            double reference = (_htf.LowPrices[firstMatch] + _htf.LowPrices[secondMatch]) / 2.0;
+            int touches = 0;
+
+            for (int i = firstPivot; i <= lastPivot; i++)
+            {
+                if (IsPivotLow(_htf, i, SwingStrength) &&
+                    Math.Abs(_htf.LowPrices[i] - reference) <= tolerance)
+                    touches++;
+            }
+
+            if (touches < EqualMinimumTouches)
+                return false;
+
+            level = reference;
+            return true;
         }
 
-        private bool FindEqualLows(
-            int htfIndex,
-            out double level,
-            out int validFromIndex)
+	// Returns the first candle from which the confirmed Equal Low level
+// became available for trading.
+private bool FindEqualLows(
+    int htfIndex,
+    out double level,
+    out int validFromIndex)
+{
+    validFromIndex = -1;
+
+    if (!FindEqualLows(htfIndex, out level))
+        return false;
+
+    int lastPivot = htfIndex - SwingStrength - 1;
+    int firstPivot = Math.Max(0, lastPivot - EqualLookback);
+
+    double tolerance = EqualTolerancePips * Symbol.PipSize;
+
+    int newestMatchingPivot = -1;
+
+    for (int i = lastPivot; i >= firstPivot; i--)
+    {
+        if (!IsPivotLow(_htf, i, SwingStrength))
+            continue;
+
+        if (Math.Abs(_htf.LowPrices[i] - level) <= tolerance)
         {
-            int touches;
-            return FindEqualPivotCluster(
-                htfIndex, false, out level, out validFromIndex, out touches);
+            newestMatchingPivot = i;
+            break;
         }
+    }
+
+    if (newestMatchingPivot < 0)
+        return false;
+
+    validFromIndex = newestMatchingPivot + SwingStrength + 1;
+
+    return true;
+}
 
         // PIVOT HELPERS
         private bool IsPivotHigh(Bars bars, int index, int strength)
@@ -2998,13 +1920,8 @@ private bool WasLiquidityLevelPreviouslyBreached(
     Action<double, LiquiditySource, int, int> consider =
         (price, source, pivotIndex, validFromIndex) =>
     {
-        string diagnosticPrefix = "LIQUIDITY_" + source.ToString().ToUpperInvariant();
-
         if (double.IsNaN(price) || double.IsInfinity(price))
-        {
-            CountDiagnostic(diagnosticPrefix + "_REJECT_INVALID_PRICE");
             return;
-        }
 
         // The current M15 candle must satisfy the existing
         // one-candle sweep and reclaim conditions.
@@ -3017,10 +1934,7 @@ private bool WasLiquidityLevelPreviouslyBreached(
               currentPrice < price;
 
         if (!sweptOnThisCandle)
-        {
-            CountDiagnostic(diagnosticPrefix + "_NOT_SWEPT_ON_CURRENT_CANDLE");
             return;
-        }
 
         var candidate = new LiquidityLevel
         {
@@ -3035,30 +1949,20 @@ private bool WasLiquidityLevelPreviouslyBreached(
         // already breached it after it became valid.
         if (WasLiquidityLevelPreviouslyBreached(
             candidate, htfIndex, bullish))
-        {
-            CountDiagnostic(diagnosticPrefix + "_REJECT_PREVIOUSLY_BREACHED");
             return;
-        }
 
         // Preserve the existing protection against repeated sweeps.
         if (IsLiquidityLevelUsed(
             candidate, _htf.OpenTimes[htfIndex]))
-        {
-            CountDiagnostic(diagnosticPrefix + "_REJECT_ALREADY_USED");
             return;
-        }
 
         bool correctSide = bullish
             ? currentPrice >= price
             : currentPrice <= price;
 
         if (!correctSide)
-        {
-            CountDiagnostic(diagnosticPrefix + "_REJECT_WRONG_SIDE");
             return;
-        }
 
-        CountDiagnostic(diagnosticPrefix + "_PASSED_FILTERS");
         double distance = Math.Abs(sweepExtreme - price);
 
         if (distance < bestDistance)
@@ -3234,16 +2138,6 @@ else
         }
     }
 
-    if (best.Valid)
-        CountDiagnostic(string.Format(
-            "LIQUIDITY_SELECTED_{0}_{1}",
-            bullish ? "BULLISH" : "BEARISH",
-            best.Source.ToString().ToUpperInvariant()));
-    else
-        CountDiagnostic(bullish
-            ? "LIQUIDITY_NO_VALID_BULLISH_LEVEL"
-            : "LIQUIDITY_NO_VALID_BEARISH_LEVEL");
-
     return best;
 }
 
@@ -3404,70 +2298,31 @@ if (HasOpenPosition())
 
             if (!bullishSweep && !bearishSweep)
             {
-                // Explain why each side did not produce a one-candle Sweep.
-                // These counters do not change the original acceptance conditions.
-                if (!bullishLevel.Valid)
-                    CountDiagnostic("SWEEP_NO_BULLISH_LIQUIDITY_LEVEL");
-                else if (previousCandleClose <= bullishLevel.Price)
+                if (bullishLevel.Valid && candleLow < bullishLevel.Price &&
+                    candleClose > bullishLevel.Price &&
+                    previousCandleClose <= bullishLevel.Price)
                 {
-                    CountDiagnostic("SWEEP_REJECT_BULLISH_PREVIOUS_CLOSE_NOT_ABOVE_LEVEL");
-                    if (candleLow < bullishLevel.Price && candleClose > bullishLevel.Price)
-                    {
-                        Print("BULLISH SWEEP REJECTED: Price did not approach level from above. Source: {0} | Level: {1} | Previous M15 close: {2} | Current Low: {3} | Current Close: {4}",
-                            bullishLevel.Source, bullishLevel.Price, previousCandleClose,
-                            candleLow, candleClose);
-                    }
+                    Print("BULLISH SWEEP REJECTED: Price did not approach level from above. Source: {0} | Level: {1} | Previous M15 close: {2} | Current Low: {3} | Current Close: {4}",
+                        bullishLevel.Source, bullishLevel.Price, previousCandleClose,
+                        candleLow, candleClose);
                 }
-                else if (candleLow >= bullishLevel.Price)
-                    CountDiagnostic("SWEEP_REJECT_BULLISH_WICK_DID_NOT_TAKE_LEVEL");
-                else if (candleClose <= bullishLevel.Price)
-                    CountDiagnostic("SWEEP_REJECT_BULLISH_CLOSE_DID_NOT_RECLAIM_LEVEL");
 
-                if (!bearishLevel.Valid)
-                    CountDiagnostic("SWEEP_NO_BEARISH_LIQUIDITY_LEVEL");
-                else if (previousCandleClose >= bearishLevel.Price)
+                if (bearishLevel.Valid && candleHigh > bearishLevel.Price &&
+                    candleClose < bearishLevel.Price &&
+                    previousCandleClose >= bearishLevel.Price)
                 {
-                    CountDiagnostic("SWEEP_REJECT_BEARISH_PREVIOUS_CLOSE_NOT_BELOW_LEVEL");
-                    if (candleHigh > bearishLevel.Price && candleClose < bearishLevel.Price)
-                    {
-                        Print("BEARISH SWEEP REJECTED: Price did not approach level from below. Source: {0} | Level: {1} | Previous M15 close: {2} | Current High: {3} | Current Close: {4}",
-                            bearishLevel.Source, bearishLevel.Price, previousCandleClose,
-                            candleHigh, candleClose);
-                    }
+                    Print("BEARISH SWEEP REJECTED: Price did not approach level from below. Source: {0} | Level: {1} | Previous M15 close: {2} | Current High: {3} | Current Close: {4}",
+                        bearishLevel.Source, bearishLevel.Price, previousCandleClose,
+                        candleHigh, candleClose);
                 }
-                else if (candleHigh <= bearishLevel.Price)
-                    CountDiagnostic("SWEEP_REJECT_BEARISH_WICK_DID_NOT_TAKE_LEVEL");
-                else if (candleClose >= bearishLevel.Price)
-                    CountDiagnostic("SWEEP_REJECT_BEARISH_CLOSE_DID_NOT_RECLAIM_LEVEL");
-            }
-            else if (bullishSweep && bearishSweep)
-            {
-                CountDiagnostic("SWEEP_AMBIGUOUS_BOTH_DIRECTIONS");
             }
 
             if (bullishSweep == bearishSweep)
                 return;
 
             _sweepsDetected++;
-            long candidateSetupId = ++_setupSequence;
-            CountDiagnostic("SWEEP_DETECTED");
+
             int proposedDirection = bullishSweep ? 1 : -1;
-            LiquidityLevel detectedLevel = bullishSweep ? bullishLevel : bearishLevel;
-            BeginSetupDiagnostic(candidateSetupId, proposedDirection, detectedLevel, htfTime,
-                proposedDirection == 1 ? candleLow : candleHigh);
-            LogLifecycle(candidateSetupId, "SWEEP_CANDIDATE", "SWEEP", "DETECTED",
-                string.Format("Level={0};High={1};Low={2};Close={3};PreviousClose={4};H4={5};H1={6};SpreadPips={7:F2}",
-                    detectedLevel.Price, candleHigh, candleLow, candleClose,
-                    previousCandleClose, _h4Bias, _h1Bias, GetCurrentSpreadPips()));
-            CountDiagnostic(string.Format("SWEEP_DETECTED_{0}_{1}_HOUR_{2:D2}",
-                proposedDirection == 1 ? "BUY" : "SELL", detectedLevel.Source, Server.Time.Hour));
-            Print("[DIAG][SWEEP_CANDIDATE {0}] Time: {1:yyyy-MM-dd HH:mm:ss} | Direction: {2} | Source: {3} | Level: {4} | PivotIndex: {5} | PivotTime: {6:yyyy-MM-dd HH:mm:ss} | ValidFromIndex: {7} | SweepHigh: {8} | SweepLow: {9} | PreviousClose: {10} | Close: {11} | Spread: {12:F2} | H4: {13} | H1: {14}",
-                candidateSetupId, htfTime,
-                proposedDirection == 1 ? "BUY" : "SELL", detectedLevel.Source,
-                detectedLevel.Price, detectedLevel.PivotIndex,
-                detectedLevel.PivotIndex >= 0 ? _htf.OpenTimes[detectedLevel.PivotIndex] : DateTime.MinValue,
-                detectedLevel.ValidFromIndex, candleHigh, candleLow,
-                previousCandleClose, candleClose, GetCurrentSpreadPips(), _h4Bias, _h1Bias);
             // The pool is consumed by the confirmed one-candle sweep itself, even
             // when later context filters reject the trade. It cannot be recycled.
             MarkLiquidityLevelUsed(
@@ -3478,13 +2333,6 @@ if (HasOpenPosition())
             // Do not keep waiting for a setup whose liquidity narrative was reversed.
             if (_direction != 0 && proposedDirection != _direction)
             {
-                CountDiagnostic("SETUP_INVALIDATED_OPPOSITE_SWEEP");
-                Print("[DIAG][SETUP {0}] INVALIDATED_OPPOSITE_SWEEP | Old: {1} | New: {2} | LastMSSReject: {3}",
-                    _activeSetupId,
-                    _direction == 1 ? "BULLISH" : "BEARISH",
-                    proposedDirection == 1 ? "BULLISH" : "BEARISH",
-                    _lastMssRejectReason);
-                FinishActiveSetup("OPPOSITE_SWEEP");
                 Print("ACTIVE SETUP INVALIDATED BY OPPOSITE SWEEP | Old: {0} | New: {1}",
                     _direction == 1 ? "BULLISH" : "BEARISH",
                     proposedDirection == 1 ? "BULLISH" : "BEARISH");
@@ -3496,11 +2344,6 @@ if (HasOpenPosition())
             if (!IsDirectionAllowedByBias(proposedDirection))
             {
                 _biasRejected++;
-                CountDiagnostic("SWEEP_REJECTED_BIAS");
-                FinishCandidateDiagnostic(candidateSetupId, "SWEEP_REJECTED_BIAS", "SWEEP_FILTER", "BIAS",
-                    string.Format("H4={0};H1={1};AllowNeutral={2}", _h4Bias, _h1Bias, AllowNeutralBias));
-                Print("[DIAG][SWEEP_CANDIDATE {0}] REJECTED | Reason: BIAS | H4: {1} | H1: {2}",
-                    candidateSetupId, _h4Bias, _h1Bias);
                 Print("SWEEP REJECTED BY BIAS FILTER.");
                 Print("H4: {0}; H1: {1}; Direction: {2}",
                     _h4Bias, _h1Bias,
@@ -3511,11 +2354,6 @@ if (HasOpenPosition())
             if (!IsPriceInCorrectPdZone(candleClose, proposedDirection))
             {
                 _pdRejected++;
-                CountDiagnostic("SWEEP_REJECTED_PREMIUM_DISCOUNT");
-                FinishCandidateDiagnostic(candidateSetupId, "SWEEP_REJECTED_PREMIUM_DISCOUNT", "SWEEP_FILTER", "PREMIUM_DISCOUNT",
-                    string.Format("Close={0};Equilibrium={1};Direction={2}", candleClose, _equilibrium, proposedDirection));
-                Print("[DIAG][SWEEP_CANDIDATE {0}] REJECTED | Reason: PREMIUM_DISCOUNT | Close: {1} | EQ: {2}",
-                    candidateSetupId, candleClose, _equilibrium);
                 Print("SWEEP REJECTED BY PREMIUM / DISCOUNT.");
                 Print("Price: {0}; EQ: {1}; Direction: {2}",
                     candleClose, _equilibrium,
@@ -3528,8 +2366,6 @@ if (HasOpenPosition())
             bool replacingActiveSetup = _direction != 0;
             if (replacingActiveSetup)
             {
-                CountDiagnostic("SETUP_REPLACED_BY_NEWER_SWEEP");
-                FinishActiveSetup("REPLACED_BY_NEWER_SWEEP");
                 Print("ACTIVE SETUP REPLACED BY NEWER {0} SWEEP.",
                     proposedDirection == 1 ? "BULLISH" : "BEARISH");
                 Print("Previous setup | Source: {0} | Level: {1} | Extreme: {2} | Time: {3:yyyy-MM-dd HH:mm}",
@@ -3539,16 +2375,6 @@ if (HasOpenPosition())
             ClearChartVisualizationObjects();
 
             _sweepsAccepted++;
-            _activeSetupId = candidateSetupId;
-            UpdateSetupDiagnostic(candidateSetupId, "SWEEP_ACCEPTED", "ACTIVE", false);
-            _activeSetupStartedAt = Server.Time;
-            _activeMssChecks = 0;
-            _activeMssRejects = 0;
-            _lastMssRejectReason = "NOT_CHECKED_YET";
-            _lastObRejectReason = "NOT_CHECKED_YET";
-            CountDiagnostic("SWEEP_ACCEPTED");
-            CountDiagnostic(string.Format("SWEEP_ACCEPTED_{0}_{1}_HOUR_{2:D2}",
-                proposedDirection == 1 ? "BUY" : "SELL", detectedLevel.Source, Server.Time.Hour));
             _sweepLtfIndex = ltfIndex;
             _sweepCandleTime = htfTime;
             _sweepCandleHigh = candleHigh;
@@ -3581,16 +2407,6 @@ if (HasOpenPosition())
 
             DrawSweepVisualization();
 
-            LogLifecycle(_activeSetupId, "SWEEP_ACCEPTED", "SWEEP", "PASSED",
-                string.Format("Direction={0};Source={1};Level={2};Extreme={3};SweepTime={4:yyyy-MM-dd HH:mm:ss};PreviousClose={5};SweepHigh={6};SweepLow={7};SweepClose={8};H4={9};H1={10};EQ={11}",
-                    _direction == 1 ? "BUY" : "SELL", _sweepSource, _sweepLevel,
-                    _sweepExtreme, _sweepCandleTime, previousCandleClose,
-                    candleHigh, candleLow, candleClose, _h4Bias, _h1Bias, _equilibrium));
-            Print("[DIAG][SETUP {0}] ACCEPTED | Direction: {1} | Source: {2} | Level: {3} | Extreme: {4} | SweepTime: {5:yyyy-MM-dd HH:mm:ss} | Session: {6:D2}:{7:D2}-{8:D2}:{9:D2} UTC | TradingHoursFilter: {10}",
-                _activeSetupId, _direction == 1 ? "BUY" : "SELL", _sweepSource,
-                _sweepLevel, _sweepExtreme, _sweepCandleTime,
-                TradingStartHourUtc, TradingStartMinuteUtc, TradingEndHourUtc,
-                TradingEndMinuteUtc, EnableTradingHoursFilter);
             Print("Source: {0}", _sweepSource);
             Print("Level: {0}", _sweepLevel);
             if (_sweepSource == LiquiditySource.MajorSwing)
@@ -3657,92 +2473,45 @@ if (HasOpenPosition())
         }
 
         // DISPLACEMENT + MSS
-        private bool RejectMssCheck(string reason)
-        {
-            int diagnosticBarIndex = Bars.Count >= 2 ? Bars.Count - 2 : 0;
-            _lastMssRejectReason = reason;
-            _activeMssRejects++;
-            CountDiagnostic("MSS_REJECT_" + reason);
-            CountDiagnostic("MSS_REJECT_" + (_direction == 1 ? "BUY_" : "SELL_") + reason);
-            LogLifecycle(_activeSetupId, "MSS_CHECK_REJECTED", "MSS", reason,
-                string.Format("BarTime={0:yyyy-MM-dd HH:mm:ss};BodyPips={1:F2};AverageBodyPips={2:F2};RequiredAverageBodyPips={3:F2};ATRpips={4:F2};RequiredATRBodyPips={5:F2};PivotIndex={6};Structure={7};BreakBufferPips={8:F2};DisplacementMultiplier={9};AtrMultiplier={10}",
-                    diagnosticBarIndex >= 0 && diagnosticBarIndex < Bars.Count ? Bars.OpenTimes[diagnosticBarIndex] : DateTime.MinValue,
-                    _lastMssBodyPips, _lastMssAverageBodyPips,
-                    _lastMssRequiredAverageBodyPips, _lastMssDisplacementAtrPips,
-                    _lastMssRequiredAtrBodyPips, _lastMssPivotIndex,
-                    _lastMssStructurePrice, _lastMssBreakBufferPips,
-                    DisplacementMultiplier, DisplacementAtrMultiplier));
-            return false;
-        }
-
         private bool CheckDisplacementAndMSS(int index, int direction)
         {
-            _activeMssChecks++;
-            CountDiagnostic("MSS_CHECK_ATTEMPT");
-            _lastMssBodyPips = double.NaN;
-            _lastMssAverageBodyPips = double.NaN;
-            _lastMssDisplacementAtrPips = double.NaN;
-            _lastMssRequiredAverageBodyPips = double.NaN;
-            _lastMssRequiredAtrBodyPips = double.NaN;
-            _lastMssStructurePrice = double.NaN;
-            _lastMssBreakBufferPips = double.NaN;
-            _lastMssPivotIndex = -1;
-
             int firstAverageIndex = index - AverageBodyPeriod;
+
             if (firstAverageIndex < 0)
-                return RejectMssCheck("INSUFFICIENT_AVERAGE_BODY_HISTORY");
+                return false;
 
             double averageBody = 0;
+
             for (int i = index - 1; i >= firstAverageIndex; i--)
                 averageBody += Math.Abs(Bars.ClosePrices[i] - Bars.OpenPrices[i]);
+
             averageBody /= AverageBodyPeriod;
 
             double open = Bars.OpenPrices[index];
             double close = Bars.ClosePrices[index];
             double body = Math.Abs(close - open);
-            _lastMssBodyPips = body / Symbol.PipSize;
-            _lastMssAverageBodyPips = averageBody / Symbol.PipSize;
-            _lastMssRequiredAverageBodyPips =
-                averageBody * DisplacementMultiplier / Symbol.PipSize;
 
             if (averageBody <= 0)
-                return RejectMssCheck("AVERAGE_BODY_ZERO");
+                return false;
 
             double displacementAtrPips;
+
             if (!TryGetAtrPips(
                 DisplacementAtrTimeframe,
                 DisplacementAtrPeriod,
                 out displacementAtrPips))
-                return RejectMssCheck("DISPLACEMENT_ATR_NOT_READY");
+                return false;
 
             double minimumDisplacementPrice =
-                displacementAtrPips * DisplacementAtrMultiplier * Symbol.PipSize;
-            _lastMssDisplacementAtrPips = displacementAtrPips;
-            _lastMssRequiredAtrBodyPips = minimumDisplacementPrice / Symbol.PipSize;
+                displacementAtrPips *
+                DisplacementAtrMultiplier *
+                Symbol.PipSize;
+
             bool strongBody = body >= averageBody * DisplacementMultiplier;
             bool minimumSize = body >= minimumDisplacementPrice;
 
-            // Count both failed criteria when both are false; the return decision
-            // remains identical to the original method.
-            if (!strongBody)
-                CountDiagnostic("MSS_REJECT_BODY_BELOW_AVERAGE_MULTIPLIER");
-            if (!minimumSize)
-                CountDiagnostic("MSS_REJECT_BODY_BELOW_ATR_MINIMUM");
             if (!strongBody || !minimumSize)
-            {
-                _activeMssRejects++;
-                _lastMssRejectReason = !strongBody && !minimumSize
-                    ? "BODY_BELOW_AVERAGE_AND_ATR"
-                    : (!strongBody ? "BODY_BELOW_AVERAGE_MULTIPLIER" : "BODY_BELOW_ATR_MINIMUM");
-                CountDiagnostic("MSS_REJECT_COMBINED_DISPLACEMENT_GATE");
-                LogLifecycle(_activeSetupId, "MSS_CHECK_REJECTED", "MSS", _lastMssRejectReason,
-                    string.Format("BarTime={0:yyyy-MM-dd HH:mm:ss};BodyPips={1:F2};AverageBodyPips={2:F2};RequiredAverageBodyPips={3:F2};ATRpips={4:F2};RequiredATRBodyPips={5:F2};StrongBody={6};MinimumSize={7};DisplacementMultiplier={8};AtrMultiplier={9}",
-                        Bars.OpenTimes[index], _lastMssBodyPips, _lastMssAverageBodyPips,
-                        _lastMssRequiredAverageBodyPips, _lastMssDisplacementAtrPips,
-                        _lastMssRequiredAtrBodyPips, strongBody, minimumSize,
-                        DisplacementMultiplier, DisplacementAtrMultiplier));
                 return false;
-            }
 
             // Do not allow a pre-sweep swing to act as the MSS structure.
             // The pivot itself must form after the sweep; its right-side
@@ -3751,22 +2520,21 @@ if (HasOpenPosition())
             int lastConfirmedPivot = index - InternalSwingStrength - 1;
 
             if (_sweepLtfIndex < 0 || from > lastConfirmedPivot)
-                return RejectMssCheck("NO_POST_SWEEP_PIVOT_WINDOW");
+                return false;
 
             if (direction == 1)
             {
                 if (close <= open)
-                    return RejectMssCheck("BULLISH_DISPLACEMENT_CANDLE_NOT_BULLISH");
+                    return false;
 
                 int pivotHigh = FindInternalSwingHigh(Bars, from, lastConfirmedPivot);
+
                 if (pivotHigh < 0)
-                    return RejectMssCheck("NO_CONFIRMED_POST_SWEEP_INTERNAL_HIGH");
+                    return false;
 
                 double structureHigh = Bars.HighPrices[pivotHigh];
                 double breakBuffer = displacementAtrPips * MssBreakBufferAtrMultiplier * Symbol.PipSize;
-                _lastMssPivotIndex = pivotHigh;
-                _lastMssStructurePrice = structureHigh;
-                _lastMssBreakBufferPips = breakBuffer / Symbol.PipSize;
+
                 if (close > structureHigh + breakBuffer)
                 {
                     Print("BULLISH MSS CONFIRMED");
@@ -3776,24 +2544,20 @@ if (HasOpenPosition())
                     DrawDisplacementAndMssVisualization(index, direction, structureHigh);
                     return true;
                 }
-
-                return RejectMssCheck("CLOSE_DID_NOT_BREAK_INTERNAL_HIGH_PLUS_BUFFER");
             }
-
-            if (direction == -1)
+            else if (direction == -1)
             {
                 if (close >= open)
-                    return RejectMssCheck("BEARISH_DISPLACEMENT_CANDLE_NOT_BEARISH");
+                    return false;
 
                 int pivotLow = FindInternalSwingLow(Bars, from, lastConfirmedPivot);
+
                 if (pivotLow < 0)
-                    return RejectMssCheck("NO_CONFIRMED_POST_SWEEP_INTERNAL_LOW");
+                    return false;
 
                 double structureLow = Bars.LowPrices[pivotLow];
                 double breakBuffer = displacementAtrPips * MssBreakBufferAtrMultiplier * Symbol.PipSize;
-                _lastMssPivotIndex = pivotLow;
-                _lastMssStructurePrice = structureLow;
-                _lastMssBreakBufferPips = breakBuffer / Symbol.PipSize;
+
                 if (close < structureLow - breakBuffer)
                 {
                     Print("BEARISH MSS CONFIRMED");
@@ -3803,11 +2567,9 @@ if (HasOpenPosition())
                     DrawDisplacementAndMssVisualization(index, direction, structureLow);
                     return true;
                 }
-
-                return RejectMssCheck("CLOSE_DID_NOT_BREAK_INTERNAL_LOW_MINUS_BUFFER");
             }
 
-            return RejectMssCheck("INVALID_DIRECTION");
+            return false;
         }
 
         // FAIR VALUE GAP
@@ -3883,23 +2645,14 @@ if (HasOpenPosition())
             return false;
         }
 
-        private void RecordObReject(string reason)
-        {
-            _lastObRejectReason = reason;
-            LogLifecycle(_activeSetupId, "OB_CHECK_REJECTED", "ORDER_BLOCK", reason,
-                string.Format("MSSBarIndex={0};OBLookback={1};RejectMitigated={2};SweepExtreme={3};Direction={4}",
-                    Bars.Count - 2, ObLookback, RejectMitigatedOrderBlocks, _sweepExtreme,
-                    _direction == 1 ? "BUY" : "SELL"));
-            CountDiagnostic("OB_REJECT_" + reason);
-        }
-
         private int FindOrderBlock(int currentIndex, int direction)
         {
             int obSearchDepth = Math.Max(ObLookback, FvgSearchLookback);
             int start = Math.Max(_sweepLtfIndex + 1, currentIndex - obSearchDepth);
 
-            // Scan backward and stop at the FIRST opposing candle. The selection
-            // rule is intentionally unchanged; this method only explains rejects.
+            // Scan backward and stop at the FIRST opposing candle. This is the
+            // last opposite-colour candle before the MSS displacement. If it
+            // fails validation, do not silently substitute an older candle.
             for (int i = currentIndex - 1; i >= start; i--)
             {
                 double open = Bars.OpenPrices[i];
@@ -3910,13 +2663,17 @@ if (HasOpenPosition())
                 if (obHigh <= obLow)
                     continue;
 
-                bool isOppositeCandle = direction == 1 ? close < open : close > open;
+                bool isOppositeCandle =
+                    direction == 1 ? close < open : close > open;
+
                 if (!isOppositeCandle)
                     continue;
 
+                // ICT geometry: the complete OB range must remain on the
+                // displacement side of the sweep extreme.
                 if (direction == 1 && obLow < _sweepExtreme)
                 {
-                    RecordObReject("BULLISH_OB_LOW_BELOW_SWEEP_LOW");
+                    _obRejected++;
                     Print("OB REJECTED: Bullish OB low {0} is below M15 sweep low {1}. Index: {2}",
                         obLow, _sweepExtreme, i);
                     return -1;
@@ -3924,51 +2681,56 @@ if (HasOpenPosition())
 
                 if (direction == -1 && obHigh > _sweepExtreme)
                 {
-                    RecordObReject("BEARISH_OB_HIGH_ABOVE_SWEEP_HIGH");
+                    _obRejected++;
                     Print("OB REJECTED: Bearish OB high {0} is above M15 sweep high {1}. Index: {2}",
                         obHigh, _sweepExtreme, i);
                     return -1;
                 }
 
-                bool displacementValid = direction == 1
-                    ? Bars.ClosePrices[currentIndex] > obHigh
-                    : Bars.ClosePrices[currentIndex] < obLow;
+                bool displacementValid =
+                    direction == 1
+                        ? Bars.ClosePrices[currentIndex] > obHigh
+                        : Bars.ClosePrices[currentIndex] < obLow;
 
                 if (!displacementValid)
                 {
-                    RecordObReject("MSS_CLOSE_DID_NOT_CLEAR_OB");
-                    Print("OB REJECTED: MSS displacement did not close beyond the last opposing candle. OB index: {0}", i);
+                    _obRejected++;
+                    Print("OB REJECTED: MSS displacement did not close beyond the last opposing candle. OB index: {0}",
+                        i);
                     return -1;
                 }
 
-                if (RejectMitigatedOrderBlocks && IsOrderBlockMitigated(i, currentIndex))
+                if (RejectMitigatedOrderBlocks &&
+                    IsOrderBlockMitigated(i, currentIndex))
                 {
                     _mitigatedObRejected++;
-                    RecordObReject("LAST_OPPOSING_CANDLE_ALREADY_MITIGATED");
                     Print("OB REJECTED: Last opposing candle already mitigated. Index: {0}", i);
                     return -1;
                 }
 
                 int fvgIndex;
                 double fvgLow, fvgHigh;
-                bool hasFvg = FindFairValueGap(currentIndex, direction, i + 1,
-                    out fvgIndex, out fvgLow, out fvgHigh);
+
+                bool hasFvg = FindFairValueGap(
+                    currentIndex,
+                    direction,
+                    i + 1,
+                    out fvgIndex,
+                    out fvgLow,
+                    out fvgHigh);
 
                 if (hasFvg)
                 {
                     _fvgDetected++;
-                    CountDiagnostic("FVG_DETECTED");
-                    LogLifecycle(_activeSetupId, "FVG_DETECTED", "FAIR_VALUE_GAP", "VALID_GAP_FOUND",
-                        string.Format("Index={0};Low={1};High={2};SizePips={3:F2};MinimumSizePips={4:F2};Direction={5}", fvgIndex, fvgLow, fvgHigh, (fvgHigh - fvgLow) / Symbol.PipSize, MinimumFvgSizePips, direction == 1 ? "BUY" : "SELL"));
                     DrawFvgVisualization(fvgIndex, currentIndex, fvgLow, fvgHigh, direction);
                     Print("FVG DETECTED | Direction: {0} | Index: {1} | Zone: {2} - {3}",
-                        direction == 1 ? "BULLISH" : "BEARISH", fvgIndex, fvgLow, fvgHigh);
+                        direction == 1 ? "BULLISH" : "BEARISH",
+                        fvgIndex, fvgLow, fvgHigh);
                 }
 
                 if (RequireFvgConfirmation && !hasFvg)
                 {
                     _fvgRejected++;
-                    RecordObReject("REQUIRED_FVG_NOT_FOUND");
                     Print("OB REJECTED: No valid FVG after the last opposing candle.");
                     return -1;
                 }
@@ -3980,44 +2742,40 @@ if (HasOpenPosition())
 
                 if (!TryBuildOrderGeometry(
                     i, direction,
-                    out candidateEntry, out candidateStop, out candidateStopPips,
-                    out candidateMinStop, out candidateMaxStop, out candidateMinAtr,
-                    out candidateBufferAtr, out candidateBufferPips, out candidateSpread,
+                    out candidateEntry,
+                    out candidateStop,
+                    out candidateStopPips,
+                    out candidateMinStop,
+                    out candidateMaxStop,
+                    out candidateMinAtr,
+                    out candidateBufferAtr,
+                    out candidateBufferPips,
+                    out candidateSpread,
                     out geometryReason))
                 {
                     _obGeometryRejected++;
-                    RecordObReject("GEOMETRY_" + geometryReason);
-                    Print("OB GEOMETRY REJECTED | Setup: {0} | Last opposing candle index: {1} | Reason: {2} | Entry: {3} | SL: {4} | ATRmin: {5:F2} | ATRmax: {6:F2} | Spread: {7:F2}",
-                        _activeSetupId, i, geometryReason, candidateEntry, candidateStop,
-                        candidateMinStop, candidateMaxStop, candidateSpread);
+                    Print("OB GEOMETRY REJECTED | Last opposing candle index: {0} | Reason: {1}",
+                        i, geometryReason);
                     return -1;
                 }
 
-                _lastObRejectReason = "PASSED";
-                CountDiagnostic("OB_PASSED_GEOMETRY");
                 DrawOrderBlockVisualization(i, currentIndex, direction);
-                UpdateSetupDiagnostic(_activeSetupId, "OB_SELECTED", "ACTIVE", false);
-                LogLifecycle(_activeSetupId, "OB_SELECTED", "ORDER_BLOCK", "PASSED",
-                    string.Format("Index={0};Open={1};High={2};Low={3};Close={4};Entry={5};SL={6};SLPips={7:F2};FVG={8};FvgLow={9};FvgHigh={10}",
-                        i, Bars.OpenPrices[i], obHigh, obLow, Bars.ClosePrices[i],
-                        candidateEntry, candidateStop, candidateStopPips, hasFvg, fvgLow, fvgHigh));
-                Print("[DIAG][SETUP {0}] OB_SELECTED | Index: {1} | High: {2} | Low: {3} | Entry: {4} | SL: {5} | SLPips: {6:F2} | FVG: {7}",
-                    _activeSetupId, i, obHigh, obLow, candidateEntry, candidateStop,
-                    candidateStopPips, hasFvg);
+
                 Print("{0} LAST OPPOSING CANDLE SELECTED AS OB: {1} | Entry: {2} | SL: {3} | SL distance: {4:F2} pips",
-                    direction == 1 ? "BULLISH" : "BEARISH", i,
-                    candidateEntry, candidateStop, candidateStopPips);
+                    direction == 1 ? "BULLISH" : "BEARISH",
+                    i, candidateEntry, candidateStop, candidateStopPips);
+
                 return i;
             }
 
-            RecordObReject("NO_OPPOSING_CANDLE_AFTER_SWEEP_BEFORE_MSS");
             Print("OB REJECTED: No opposing candle found after the sweep and before MSS.");
             return -1;
         }
 
         // Build and validate the complete entry/SL geometry before selecting an OB.
-        // LiquiditySweep mode preserves the exact structural reference plus buffer.
-        // Only OrderBlock mode may widen a close SL to satisfy its ATR minimum.
+        // LiquiditySweep mode preserves the structural SL behind the sweep and never
+        // widens it to satisfy the ATR minimum. OrderBlock mode retains the prior
+        // ATR-minimum widening behavior. Both modes enforce spread and maximum-ATR limits.
         private bool TryBuildOrderGeometry(
             int obIndex,
             int direction,
@@ -4092,16 +2850,24 @@ if (HasOpenPosition())
             spread = GetCurrentSpreadPips();
             double spreadMinimumStopLoss = spread * SpreadSlMultiplier;
 
+            // LiquiditySweep mode: keep the stop at the sweep extreme plus its ATR buffer.
+            // The ATR minimum must not move this structural stop farther away.
+            // A spread-based minimum is still retained as a basic execution-safety check.
+            // OrderBlock mode keeps the previous ATR minimum-distance behavior.
             requiredMinimumStopLoss = StopLossMode == StopLossReference.LiquiditySweep
                 ? spreadMinimumStopLoss
                 : Math.Max(atrMinimumStopLoss, spreadMinimumStopLoss);
+
             maximumStopLossPips = minimumSlAtrPips * MaximumSlDistanceAtrMultiplier;
 
-            if ((StopLossMode == StopLossReference.OrderBlock &&
-                 MaximumSlDistanceAtrMultiplier < MinimumSlAtrMultiplier) ||
-                maximumStopLossPips < requiredMinimumStopLoss)
+            bool atrMinimumIsImpossible =
+                StopLossMode == StopLossReference.OrderBlock &&
+                MaximumSlDistanceAtrMultiplier < MinimumSlAtrMultiplier;
+
+            if (atrMinimumIsImpossible ||
+                maximumStopLossPips + 1e-7 < requiredMinimumStopLoss)
             {
-                rejectReason = "Maximum SL cap is below the required minimum (check ATR multipliers / spread)";
+                rejectReason = "Maximum SL cap is below the applicable minimum (check ATR multipliers / spread)";
                 return false;
             }
 
@@ -4151,11 +2917,12 @@ if (HasOpenPosition())
             }
 
             double initialDistancePips = Math.Abs(entry - stopLoss) / Symbol.PipSize;
+
+            // Only OrderBlock mode may widen the stop to the ATR minimum.
+            // LiquiditySweep mode must never move its SL away from the sweep extreme.
             if (StopLossMode == StopLossReference.OrderBlock &&
                 initialDistancePips < requiredMinimumStopLoss)
             {
-                // ATR widening remains available only for OrderBlock mode.
-                // A LiquiditySweep stop stays anchored beyond the sweep extreme.
                 double requiredStopPrice = direction == 1
                     ? entry - requiredMinimumStopLoss * Symbol.PipSize
                     : entry + requiredMinimumStopLoss * Symbol.PipSize;
@@ -4178,8 +2945,8 @@ if (HasOpenPosition())
             if (stopLossPips + 1e-7 < requiredMinimumStopLoss)
             {
                 rejectReason = StopLossMode == StopLossReference.LiquiditySweep
-                    ? "Structural Sweep SL is below the spread safety floor"
-                    : "Final SL remains below required minimum after tick rounding";
+                    ? "Sweep-based SL is closer than the spread safety minimum"
+                    : "Final SL remains below required ATR/spread minimum after tick rounding";
                 return false;
             }
 
@@ -4249,8 +3016,6 @@ if (HasOpenPosition())
             if (!_dailyEquityLock && dailyLossPercent >= MaxDailyLossPercent)
             {
                 _dailyEquityLock = true;
-                LogLifecycle(0, "EQUITY_PROTECTION_TRIGGERED", "GLOBAL_RISK_GUARD", "DAILY_EQUITY_LOSS_LIMIT",
-                    string.Format("Equity={0:F2};DayStartEquity={1:F2};DailyLossPct={2:F3};LimitPct={3:F3}", Account.Equity, _dayStartEquity, dailyLossPercent, MaxDailyLossPercent));
                 Print("RISK LOCK: Maximum daily equity loss reached ({0:F2}% >= {1:F2}%). No new trades until next UTC day.",
                     dailyLossPercent, MaxDailyLossPercent);
             }
@@ -4258,8 +3023,6 @@ if (HasOpenPosition())
             if (!_maxDrawdownLock && drawdownPercent >= MaxEquityDrawdownPercent)
             {
                 _maxDrawdownLock = true;
-                LogLifecycle(0, "EQUITY_PROTECTION_TRIGGERED", "GLOBAL_RISK_GUARD", "MAX_EQUITY_DRAWDOWN_LIMIT",
-                    string.Format("Equity={0:F2};PeakEquity={1:F2};DrawdownPct={2:F3};LimitPct={3:F3}", Account.Equity, _peakEquitySinceStart, drawdownPercent, MaxEquityDrawdownPercent));
                 Print("CRITICAL RISK LOCK: Maximum equity drawdown since cBot start reached ({0:F2}% >= {1:F2}%). Stop the cBot and review the account before restarting.",
                     drawdownPercent, MaxEquityDrawdownPercent);
             }
@@ -4273,10 +3036,7 @@ if (HasOpenPosition())
 
             foreach (var order in orders)
             {
-                PreparePendingCancellation(order, "EQUITY_PROTECTION");
                 var cancelResult = CancelPendingOrder(order);
-                RecordPendingCancellation(order, "EQUITY_PROTECTION", cancelResult.IsSuccessful,
-                    cancelResult.IsSuccessful ? "" : cancelResult.Error.ToString());
                 if (!cancelResult.IsSuccessful)
                     Print("RISK GUARD: Failed to cancel pending order {0}: {1}", order.Id, cancelResult.Error);
             }
@@ -4305,52 +3065,35 @@ if (HasOpenPosition())
             if (!IsDirectionAllowedByBias(direction))
             {
                 _biasRevalidatedRejected++;
-                CountDiagnostic("ORDER_REJECTED_FINAL_BIAS");
-                LogLifecycle(_activeSetupId, "ORDER_REJECTED", "FINAL_BIAS", "DIRECTION_NOT_ALLOWED",
-                    string.Format("Direction={0};H4={1};H1={2};EnableH4Bias={3};EnableH1Bias={4};AllowNeutral={5}", direction == 1 ? "BUY" : "SELL", _h4Bias, _h1Bias, EnableH4Bias, EnableH1Bias, AllowNeutralBias));
-                Print("[DIAG][SETUP {0}] ORDER_REJECTED | Reason: FINAL_BIAS | H4: {1} | H1: {2}",
-                    _activeSetupId, _h4Bias, _h1Bias);
-                FinishActiveSetup("FINAL_BIAS_REJECTED");
                 Print("ORDER REJECTED BY FINAL BIAS CHECK: {0}; H4: {1}; H1: {2}; AllowNeutral: {3}.",
                     direction == 1 ? "BUY" : "SELL", _h4Bias, _h1Bias, AllowNeutralBias);
                 ResetSetup();
                 return;
             }
 
-            if (RiskPercent <= 0 || RiskPercent > 10.0 || RiskReward <= 0 ||
+            if (RiskPercent <= 0 || RiskPercent > 5.0 || RiskReward <= 0 ||
                 double.IsNaN(RiskPercent) || double.IsInfinity(RiskPercent) ||
                 double.IsNaN(RiskReward) || double.IsInfinity(RiskReward))
             {
-                CountDiagnostic("ORDER_REJECTED_INVALID_RISK_OR_RR");
-                Print("[DIAG][SETUP {0}] ORDER_REJECTED | Reason: INVALID_RISK_OR_RR | RiskPercent: {1} | RiskReward: {2}",
-                    _activeSetupId, RiskPercent, RiskReward);
-                FinishActiveSetup("INVALID_RISK_OR_RR");
-                Print("ORDER REJECTED: RiskPercent must be > 0 and <= 10%; RiskReward must be positive.");
+                Print("ORDER REJECTED: RiskPercent must be > 0 and <= 5%; RiskReward must be positive.");
                 ResetSetup();
                 return;
             }
 
             if (IsWeekendProtectionActive())
             {
-                LogLifecycle(_activeSetupId, "ORDER_BLOCKED", "GLOBAL_GUARD", "WEEKEND_PROTECTION",
-                    string.Format("ServerTime={0:yyyy-MM-dd HH:mm:ss};FridayCutoff={1:D2}:{2:D2}UTC", Server.Time, FridayCutoffHour, FridayCutoffMinute));
                 EnforceWeekendProtection();
                 return;
             }
 
             if (IsSpreadTooHigh())
             {
-                LogLifecycle(_activeSetupId, "ORDER_BLOCKED", "GLOBAL_GUARD", "SPREAD_ABOVE_LIMIT",
-                    string.Format("CurrentSpreadPips={0:F2};MaximumSpreadPips={1:F2}", GetCurrentSpreadPips(), MaxSpreadPips));
                 EnforceSpreadProtection();
                 return;
             }
 
             if (HasOpenPosition())
 {
-    CountDiagnostic("ORDER_BLOCKED_EXISTING_POSITION");
-    Print("[DIAG][SETUP {0}] ORDER_BLOCKED | Reason: EXISTING_POSITION", _activeSetupId);
-    FinishActiveSetup("EXISTING_POSITION_BLOCK");
     Print("ORDER BLOCKED: Existing open position.");
     ResetSetup(true);
     return;
@@ -4374,38 +3117,21 @@ if (HasOpenPosition())
                 out spread,
                 out geometryReason))
             {
-                CountDiagnostic("ORDER_REJECTED_GEOMETRY_" + geometryReason);
-                LogLifecycle(_activeSetupId, "ORDER_REJECTED", "RISK_AND_GEOMETRY", "GEOMETRY_" + geometryReason,
-                    string.Format("OBIndex={0};Entry={1};SL={2};SLPips={3:F2};MinimumSLPips={4:F2};MaximumSLPips={5:F2};ATRpips={6:F2};BufferAtrPips={7:F2};BufferAppliedPips={8:F2};SpreadPips={9:F2}",
-                        obIndex, entry, stopLoss, stopLossPips, requiredMinimumStopLoss,
-                        maximumStopLossPips, minimumSlAtrPips, slBufferAtrPips, slBufferPips, spread));
-                Print("[DIAG][SETUP {0}] ORDER_REJECTED | Reason: GEOMETRY | Details: {1}",
-                    _activeSetupId, geometryReason);
-                FinishActiveSetup("GEOMETRY_REJECTED_" + geometryReason);
                 Print("ORDER REJECTED: {0}", geometryReason);
                 ResetSetup();
                 return;
             }
 
             TradeType tradeType = direction == 1 ? TradeType.Buy : TradeType.Sell;
-            UpdateSetupDiagnostic(_activeSetupId, "ORDER_GEOMETRY_VALIDATED", "ACTIVE", false);
-            LogLifecycle(_activeSetupId, "ORDER_GEOMETRY_VALIDATED", "RISK_AND_GEOMETRY", "PASSED",
-                string.Format("Direction={0};Source={1};Entry={2};SL={3};SLPips={4:F2};StopLossMode={5};MinimumAtrPips={6:F2};MaximumAtrCapPips={7:F2};SpreadPips={8:F2};SlBufferPips={9:F2};RequiredFloorPips={10:F2}",
-                    tradeType, _sweepSource, entry, stopLoss, stopLossPips,
-                    StopLossMode, minimumSlAtrPips, maximumStopLossPips,
-                    spread, slBufferPips, requiredMinimumStopLoss));
 
-            Print("[DIAG][SETUP {0}] ORDER_PLAN | Direction: {1} | Source: {2} | SLMode: {3} | Entry: {4} | SL: {5} | SLPips: {6:F2} | MinSL_ATR: {7} {8}p={9:F2} | ATRBuffer: {10:F2} | BufferApplied: {11:F2} | Spread: {12:F2} | RequiredFloor: {13:F2} | MaxAtrCap: {14:F2}",
-                _activeSetupId, tradeType, _sweepSource, StopLossMode, entry, stopLoss, stopLossPips,
-                MinimumSlAtrTimeframe, MinimumSlAtrPeriod, minimumSlAtrPips,
-                slBufferAtrPips, slBufferPips, spread,
-                requiredMinimumStopLoss, maximumStopLossPips);
             Print("SL GEOMETRY | Original reference: {0} | Final SL: {1}",
                 StopLossMode == StopLossReference.LiquiditySweep ? _sweepExtreme :
                 (direction == 1 ? Bars.LowPrices[obIndex] : Bars.HighPrices[obIndex]),
                 stopLoss);
-            Print("SL DISTANCE | Actual: {0:F2} pips | Required minimum: {1:F2} | Maximum cap: {2:F2}",
+            Print("SL DISTANCE | Actual: {0:F2} pips | Applicable minimum: {1:F2} | Maximum ATR cap: {2:F2}",
                 stopLossPips, requiredMinimumStopLoss, maximumStopLossPips);
+            Print("SL MODE | {0} | ATR minimum enforced: {1} | ATR maximum enforced: true",
+                StopLossMode, StopLossMode == StopLossReference.OrderBlock);
             Print("SL BUFFER | ATR: {0:F2} pips | Multiplier: {1:F3} | Applied: {2:F2} pips",
                 slBufferAtrPips, SlBufferAtrMultiplier, slBufferPips);
 
@@ -4413,10 +3139,6 @@ if (HasOpenPosition())
 
             if (riskDistancePips <= 0)
             {
-                CountDiagnostic("ORDER_REJECTED_INVALID_RISK_DISTANCE");
-                LogLifecycle(_activeSetupId, "ORDER_REJECTED", "RISK_VALIDATION", "INVALID_RISK_DISTANCE",
-                    string.Format("StopLossPips={0:F2};SlippageBufferPips={1:F2};RiskDistancePips={2:F2}", stopLossPips, SlippageBufferPips, riskDistancePips));
-                FinishActiveSetup("INVALID_RISK_DISTANCE");
                 Print("ORDER REJECTED: Invalid risk distance.");
                 ResetSetup();
                 return;
@@ -4432,12 +3154,6 @@ if (HasOpenPosition())
 
             if (volume < Symbol.VolumeInUnitsMin)
             {
-                CountDiagnostic("ORDER_REJECTED_VOLUME_BELOW_MINIMUM");
-                LogLifecycle(_activeSetupId, "ORDER_REJECTED", "RISK_VALIDATION", "VOLUME_BELOW_BROKER_MINIMUM",
-                    string.Format("CalculatedVolumeUnits={0};MinimumVolumeUnits={1};RiskPercent={2};SLPips={3:F2};RiskDistancePips={4:F2};Equity={5:F2}", volume, Symbol.VolumeInUnitsMin, RiskPercent, stopLossPips, riskDistancePips, Account.Equity));
-                FinishActiveSetup("VOLUME_BELOW_BROKER_MINIMUM");
-                Print("[DIAG][SETUP {0}] ORDER_REJECTED | Reason: VOLUME_BELOW_MINIMUM | CalculatedVolume: {1} | BrokerMinimum: {2}",
-                    _activeSetupId, volume, Symbol.VolumeInUnitsMin);
                 Print("ORDER REJECTED: Volume below broker minimum.");
                 ResetSetup();
                 return;
@@ -4445,8 +3161,6 @@ if (HasOpenPosition())
 
             if (volume > Symbol.VolumeInUnitsMax)
             {
-                LogLifecycle(_activeSetupId, "VOLUME_CLAMPED", "RISK_VALIDATION", "BROKER_MAXIMUM_VOLUME",
-                    string.Format("CalculatedVolumeUnits={0};BrokerMaximumUnits={1};RiskPercent={2};SLPips={3:F2}", volume, Symbol.VolumeInUnitsMax, RiskPercent, stopLossPips));
                 volume = Symbol.NormalizeVolumeInUnits(
                     Symbol.VolumeInUnitsMax,
                     RoundingMode.Down);
@@ -4459,12 +3173,6 @@ if (HasOpenPosition())
                 double.IsInfinity(estimatedRiskMoney) ||
                 estimatedRiskMoney > maxRiskMoney)
             {
-                CountDiagnostic("ORDER_REJECTED_RISK_LIMIT");
-                LogLifecycle(_activeSetupId, "ORDER_REJECTED", "RISK_VALIDATION", "ESTIMATED_RISK_EXCEEDS_BUDGET",
-                    string.Format("AllowedRiskMoney={0:F2};EstimatedRiskMoney={1:F2};VolumeUnits={2};RiskDistancePips={3:F2};Equity={4:F2};RiskPercent={5}", maxRiskMoney, estimatedRiskMoney, volume, riskDistancePips, Account.Equity, RiskPercent));
-                Print("[DIAG][SETUP {0}] ORDER_REJECTED | Reason: RISK_LIMIT | Allowed: {1} | Estimated: {2} | Volume: {3} | RiskDistance: {4:F2}",
-                    _activeSetupId, maxRiskMoney, estimatedRiskMoney, volume, riskDistancePips);
-                FinishActiveSetup("RISK_LIMIT_REJECTED");
                 Print("ORDER REJECTED: Risk limit exceeded.");
                 Print("Allowed: {0}; estimated: {1}",
                     maxRiskMoney, estimatedRiskMoney);
@@ -4501,8 +3209,6 @@ if (HasOpenPosition())
                     takeProfitPips = candidateDistancePips;
                     usingLiquidityTarget = true;
                     _liquidityTargetCount++;
-                    LogLifecycle(_activeSetupId, "LIQUIDITY_TARGET_SELECTED", "TAKE_PROFIT", "TARGET_PASSES_MINIMUM_RR",
-                        string.Format("Target={0};DistancePips={1:F2};RequiredDistancePips={2:F2};ActualRR={3:F3};RequiredRR={4:F3}", candidateTarget, candidateDistancePips, requiredTargetPips, candidateRR, RiskReward));
 
                     Print("LIQUIDITY TARGET SELECTED: {0}", takeProfitPrice);
                     Print("Liquidity TP distance: {0:F2} pips | Actual RR: 1:{1:F2}",
@@ -4511,16 +3217,12 @@ if (HasOpenPosition())
                 else
                 {
                     _fallbackTargetCount++;
-                    LogLifecycle(_activeSetupId, "LIQUIDITY_TARGET_REJECTED", "TAKE_PROFIT", "DISTANCE_OR_RR_BELOW_REQUIREMENT",
-                        string.Format("CandidateTarget={0};CandidateDistancePips={1:F2};RequiredDistancePips={2:F2};CandidateRR={3:F3};RequiredRR={4:F3};FallbackRR={5:F3}", candidateTarget, candidateDistancePips, requiredTargetPips, candidateRR, RiskReward, RiskReward));
                     Print("LIQUIDITY TARGET REJECTED: distance/RR below requirement. Using fixed RR TP.");
                 }
             }
             else
             {
                 _fallbackTargetCount++;
-                LogLifecycle(_activeSetupId, "LIQUIDITY_TARGET_FALLBACK", "TAKE_PROFIT", "NO_VALID_LIQUIDITY_TARGET",
-                    string.Format("RequiredDistancePips={0:F2};StopLossPips={1:F2};RequiredRR={2:F3};FallbackTargetPips={3:F2}", requiredTargetPips, stopLossPips, RiskReward, takeProfitPips));
                 Print("NO LIQUIDITY TARGET MEETS MINIMUM RR. USING FIXED RR TP.");
             }
 
@@ -4538,10 +3240,6 @@ if (HasOpenPosition())
             double actualRewardRisk = actualTakeProfitPips / stopLossPips;
             if (actualRewardRisk + 1e-7 < RiskReward)
             {
-                CountDiagnostic("ORDER_REJECTED_TP_BELOW_MINIMUM_RR");
-                FinishActiveSetup("TP_BELOW_MINIMUM_RR");
-                Print("[DIAG][SETUP {0}] ORDER_REJECTED | Reason: TP_BELOW_MINIMUM_RR | ActualRR: {1:F3} | RequiredRR: {2:F3}",
-                    _activeSetupId, actualRewardRisk, RiskReward);
                 Print("ORDER REJECTED: Normalized TP would violate minimum RR. Actual RR: {0:F3}; required: {1:F3}",
                     actualRewardRisk, RiskReward);
                 ResetSetup();
@@ -4551,8 +3249,6 @@ if (HasOpenPosition())
 
             if (direction == 1 && takeProfitPrice <= entry)
             {
-                CountDiagnostic("ORDER_REJECTED_BUY_TP_WRONG_SIDE");
-                FinishActiveSetup("BUY_TP_WRONG_SIDE");
                 Print("ORDER REJECTED: BUY TP must be above entry.");
                 ResetSetup();
                 return;
@@ -4560,22 +3256,15 @@ if (HasOpenPosition())
 
             if (direction == -1 && takeProfitPrice >= entry)
             {
-                CountDiagnostic("ORDER_REJECTED_SELL_TP_WRONG_SIDE");
-                FinishActiveSetup("SELL_TP_WRONG_SIDE");
                 Print("ORDER REJECTED: SELL TP must be below entry.");
                 ResetSetup();
                 return;
             }
 
-            LogLifecycle(_activeSetupId, "ORDER_PLAN_FINAL", "RISK_AND_EXECUTION", "PASSED",
-                string.Format("Entry={0};SL={1};TP={2};VolumeUnits={3};EstimatedRiskMoney={4:F2};AllowedRiskMoney={5:F2};SLPips={6:F2};TPPips={7:F2};ActualRR={8:F3};LiquidityTarget={9};ExpiryHours={10}",
-                    entry, stopLoss, takeProfitPrice, volume, estimatedRiskMoney,
-                    maxRiskMoney, stopLossPips, takeProfitPips,
-                    takeProfitPips / stopLossPips, usingLiquidityTarget, PendingExpiryHours));
             DateTime expiration = Server.Time.AddHours(PendingExpiryHours);
 
             Print("========================================");
-            Print("PLACING ICT BALANCED v1.9.2 LIMIT ORDER");
+            Print("PLACING ICT BALANCED v1.5 LIMIT ORDER");
             Print("Liquidity source: {0}", _sweepSource);
             Print("Liquidity level: {0}", _sweepLevel);
             Print("Sweep candle time (M15 UTC): {0:yyyy-MM-dd HH:mm}", _sweepCandleTime);
@@ -4588,10 +3277,14 @@ if (HasOpenPosition())
             Print("Entry: {0}", entry);
             Print("SL: {0}", stopLoss);
             Print("SL distance: {0:F2} pips", stopLossPips);
-            Print("ATR SL reference: {0:F2} pips | Mode: {1} | ATR minimum enforced: {2} | Maximum SL distance: {3:F2} pips",
-                minimumSlAtrPips, StopLossMode,
-                StopLossMode == StopLossReference.OrderBlock,
-                maximumStopLossPips);
+            if (StopLossMode == StopLossReference.OrderBlock)
+                Print("ATR minimum SL: {0:F2} pips | required: {1:F2} pips",
+                    minimumSlAtrPips, minimumSlAtrPips * MinimumSlAtrMultiplier);
+            else
+                Print("ATR minimum SL: NOT ENFORCED in LiquiditySweep mode; structural Sweep stop is preserved.");
+            Print("Maximum SL distance: {0:F2} pips ({1:F2} x ATR)",
+                minimumSlAtrPips * MaximumSlDistanceAtrMultiplier,
+                MaximumSlDistanceAtrMultiplier);
             Print("ATR SL buffer: {0:F2} pips | applied: {1:F2} pips",
                 slBufferAtrPips, slBufferPips);
             Print("Spread: {0:F2} pips", spread);
@@ -4622,10 +3315,7 @@ foreach (var oldOrder in existingPendingOrders)
     Print("REPLACEMENT: Cancelling old pending order {0}. Direction: {1}",
         oldOrder.Id, oldOrder.TradeType);
 
-    PreparePendingCancellation(oldOrder, "REPLACEMENT");
     var cancelResult = CancelPendingOrder(oldOrder);
-    RecordPendingCancellation(oldOrder, "REPLACEMENT", cancelResult.IsSuccessful,
-        cancelResult.IsSuccessful ? "" : cancelResult.Error.ToString());
 
     if (cancelResult.IsSuccessful)
     {
@@ -4648,8 +3338,6 @@ foreach (var oldOrder in existingPendingOrders)
 if (cancellationFailed)
 {
     _pendingReplacementFailures++;
-    LogLifecycle(_activeSetupId, "ORDER_SUBMISSION_ABORTED", "PENDING_REPLACEMENT", "OLD_ORDER_CANCELLATION_FAILED",
-        "New order was not submitted because at least one previous pending order could not be cancelled.");
 
     Print("REPLACEMENT ABORTED: At least one old pending order remains.");
 
@@ -4679,81 +3367,6 @@ var result = PlaceLimitOrder(
 {
     _ordersPlaced++;
     _pendingOrdersReplaced += cancelledOldOrders;
-    CountDiagnostic("PENDING_ORDER_PLACED");
-
-    int submittedOrderId = result.PendingOrder.Id;
-    double submittedInitialDistance = Math.Abs(
-        (tradeType == TradeType.Buy ? Symbol.Ask : Symbol.Bid) - entry) / Symbol.PipSize;
-    RegisterOrderDiagnostic(submittedOrderId, _activeSetupId, tradeType,
-        _sweepSource.ToString(), Server.Time, expiration, entry, stopLoss,
-        takeProfitPrice, submittedInitialDistance);
-
-    OrderDiagnosticState submittedOrderState;
-    _orderLedger.TryGetValue(submittedOrderId, out submittedOrderState);
-    bool filledDuringSubmission = submittedOrderState != null && submittedOrderState.Filled;
-
-    if (!filledDuringSubmission)
-    {
-        bool createdEventAlreadyTracked = _trackedPendingOrderId == submittedOrderId;
-        double initialDistanceToKeep = createdEventAlreadyTracked &&
-            !double.IsNaN(_trackedPendingInitialDistancePips)
-            ? _trackedPendingInitialDistancePips : submittedInitialDistance;
-        double bestDistanceToKeep = createdEventAlreadyTracked &&
-            !double.IsNaN(_trackedPendingBestDistancePips)
-            ? Math.Min(_trackedPendingBestDistancePips, submittedInitialDistance)
-            : submittedInitialDistance;
-        DateTime submittedTimeToKeep = createdEventAlreadyTracked &&
-            _trackedPendingPlacedAt != DateTime.MinValue ? _trackedPendingPlacedAt : Server.Time;
-        DateTime expiryToKeep = createdEventAlreadyTracked &&
-            _trackedPendingExpiry != DateTime.MinValue ? _trackedPendingExpiry : expiration;
-
-        _trackedPendingOrderId = submittedOrderId;
-        _trackedPendingSetupId = _activeSetupId;
-        _trackedPendingTradeType = tradeType;
-        _trackedPendingEntry = entry;
-        _trackedPendingPlacedAt = submittedTimeToKeep;
-        _trackedPendingExpiry = expiryToKeep;
-        _trackedPendingInitialDistancePips = initialDistanceToKeep;
-        _trackedPendingBestDistancePips = bestDistanceToKeep;
-        _trackedPendingLiquiditySource = _sweepSource.ToString();
-        UpdateSetupDiagnostic(_activeSetupId, "PENDING_ACTIVE", "PENDING", false);
-    }
-    else
-    {
-        // A limit order can be filled before PlaceLimitOrder returns. Do not
-        // resurrect it as a tracked pending order after the fill was recorded.
-        if (_trackedPendingOrderId == submittedOrderId)
-            ClearTrackedPendingOrder();
-
-        PositionManagementState immediatelyFilledPosition;
-        if (_positionStates.TryGetValue(submittedOrderState.PositionId, out immediatelyFilledPosition))
-        {
-            immediatelyFilledPosition.SetupId = _activeSetupId;
-            immediatelyFilledPosition.LiquiditySource = _sweepSource.ToString();
-        }
-        SetupDiagnosticState immediatelyFilledSetup;
-        if (_setupLedger.TryGetValue(_activeSetupId, out immediatelyFilledSetup))
-        {
-            immediatelyFilledSetup.PositionId = submittedOrderState.PositionId;
-            UpdateSetupDiagnostic(_activeSetupId, "POSITION_OPEN", "POSITION_ACTIVE", false);
-        }
-        LogLifecycle(_activeSetupId, "ORDER_FILLED_DURING_SUBMISSION", "PENDING_TO_POSITION", "IMMEDIATE_FILL",
-            string.Format("OrderID={0};PositionID={1};Entry={2};SL={3};TP={4};VolumeUnits={5}",
-                submittedOrderId, submittedOrderState.PositionId, entry, stopLoss, takeProfitPrice, volume));
-    }
-
-    LogLifecycle(_activeSetupId,
-        filledDuringSubmission ? "PENDING_PLACED_AND_FILLED" : "PENDING_PLACED",
-        filledDuringSubmission ? "PENDING_TO_POSITION" : "PENDING",
-        filledDuringSubmission ? "IMMEDIATE_FILL" : (cancelledOldOrders > 0 ? "REPLACEMENT_SUCCEEDED" : "PLACED"),
-        string.Format("OrderID={0};Direction={1};Entry={2};SL={3};TP={4};VolumeUnits={5};InitialDistancePips={6:F2};Expiry={7:yyyy-MM-dd HH:mm:ss};Source={8};ReplacedOrders={9}",
-            submittedOrderId, tradeType, entry, stopLoss, takeProfitPrice,
-            volume, submittedInitialDistance, expiration, _sweepSource, cancelledOldOrders));
-
-    Print("[DIAG][PENDING_PLACED] Setup: {0} | OrderID: {1} | Type: {2} | Entry: {3} | SL: {4} | TP: {5} | Volume: {6} | InitialDistance: {7:F2} pips | Expires: {8:yyyy-MM-dd HH:mm:ss} UTC | Source: {9} | AlreadyFilled: {10}",
-        _activeSetupId, submittedOrderId, tradeType, entry, stopLoss,
-        takeProfitPrice, volume, submittedInitialDistance, expiration,
-        _sweepSource, filledDuringSubmission);
 
     DrawTradePlanVisualization(entry, stopLoss, takeProfitPrice, tradeType);
 
@@ -4761,7 +3374,7 @@ var result = PlaceLimitOrder(
     {
         Print("PENDING ORDER REPLACED SUCCESSFULLY.");
         Print("Old orders cancelled: {0}", cancelledOldOrders);
-        Print("New order ID: {0}", submittedOrderId);
+        Print("New order ID: {0}", result.PendingOrder.Id);
     }
     else
     {
@@ -4769,16 +3382,11 @@ var result = PlaceLimitOrder(
     }
 
     _retainedSweepVisualizationTime = _sweepCandleTime;
-    FinishActiveSetup("PENDING_ORDER_PLACED");
     ResetSetup(true);
 }
 else
 {
     _ordersFailed++;
-    CountDiagnostic("PENDING_ORDER_PLACEMENT_FAILED");
-    LogLifecycle(_activeSetupId, "PENDING_PLACEMENT_FAILED", "PENDING", "BROKER_REJECTED",
-        string.Format("Error={0};Entry={1};SL={2};TP={3};VolumeUnits={4}", result.Error, entry, stopLoss, takeProfitPrice, volume));
-    FinishActiveSetup("PENDING_ORDER_PLACEMENT_FAILED");
 
     if (cancelledOldOrders > 0)
     {
@@ -4820,10 +3428,7 @@ else
                 Print("BIAS INVALIDATION: Cancelling pending {0} order {1}. Current H4: {2}; H1: {3}; AllowNeutral: {4}.",
                     order.TradeType, order.Id, _h4Bias, _h1Bias, AllowNeutralBias);
 
-                PreparePendingCancellation(order, "BIAS_INVALIDATION");
                 var result = CancelPendingOrder(order);
-                RecordPendingCancellation(order, "BIAS_INVALIDATION", result.IsSuccessful,
-                    result.IsSuccessful ? "" : result.Error.ToString());
 
                 if (result.IsSuccessful)
                 {
@@ -4875,10 +3480,7 @@ else
 
             foreach (var order in orders)
             {
-                PreparePendingCancellation(order, "SESSION_END");
                 var result = CancelPendingOrder(order);
-                RecordPendingCancellation(order, "SESSION_END", result.IsSuccessful,
-                    result.IsSuccessful ? "" : result.Error.ToString());
 
                 if (result.IsSuccessful)
                     Print("TRADING HOURS: Pending order {0} cancelled; outside allowed UTC session ({1:D2}:{2:D2}-{3:D2}:{4:D2}).",
@@ -4929,10 +3531,7 @@ else
 
             foreach (var order in orders)
             {
-                PreparePendingCancellation(order, "POSITION_OPENED_OTHER_PENDING");
                 var result = CancelPendingOrder(order);
-                RecordPendingCancellation(order, "POSITION_OPENED_OTHER_PENDING", result.IsSuccessful,
-                    result.IsSuccessful ? "" : result.Error.ToString());
 
                 if (result.IsSuccessful)
                     Print("FILL PROTECTION: Order cancelled. ID {0}", order.Id);
@@ -4979,12 +3578,27 @@ else
 
             if (!_positionStates.TryGetValue(position.Id, out state))
             {
-                int linkedOrderId = _trackedPendingOrderId > 0 &&
-                    position.TradeType == _trackedPendingTradeType ? _trackedPendingOrderId : 0;
-                long linkedSetupId = linkedOrderId > 0 ? _trackedPendingSetupId : 0;
-                string linkedSource = linkedOrderId > 0 ? _trackedPendingLiquiditySource : "UNKNOWN_OR_RESTARTED";
-                RegisterPositionDiagnostic(position, linkedOrderId, linkedSetupId, linkedSource);
-                _positionStates.TryGetValue(position.Id, out state);
+                state = new PositionManagementState();
+
+                if (position.StopLoss.HasValue)
+                {
+                    state.InitialRiskPips = Math.Abs(
+                        position.EntryPrice - position.StopLoss.Value
+                    ) / Symbol.PipSize;
+
+                    if (position.TradeType == TradeType.Buy &&
+                        position.StopLoss.Value >= position.EntryPrice)
+                        state.BreakEvenCompleted = true;
+
+                    if (position.TradeType == TradeType.Sell &&
+                        position.StopLoss.Value <= position.EntryPrice)
+                        state.BreakEvenCompleted = true;
+                }
+
+                _positionStates[position.Id] = state;
+
+                Print("POSITION REGISTERED | ID: {0} | Initial risk: {1:F2} pips",
+                    position.Id, state.InitialRiskPips);
             }
 
             if (state.InitialRiskPips <= 0)
@@ -4999,33 +3613,16 @@ else
                 : (position.EntryPrice - currentPrice) / Symbol.PipSize;
 
             double currentRR = profitPips / state.InitialRiskPips;
-            if (profitPips > state.MaxFavorablePips)
-            {
-                state.MaxFavorablePips = profitPips;
-                CountDiagnostic("POSITION_NEW_MFE_EXTREME");
-            }
-            if (profitPips < state.MaxAdversePips)
-            {
-                state.MaxAdversePips = profitPips;
-                CountDiagnostic("POSITION_NEW_MAE_EXTREME");
-            }
 
             if (EnableBreakEven && !state.BreakEvenCompleted &&
                 currentRR >= BreakEvenAtRR)
             {
-                LogPositionLifecycleOncePerBar(position, state, "BREAK_EVEN_TRIGGER_REACHED",
-                    string.Format("CurrentRR={0:F3};TriggerRR={1:F3};ProfitPips={2:F2};InitialRiskPips={3:F2};MFE={4:F2};MAE={5:F2}",
-                        currentRR, BreakEvenAtRR, profitPips, state.InitialRiskPips,
-                        state.MaxFavorablePips, state.MaxAdversePips));
                 TryMoveToBreakEven(position, state);
             }
 
-            if (EnableSwingTrailing && currentRR >= TrailingStartAtRR)
+            if (EnableSwingTrailing &&
+                currentRR >= TrailingStartAtRR)
             {
-                LogPositionLifecycleOncePerBar(position, state, "TRAILING_TRIGGER_REACHED",
-                    string.Format("CurrentRR={0:F3};TriggerRR={1:F3};ProfitPips={2:F2};InitialRiskPips={3:F2};MFE={4:F2};MAE={5:F2}",
-                        currentRR, TrailingStartAtRR, profitPips, state.InitialRiskPips,
-                        state.MaxFavorablePips, state.MaxAdversePips));
                 TrySwingTrailing(position);
             }
         }
@@ -5052,17 +3649,12 @@ else
                 newStopLoss = NormalizePriceToTick(newStopLoss);
 
                 if (newStopLoss >= Symbol.Bid - Symbol.TickSize)
-                {
-                    LogPositionLifecycleOncePerBar(position, state, "BREAK_EVEN_SKIPPED",
-                        string.Format("Reason=PROPOSED_SL_NOT_BELOW_BID;ProposedSL={0};Bid={1};TickSize={2}", newStopLoss, Symbol.Bid, Symbol.TickSize));
                     return;
-                }
 
-                if (position.StopLoss.HasValue && position.StopLoss.Value >= newStopLoss)
+                if (position.StopLoss.HasValue &&
+                    position.StopLoss.Value >= newStopLoss)
                 {
                     state.BreakEvenCompleted = true;
-                    LogPositionLifecycleOncePerBar(position, state, "BREAK_EVEN_ALREADY_PROTECTED",
-                        string.Format("ExistingSL={0};RequestedSL={1}", position.StopLoss.Value, newStopLoss));
                     return;
                 }
             }
@@ -5074,17 +3666,12 @@ else
                 newStopLoss = NormalizePriceToTick(newStopLoss);
 
                 if (newStopLoss <= Symbol.Ask + Symbol.TickSize)
-                {
-                    LogPositionLifecycleOncePerBar(position, state, "BREAK_EVEN_SKIPPED",
-                        string.Format("Reason=PROPOSED_SL_NOT_ABOVE_ASK;ProposedSL={0};Ask={1};TickSize={2}", newStopLoss, Symbol.Ask, Symbol.TickSize));
                     return;
-                }
 
-                if (position.StopLoss.HasValue && position.StopLoss.Value <= newStopLoss)
+                if (position.StopLoss.HasValue &&
+                    position.StopLoss.Value <= newStopLoss)
                 {
                     state.BreakEvenCompleted = true;
-                    LogPositionLifecycleOncePerBar(position, state, "BREAK_EVEN_ALREADY_PROTECTED",
-                        string.Format("ExistingSL={0};RequestedSL={1}", position.StopLoss.Value, newStopLoss));
                     return;
                 }
             }
@@ -5097,7 +3684,6 @@ else
 
             if (!result.IsSuccessful)
             {
-                LogPositionLifecycleOncePerBar(position, state, "BREAK_EVEN_FAILED", string.Format("TriggerRR={0:F3};ProposedSL={1};Error={2}", BreakEvenAtRR, newStopLoss, result.Error));
                 Print("BREAK EVEN FAILED | Position: {0} | Error: {1}",
                     position.Id, result.Error);
                 return;
@@ -5105,10 +3691,6 @@ else
 
             state.BreakEvenCompleted = true;
             _breakEvenCount++;
-            LogPositionLifecycle(position, state, "BREAK_EVEN_ACTIVATED",
-                string.Format("Entry={0};OldSL={1};NewSL={2};BufferPips={3:F2};SpreadPips={4:F2};TriggerRR={5:F2}",
-                    position.EntryPrice, position.StopLoss, newStopLoss, totalBufferPips,
-                    spreadBuffer, BreakEvenAtRR));
             DrawStopManagementVisualization(position, newStopLoss, "BREAK_EVEN", Color.Gold);
 
             Print("========================================");
@@ -5123,14 +3705,8 @@ else
         // SWING TRAILING STOP
         private void TrySwingTrailing(Position position)
         {
-            PositionManagementState trailingDiagnosticState;
-            _positionStates.TryGetValue(position.Id, out trailingDiagnosticState);
             if (Bars.Count < TrailingSwingLookback + 5)
-            {
-                LogPositionLifecycleOncePerBar(position, trailingDiagnosticState, "TRAILING_SKIPPED",
-                    string.Format("Reason=INSUFFICIENT_HISTORY;Bars={0};Required={1}", Bars.Count, TrailingSwingLookback + 5));
                 return;
-            }
 
             int lastClosed = Bars.Count - 2;
             int first = Math.Max(0, lastClosed - TrailingSwingLookback + 1);
@@ -5148,18 +3724,11 @@ else
                     swingLow - TrailingBufferPips * Symbol.PipSize);
 
                 if (candidateStop >= Symbol.Bid - Symbol.TickSize)
-                {
-                    LogPositionLifecycleOncePerBar(position, trailingDiagnosticState, "TRAILING_SKIPPED",
-                        string.Format("Reason=BUY_CANDIDATE_NOT_BELOW_BID;CandidateSL={0};Bid={1}", candidateStop, Symbol.Bid));
                     return;
-                }
 
-                if (position.StopLoss.HasValue && candidateStop <= position.StopLoss.Value)
-                {
-                    LogPositionLifecycleOncePerBar(position, trailingDiagnosticState, "TRAILING_SKIPPED",
-                        string.Format("Reason=BUY_CANDIDATE_NOT_TIGHTER;CandidateSL={0};ExistingSL={1}", candidateStop, position.StopLoss.Value));
+                if (position.StopLoss.HasValue &&
+                    candidateStop <= position.StopLoss.Value)
                     return;
-                }
             }
             else
             {
@@ -5172,18 +3741,11 @@ else
                     swingHigh + TrailingBufferPips * Symbol.PipSize);
 
                 if (candidateStop <= Symbol.Ask + Symbol.TickSize)
-                {
-                    LogPositionLifecycleOncePerBar(position, trailingDiagnosticState, "TRAILING_SKIPPED",
-                        string.Format("Reason=SELL_CANDIDATE_NOT_ABOVE_ASK;CandidateSL={0};Ask={1}", candidateStop, Symbol.Ask));
                     return;
-                }
 
-                if (position.StopLoss.HasValue && candidateStop >= position.StopLoss.Value)
-                {
-                    LogPositionLifecycleOncePerBar(position, trailingDiagnosticState, "TRAILING_SKIPPED",
-                        string.Format("Reason=SELL_CANDIDATE_NOT_TIGHTER;CandidateSL={0};ExistingSL={1}", candidateStop, position.StopLoss.Value));
+                if (position.StopLoss.HasValue &&
+                    candidateStop >= position.StopLoss.Value)
                     return;
-                }
             }
 
             var result = ModifyPosition(
@@ -5195,12 +3757,6 @@ else
             if (result.IsSuccessful)
             {
                 _trailingStopCount++;
-                PositionManagementState trailingState;
-                _positionStates.TryGetValue(position.Id, out trailingState);
-                LogPositionLifecycle(position, trailingState, "TRAILING_STOP_UPDATED",
-                    string.Format("OldSL={0};NewSL={1};Lookback={2};BufferPips={3:F2};StartRR={4:F2}",
-                        position.StopLoss, candidateStop, TrailingSwingLookback,
-                        TrailingBufferPips, TrailingStartAtRR));
                 DrawStopManagementVisualization(position, candidateStop, "TRAILING_SL", Color.Orange);
 
                 Print("TRAILING STOP UPDATED | Position: {0} | SL: {1}",
@@ -5208,10 +3764,6 @@ else
             }
             else
             {
-                PositionManagementState trailingState;
-                _positionStates.TryGetValue(position.Id, out trailingState);
-                LogPositionLifecycleOncePerBar(position, trailingState, "TRAILING_STOP_FAILED",
-                    string.Format("ProposedSL={0};OldSL={1};Error={2}", candidateStop, position.StopLoss, result.Error));
                 Print("TRAILING STOP FAILED | Position: {0} | Error: {1}",
                     position.Id, result.Error);
             }
@@ -5290,10 +3842,7 @@ else
 
             foreach (var order in orders)
             {
-                PreparePendingCancellation(order, "SPREAD_PROTECTION");
                 var result = CancelPendingOrder(order);
-                RecordPendingCancellation(order, "SPREAD_PROTECTION", result.IsSuccessful,
-                    result.IsSuccessful ? "" : result.Error.ToString());
 
                 if (result.IsSuccessful)
                     Print("SPREAD: Pending order cancelled. ID {0}", order.Id);
@@ -5338,10 +3887,7 @@ else
 
             foreach (var order in orders)
             {
-                PreparePendingCancellation(order, "WEEKEND_PROTECTION");
                 var result = CancelPendingOrder(order);
-                RecordPendingCancellation(order, "WEEKEND_PROTECTION", result.IsSuccessful,
-                    result.IsSuccessful ? "" : result.Error.ToString());
 
                 if (result.IsSuccessful)
                     Print("WEEKEND: Order cancelled. ID {0}", order.Id);
@@ -5401,9 +3947,6 @@ else
         // or while exposure exists; remove it once the cBot is flat.
         private void ResetSetup(bool preserveSweepVisualization = false)
         {
-            if (_activeSetupId != 0)
-                FinishActiveSetup("RESET_UNCLASSIFIED");
-
             if (!preserveSweepVisualization)
             {
                 ClearSweepVisualization(_sweepCandleTime);
