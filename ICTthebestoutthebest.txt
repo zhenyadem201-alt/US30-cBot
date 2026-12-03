@@ -47,6 +47,22 @@ namespace cAlgo.Robots
         [Parameter("Risk % of Equity", DefaultValue = 1.0, MinValue = 0.1, MaxValue = 10.0)]
         public double RiskPercent { get; set; }
 
+        // POSITION ADD-ON
+        [Parameter("Enable Position Add-On", DefaultValue = true)]
+        public bool EnablePositionAddOn { get; set; }
+
+        [Parameter("Add-On Volume (% of Initial)", DefaultValue = 50, MinValue = 1, MaxValue = 100)]
+        public double AddOnVolumePercent { get; set; }
+
+        [Parameter("Add-On Swing Strength", DefaultValue = 1, MinValue = 1, MaxValue = 5)]
+        public int AddOnSwingStrength { get; set; }
+
+        [Parameter("Add-On Lookback (M5 Bars)", DefaultValue = 24, MinValue = 5, MaxValue = 200)]
+        public int AddOnLookback { get; set; }
+
+        [Parameter("Add-On Stop Buffer (Pips)", DefaultValue = 10, MinValue = 0)]
+        public double AddOnStopBufferPips { get; set; }
+
         [Parameter("Slippage Buffer (Pips)", DefaultValue = 5, MinValue = 0)]
         public double SlippageBufferPips { get; set; }
 
@@ -432,6 +448,9 @@ namespace cAlgo.Robots
         private readonly Dictionary<int, PositionManagementState>
             _positionStates = new Dictionary<int, PositionManagementState>();
 
+            private readonly HashSet<int> _addOnParentsUsed =
+            new HashSet<int>();
+
         // Runtime equity guards. The peak-equity reference is initialized when
         // this cBot starts; it is intentionally not represented as persistent
         // storage, so restarting the cBot resets this runtime reference.
@@ -622,7 +641,8 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
         {
             var unprotectedPositions = Positions
                 .Where(position => position.SymbolName == SymbolName &&
-                    position.Label == BotLabel && !position.StopLoss.HasValue)
+    IsBotPositionLabel(position.Label) &&
+    !position.StopLoss.HasValue)
                 .ToArray();
 
             foreach (var position in unprotectedPositions)
@@ -716,15 +736,17 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
             DateTime currentLtfTime = Bars.OpenTimes[ltfIndex];
             if (currentLtfTime == _lastLtfBarTime)
                 return;
-            _lastLtfBarTime = currentLtfTime;
-            _diagnosticBars++;
+          _lastLtfBarTime = currentLtfTime;
+_diagnosticBars++;
 
-            if (HasOpenPosition())
-            {
-                ClearUnfilledSetupContexts();
-                PrintDiagnosticsIfDue();
-                return;
-            }
+ProcessPositionAddOns();
+
+if (HasOpenPosition())
+{
+    ClearUnfilledSetupContexts();
+    PrintDiagnosticsIfDue();
+    return;
+}
 
             UpdateMarketContext(h1Index, h4Index);
 
@@ -897,7 +919,8 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
         private void SyncPositionStopLossReferences()
         {
             var matchingPositions = Positions.Where(position =>
-                position.SymbolName == SymbolName && position.Label == BotLabel).ToArray();
+    position.SymbolName == SymbolName &&
+    IsBotPositionLabel(position.Label)).ToArray();
 
             foreach (var position in matchingPositions)
             {
@@ -929,8 +952,9 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
             foreach (int positionId in _positionExpectedStopLoss.Keys.ToArray())
             {
                 bool stillOpen = Positions.Any(position =>
-                    position.Id == positionId && position.SymbolName == SymbolName &&
-                    position.Label == BotLabel);
+    position.Id == positionId &&
+    position.SymbolName == SymbolName &&
+    IsBotPositionLabel(position.Label));
                 if (!stillOpen)
                     _positionExpectedStopLoss.Remove(positionId);
             }
@@ -3549,12 +3573,394 @@ if (HasOpenPosition())
             }
         }
 
-	// Checks only open positions belonging to this cBot.
+	// ============================================================
+// POSITION ADD-ON: POSITION LABEL CHECK
+// ============================================================
+
+private bool IsBotPositionLabel(string label)
+{
+    return label == BotLabel ||
+        (!string.IsNullOrEmpty(label) &&
+         label.StartsWith(
+             BotLabel + "_ADDON_",
+             StringComparison.Ordinal));
+}
+
+
+// ============================================================
+// POSITION ADD-ON: MAIN PROCESS
+// ============================================================
+
+private void ProcessPositionAddOns()
+{
+    if (!EnablePositionAddOn)
+        return;
+
+    if (Bars.Count < AddOnLookback + AddOnSwingStrength + 5)
+        return;
+
+    if (IsWeekendProtectionActive() ||
+        !IsWithinTradingHours() ||
+        IsSpreadTooHigh())
+        return;
+
+    int lastClosedIndex = Bars.Count - 2;
+
+    if (lastClosedIndex < AddOnSwingStrength + 2)
+        return;
+
+    var parentPositions = Positions
+        .Where(p =>
+            p.SymbolName == SymbolName &&
+            p.Label == BotLabel)
+        .ToArray();
+
+    foreach (var parent in parentPositions)
+    {
+        if (_addOnParentsUsed.Contains(parent.Id))
+            continue;
+
+        string addOnLabel = BotLabel + "_ADDON_" + parent.Id;
+
+        bool addOnAlreadyExists = Positions.Any(p =>
+            p.SymbolName == SymbolName &&
+            p.Label == addOnLabel);
+
+        if (addOnAlreadyExists)
+        {
+            _addOnParentsUsed.Add(parent.Id);
+            continue;
+        }
+
+        if (!parent.StopLoss.HasValue)
+        {
+            Print(
+                "ADD-ON REJECTED | Parent {0} has no Stop Loss.",
+                parent.Id);
+            continue;
+        }
+
+        double breakoutLevel;
+        int pullbackIndex;
+
+        if (!TryGetAddOnBreakout(
+            parent,
+            lastClosedIndex,
+            out breakoutLevel,
+            out pullbackIndex))
+            continue;
+
+        double structuralStop;
+
+        if (parent.TradeType == TradeType.Buy)
+        {
+            structuralStop =
+                Bars.LowPrices[pullbackIndex] -
+                AddOnStopBufferPips * Symbol.PipSize;
+
+            structuralStop = NormalizePriceToTick(structuralStop);
+
+            if (structuralStop >= Symbol.Bid - Symbol.TickSize)
+                continue;
+        }
+        else
+        {
+            structuralStop =
+                Bars.HighPrices[pullbackIndex] +
+                AddOnStopBufferPips * Symbol.PipSize;
+
+            structuralStop = NormalizePriceToTick(structuralStop);
+
+            if (structuralStop <= Symbol.Ask + Symbol.TickSize)
+                continue;
+        }
+
+        double entryPrice = parent.TradeType == TradeType.Buy
+            ? Symbol.Ask
+            : Symbol.Bid;
+
+        double stopDistancePips =
+            Math.Abs(entryPrice - structuralStop) / Symbol.PipSize;
+
+        if (stopDistancePips <= 0)
+            continue;
+
+        double volume =
+            parent.VolumeInUnits * AddOnVolumePercent / 100.0;
+
+        volume = Symbol.NormalizeVolumeInUnits(
+            volume,
+            RoundingMode.Down);
+
+        if (volume < Symbol.VolumeInUnitsMin)
+        {
+            Print(
+                "ADD-ON REJECTED | Volume below broker minimum. Parent={0}",
+                parent.Id);
+            continue;
+        }
+
+        if (volume > Symbol.VolumeInUnitsMax)
+        {
+            volume = Symbol.NormalizeVolumeInUnits(
+                Symbol.VolumeInUnitsMax,
+                RoundingMode.Down);
+        }
+
+        // Calculate the total current risk of all bot positions.
+        double currentTotalRisk = 0;
+        bool invalidExistingRisk = false;
+
+        var botPositions = Positions
+            .Where(p =>
+                p.SymbolName == SymbolName &&
+                IsBotPositionLabel(p.Label))
+            .ToArray();
+
+        foreach (var position in botPositions)
+        {
+            if (!position.StopLoss.HasValue)
+            {
+                invalidExistingRisk = true;
+                break;
+            }
+
+            double distancePips =
+                Math.Abs(position.EntryPrice - position.StopLoss.Value) /
+                Symbol.PipSize;
+
+            if (distancePips <= 0)
+            {
+                invalidExistingRisk = true;
+                break;
+            }
+
+            currentTotalRisk += Symbol.AmountRisked(
+                position.VolumeInUnits,
+                distancePips);
+        }
+
+        if (invalidExistingRisk)
+        {
+            Print(
+                "ADD-ON REJECTED | Existing position has invalid or missing SL.");
+            continue;
+        }
+
+        double proposedRisk = Symbol.AmountRisked(
+            volume,
+            stopDistancePips);
+
+        double maximumRisk =
+            Account.Equity * RiskPercent / 100.0;
+
+        if (currentTotalRisk + proposedRisk > maximumRisk)
+        {
+            Print(
+                "ADD-ON REJECTED | Risk limit exceeded. Current={0:F2}, AddOn={1:F2}, Limit={2:F2}",
+                currentTotalRisk,
+                proposedRisk,
+                maximumRisk);
+
+            continue;
+        }
+
+        // Execute add-on with its own protective Stop Loss.
+        var result = ExecuteMarketOrder(
+            parent.TradeType,
+            SymbolName,
+            volume,
+            addOnLabel,
+            stopDistancePips,
+            null);
+
+        if (!result.IsSuccessful || result.Position == null)
+        {
+            Print(
+                "ADD-ON FAILED | Parent={0} | Error={1}",
+                parent.Id,
+                result.Error);
+            continue;
+        }
+
+        Position addOnPosition = result.Position;
+
+        _positionExpectedStopLoss[addOnPosition.Id] = structuralStop;
+
+        _addOnParentsUsed.Add(parent.Id);
+
+        Print(
+            "ADD-ON OPENED | Parent={0} | AddOn={1} | Volume={2} | SL={3} | Breakout={4}",
+            parent.Id,
+            addOnPosition.Id,
+            volume,
+            structuralStop,
+            breakoutLevel);
+
+        // Tighten the parent position SL using the same structural level.
+        // Never move the parent SL in the direction of increased risk.
+
+        bool improvesParentStop =
+            parent.TradeType == TradeType.Buy
+                ? structuralStop > parent.StopLoss.Value
+                : structuralStop < parent.StopLoss.Value;
+
+        bool validParentStop =
+            parent.TradeType == TradeType.Buy
+                ? structuralStop < Symbol.Bid - Symbol.TickSize
+                : structuralStop > Symbol.Ask + Symbol.TickSize;
+
+        if (improvesParentStop && validParentStop)
+        {
+            var modifyResult = ModifyPosition(
+                parent,
+                structuralStop,
+                parent.TakeProfit,
+                ProtectionType.Absolute);
+
+            if (modifyResult.IsSuccessful)
+            {
+                _positionExpectedStopLoss[parent.Id] = structuralStop;
+
+                Print(
+                    "PARENT SL UPDATED | Position={0} | New SL={1}",
+                    parent.Id,
+                    structuralStop);
+            }
+            else
+            {
+                Print(
+                    "PARENT SL UPDATE FAILED | Position={0} | Error={1}",
+                    parent.Id,
+                    modifyResult.Error);
+            }
+        }
+    }
+}
+
+
+// ============================================================
+// POSITION ADD-ON: BREAKOUT DETECTION
+// ============================================================
+
+private bool TryGetAddOnBreakout(
+    Position parent,
+    int lastClosedIndex,
+    out double breakoutLevel,
+    out int pullbackIndex)
+{
+    breakoutLevel = double.NaN;
+    pullbackIndex = -1;
+
+    int parentEntryIndex = -1;
+
+    // Find the candle corresponding to the parent position entry time.
+    for (int i = 0; i <= lastClosedIndex; i++)
+    {
+        if (Bars.OpenTimes[i] <= parent.EntryTime)
+            parentEntryIndex = i;
+        else
+            break;
+    }
+
+    if (parentEntryIndex < 0)
+        return false;
+
+    int firstIndex = Math.Max(
+        parentEntryIndex + 1,
+        lastClosedIndex - AddOnLookback);
+
+    int lastConfirmedPivot =
+        lastClosedIndex - AddOnSwingStrength;
+
+    if (lastConfirmedPivot <= firstIndex)
+        return false;
+
+    int lastHighIndex = -1;
+    int lastLowIndex = -1;
+
+    // Find the latest chronological High -> Low or Low -> High structure.
+    for (int i = firstIndex; i <= lastConfirmedPivot; i++)
+    {
+        if (parent.TradeType == TradeType.Buy)
+        {
+            if (IsPivotHigh(Bars, i, AddOnSwingStrength))
+            {
+                lastHighIndex = i;
+                lastLowIndex = -1;
+            }
+            else if (
+                lastHighIndex >= 0 &&
+                IsPivotLow(Bars, i, AddOnSwingStrength))
+            {
+                lastLowIndex = i;
+            }
+        }
+        else
+        {
+            if (IsPivotLow(Bars, i, AddOnSwingStrength))
+            {
+                lastLowIndex = i;
+                lastHighIndex = -1;
+            }
+            else if (
+                lastLowIndex >= 0 &&
+                IsPivotHigh(Bars, i, AddOnSwingStrength))
+            {
+                lastHighIndex = i;
+            }
+        }
+    }
+
+    // BUY: high formed, then correction low, then candle closes above high.
+    if (parent.TradeType == TradeType.Buy)
+    {
+        if (lastHighIndex < 0 || lastLowIndex <= lastHighIndex)
+            return false;
+
+        double level = Bars.HighPrices[lastHighIndex];
+
+        double previousClose = Bars.ClosePrices[lastClosedIndex - 1];
+        double currentClose = Bars.ClosePrices[lastClosedIndex];
+
+        if (previousClose > level || currentClose <= level)
+            return false;
+
+        breakoutLevel = level;
+        pullbackIndex = lastLowIndex;
+
+        return true;
+    }
+
+    // SELL: low formed, then correction high, then candle closes below low.
+    if (parent.TradeType == TradeType.Sell)
+    {
+        if (lastLowIndex < 0 || lastHighIndex <= lastLowIndex)
+            return false;
+
+        double level = Bars.LowPrices[lastLowIndex];
+
+        double previousClose = Bars.ClosePrices[lastClosedIndex - 1];
+        double currentClose = Bars.ClosePrices[lastClosedIndex];
+
+        if (previousClose < level || currentClose >= level)
+            return false;
+
+        breakoutLevel = level;
+        pullbackIndex = lastHighIndex;
+
+        return true;
+    }
+
+    return false;
+}
+
+// Checks only open positions belonging to this cBot.
 	private bool HasOpenPosition()
 	{
     return Positions.Any(position =>
         position.SymbolName == SymbolName &&
-        position.Label == BotLabel);
+        IsBotPositionLabel(position.Label));
 }
 
         // EXPOSURE
@@ -3562,7 +3968,7 @@ if (HasOpenPosition())
         {
             bool hasPosition = Positions.Any(position =>
                 position.SymbolName == SymbolName &&
-                position.Label == BotLabel);
+                IsBotPositionLabel(position.Label));
 
             bool hasPending = PendingOrders.Any(order =>
                 order.SymbolName == SymbolName &&
@@ -3574,7 +3980,7 @@ if (HasOpenPosition())
         private void CancelOtherPendingOrdersWhenPositionIsOpen()
         {
             bool hasPosition = Positions.Any(position =>
-                position.SymbolName == SymbolName && position.Label == BotLabel);
+                position.SymbolName == SymbolName && IsBotPositionLabel(position.Label));
             if (!hasPosition)
                 return;
 
@@ -3597,11 +4003,11 @@ if (HasOpenPosition())
         // POSITION MANAGEMENT
         private void ManageOpenPositions()
         {
-            var positions = Positions
-                .Where(position =>
-                    position.SymbolName == SymbolName &&
-                    position.Label == BotLabel)
-                .ToArray();
+           var positions = Positions
+    .Where(position =>
+        position.SymbolName == SymbolName &&
+        IsBotPositionLabel(position.Label))
+    .ToArray();
 
             var activeIds = new HashSet<int>(
                 positions.Select(position => position.Id));
@@ -4028,11 +4434,11 @@ private void DrawStopManagementVisualization(
                     Print("WEEKEND: Cancel failed. {0}", result.Error);
             }
 
-            var positions = Positions
-                .Where(position =>
-                    position.SymbolName == SymbolName &&
-                    position.Label == BotLabel)
-                .ToArray();
+           var positions = Positions
+    .Where(position =>
+        position.SymbolName == SymbolName &&
+        IsBotPositionLabel(position.Label))
+    .ToArray();
 
             foreach (var position in positions)
             {
