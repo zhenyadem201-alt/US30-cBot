@@ -118,6 +118,9 @@ namespace cAlgo.Robots
         [Parameter("Trailing Swing Lookback", DefaultValue = 12, MinValue = 3)]
         public int TrailingSwingLookback { get; set; }
 
+        [Parameter("Trailing Swing Strength", DefaultValue = 2, MinValue = 1, MaxValue = 10)]
+        public int TrailingSwingStrength { get; set; }
+
         [Parameter("Trailing Buffer (Pips)", DefaultValue = 10, MinValue = 0)]
         public double TrailingBufferPips { get; set; }
 
@@ -3750,101 +3753,173 @@ if (HasOpenPosition())
         }
 
         // SWING TRAILING STOP
-        private void TrySwingTrailing(Position position)
+        
+private void TrySwingTrailing(Position position)
+{
+    int strength = TrailingSwingStrength;
+
+    int lastClosed = Bars.Count - 2;
+    int lastConfirmedPivot = lastClosed - strength;
+
+    if (lastConfirmedPivot < strength)
+        return;
+
+    int firstPivot = Math.Max(
+        strength,
+        lastConfirmedPivot - TrailingSwingLookback + 1);
+
+    // Определяем свечу входа в позицию.
+    int entryBarIndex = -1;
+
+    for (int i = Bars.Count - 1; i >= 0; i--)
+    {
+        if (Bars.OpenTimes[i] <= position.EntryTime)
         {
-            if (Bars.Count < TrailingSwingLookback + 5)
-                return;
+            entryBarIndex = i;
+            break;
+        }
+    }
 
-            int lastClosed = Bars.Count - 2;
-            int first = Math.Max(0, lastClosed - TrailingSwingLookback + 1);
+    if (entryBarIndex < 0)
+        return;
 
-            double candidateStop;
+    double candidateStop = double.NaN;
+    int selectedPivotIndex = -1;
 
-            if (position.TradeType == TradeType.Buy)
+    // Ищем последний подтвержденный свинг после входа.
+    for (int i = lastConfirmedPivot; i >= firstPivot; i--)
+    {
+        if (i <= entryBarIndex)
+            break;
+
+        if (position.TradeType == TradeType.Buy)
+        {
+            if (IsPivotLow(Bars, i, strength))
             {
-                double swingLow = double.MaxValue;
+                candidateStop = Bars.LowPrices[i]
+                    - TrailingBufferPips * Symbol.PipSize;
 
-                for (int i = first; i <= lastClosed; i++)
-                    swingLow = Math.Min(swingLow, Bars.LowPrices[i]);
-
-                candidateStop = NormalizePriceToTick(
-                    swingLow - TrailingBufferPips * Symbol.PipSize);
-
-                if (candidateStop >= Symbol.Bid - Symbol.TickSize)
-                    return;
-
-                if (position.StopLoss.HasValue &&
-                    candidateStop <= position.StopLoss.Value)
-                    return;
-            }
-            else
-            {
-                double swingHigh = double.MinValue;
-
-                for (int i = first; i <= lastClosed; i++)
-                    swingHigh = Math.Max(swingHigh, Bars.HighPrices[i]);
-
-                candidateStop = NormalizePriceToTick(
-                    swingHigh + TrailingBufferPips * Symbol.PipSize);
-
-                if (candidateStop <= Symbol.Ask + Symbol.TickSize)
-                    return;
-
-                if (position.StopLoss.HasValue &&
-                    candidateStop >= position.StopLoss.Value)
-                    return;
-            }
-
-            var result = ModifyPosition(
-                position,
-                candidateStop,
-                position.TakeProfit,
-                ProtectionType.Absolute);
-
-            if (result.IsSuccessful)
-            {
-                _trailingStopCount++;
-                DrawStopManagementVisualization(position, candidateStop, "TRAILING_SL", Color.Orange);
-
-                Print("TRAILING STOP UPDATED | Position: {0} | SL: {1}",
-                    position.Id, candidateStop);
-            }
-            else
-            {
-                Print("TRAILING STOP FAILED | Position: {0} | Error: {1}",
-                    position.Id, result.Error);
+                selectedPivotIndex = i;
+                break;
             }
         }
-
-        private void DrawStopManagementVisualization(
-            Position position,
-            double stopPrice,
-            string stage,
-            Color color)
+        else
         {
-            if (!EnableChartVisualization)
-                return;
+            if (IsPivotHigh(Bars, i, strength))
+            {
+                candidateStop = Bars.HighPrices[i]
+                    + TrailingBufferPips * Symbol.PipSize;
 
-            DateTime start = Server.Time;
-            DateTime end = start.AddMinutes(5 * 10);
-            string name = VisualizationPrefix + BotLabel + "_" +
-                stage + "_POSITION_" + position.Id;
-
-            var line = Chart.DrawTrendLine(
-                name, start, stopPrice, end, stopPrice, color);
-            line.Thickness = 1;
-            line.LineStyle = LineStyle.Dots;
-            line.IsInteractive = false;
-
-            var label = Chart.DrawText(
-                name + "_LABEL",
-                (stage == "BREAK_EVEN" ? "BE " : "TRAIL SL ") +
-                    stopPrice.ToString("F" + Symbol.Digits),
-                start,
-                stopPrice,
-                color);
-            label.IsInteractive = false;
+                selectedPivotIndex = i;
+                break;
+            }
         }
+    }
+
+    if (selectedPivotIndex < 0)
+        return;
+
+    candidateStop = NormalizePriceToTick(candidateStop);
+
+    double currentPrice = position.TradeType == TradeType.Buy
+        ? Symbol.Bid
+        : Symbol.Ask;
+
+    // BUY: стоп только повышается.
+    if (position.TradeType == TradeType.Buy)
+    {
+        if (candidateStop >= currentPrice - Symbol.TickSize)
+            return;
+
+        if (position.StopLoss.HasValue &&
+            candidateStop <= position.StopLoss.Value)
+            return;
+    }
+    // SELL: стоп только понижается.
+    else
+    {
+        if (candidateStop <= currentPrice + Symbol.TickSize)
+            return;
+
+        if (position.StopLoss.HasValue &&
+            candidateStop >= position.StopLoss.Value)
+            return;
+    }
+
+    var result = ModifyPosition(
+        position,
+        candidateStop,
+        position.TakeProfit,
+        ProtectionType.Absolute);
+
+    if (!result.IsSuccessful)
+    {
+        Print(
+            "STRUCTURAL TRAILING FAILED | Position: {0} | Pivot: {1} | SL: {2} | Error: {3}",
+            position.Id,
+            Bars.OpenTimes[selectedPivotIndex],
+            candidateStop,
+            result.Error);
+
+        return;
+    }
+
+    _trailingStopCount++;
+
+    DrawStopManagementVisualization(
+        position,
+        candidateStop,
+        "TRAILING_SL",
+        Color.Orange);
+
+    Print("STRUCTURAL SWING TRAILING UPDATED | Position: {0} | Direction: {1} | Pivot: {2} | SL: {3} | Strength: {4}",
+        position.Id,
+        position.TradeType,
+        Bars.OpenTimes[selectedPivotIndex],
+        candidateStop,
+        strength);
+}
+
+
+private void DrawStopManagementVisualization(
+    Position position,
+    double stopPrice,
+    string stage,
+    Color color)
+{
+    if (!EnableChartVisualization)
+        return;
+
+    DateTime start = Server.Time;
+    DateTime end = start.AddMinutes(5 * 10);
+
+    string name = VisualizationPrefix + BotLabel + "_" +
+        stage + "_POSITION_" + position.Id;
+
+    var line = Chart.DrawTrendLine(
+        name,
+        start,
+        stopPrice,
+        end,
+        stopPrice,
+        color);
+
+    line.Thickness = 1;
+    line.LineStyle = LineStyle.Dots;
+    line.IsInteractive = false;
+
+    var label = Chart.DrawText(
+        name + "_LABEL",
+        (stage == "BREAK_EVEN" ? "BE " : "TRAIL SL ") +
+            stopPrice.ToString("F" + Symbol.Digits),
+        start,
+        stopPrice,
+        color);
+
+    label.IsInteractive = false;
+}
+
+
 
         // SPREAD PROTECTION
         private double GetCurrentSpreadPips()
