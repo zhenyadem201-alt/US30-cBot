@@ -426,6 +426,7 @@ namespace cAlgo.Robots
         {
             public double InitialRiskPips;
             public bool BreakEvenCompleted;
+            public bool SwingTrailingStarted;
         }
 
         private readonly Dictionary<int, PositionManagementState>
@@ -3670,11 +3671,21 @@ if (HasOpenPosition())
                 TryMoveToBreakEven(position, state);
             }
 
-            if (EnableSwingTrailing &&
-                currentRR >= TrailingStartAtRR)
-            {
-                TrySwingTrailing(position);
-            }
+           if (EnableSwingTrailing)
+{
+    if (state != null &&
+        !state.SwingTrailingStarted &&
+        currentRR >= TrailingStartAtRR)
+    {
+        state.SwingTrailingStarted = true;
+
+        Print("SWING TRAILING ACTIVATED | Position={0} | RR={1:F2}",
+            position.Id, currentRR);
+    }
+
+    if (state != null && state.SwingTrailingStarted)
+        TrySwingTrailing(position);
+}
         }
 
         // BREAK EVEN
