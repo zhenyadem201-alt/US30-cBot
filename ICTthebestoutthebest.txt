@@ -453,8 +453,15 @@ namespace cAlgo.Robots
 
         private readonly HashSet<int> _addOnParentsUsed =
             new HashSet<int>();
+
+        private readonly Dictionary<int, double> _initialParentVolumes =
+            new Dictionary<int, double>();
+
         private const string AddOnParentsStorageKey =
             "US30 AddOn Parents Used";
+
+        private const string InitialParentVolumesStorageKey =
+            "US30 Initial Parent Volumes";
 
         // Runtime equity guards. The peak-equity reference is initialized when
         // this cBot starts; it is intentionally not represented as persistent
@@ -486,6 +493,9 @@ namespace cAlgo.Robots
             _dayStartEquity = Account.Equity;
             _peakEquitySinceStart = Account.Equity;
             LoadAddOnParentsUsed();
+            LoadInitialParentVolumes();
+
+            Positions.Opened += OnPositionOpened;
 
             _htf = MarketData.GetBars(TimeFrame.Minute15, SymbolName);
             _h1 = MarketData.GetBars(TimeFrame.Hour, SymbolName);
@@ -544,6 +554,26 @@ namespace cAlgo.Robots
             // Fail-safe: restore the saved SL or emergency-close an unprotected position.
             EnforceMissingStopLossProtection();
             ManageOpenPositions();
+        }
+
+        private void OnPositionOpened(PositionOpenedEventArgs args)
+        {
+            var position = args.Position;
+
+            // Сохраняем только основную позицию.
+            if (position.SymbolName != SymbolName ||
+                position.Label != BotLabel)
+                return;
+
+            _initialParentVolumes[position.Id] =
+                position.VolumeInUnits;
+
+            SaveInitialParentVolumes();
+
+            Print(
+                "ADD-ON INITIAL VOLUME SAVED | Parent={0} | Volume={1}",
+                position.Id,
+                position.VolumeInUnits);
         }
 
         protected override void OnStop()
@@ -614,6 +644,59 @@ namespace cAlgo.Robots
             Print(
                 "ADD-ON STATE SAVED | Used parents: {0}",
                 _addOnParentsUsed.Count);
+        }
+
+        private void LoadInitialParentVolumes()
+        {
+            string saved = LocalStorage.GetString(
+                InitialParentVolumesStorageKey,
+                LocalStorageScope.Instance);
+
+            if (string.IsNullOrWhiteSpace(saved))
+                return;
+
+            foreach (string item in saved.Split(';'))
+            {
+                string[] parts = item.Split(':');
+
+                if (parts.Length != 2)
+                    continue;
+
+                if (int.TryParse(parts[0], out int parentId) &&
+                    double.TryParse(
+                        parts[1],
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out double initialVolume) &&
+                    initialVolume > 0)
+                {
+                    _initialParentVolumes[parentId] = initialVolume;
+                }
+            }
+
+            Print(
+                "ADD-ON INITIAL VOLUMES RESTORED | Count={0}",
+                _initialParentVolumes.Count);
+        }
+
+        private void SaveInitialParentVolumes()
+        {
+            string saved = string.Join(
+                ";",
+                _initialParentVolumes.Select(
+                    item =>
+                        item.Key.ToString() + ":" +
+                        item.Value.ToString(
+                            "R",
+                            System.Globalization.CultureInfo.InvariantCulture))
+                    .ToArray());
+
+            LocalStorage.SetString(
+                InitialParentVolumesStorageKey,
+                saved,
+                LocalStorageScope.Instance);
+
+            LocalStorage.Flush(LocalStorageScope.Instance);
         }
 
         // ON TICK
@@ -3739,8 +3822,20 @@ namespace cAlgo.Robots
                 if (stopDistancePips <= 0)
                     continue;
 
+                // Используем первоначальный объём основной позиции.
+                if (!_initialParentVolumes.TryGetValue(
+                    parent.Id,
+                    out double initialParentVolume))
+                {
+                    Print(
+                        "ADD-ON REJECTED | Original volume unknown. Parent={0}",
+                        parent.Id);
+
+                    continue;
+                }
+
                 double volume =
-                    parent.VolumeInUnits * AddOnVolumePercent / 100.0;
+                    initialParentVolume * AddOnVolumePercent / 100.0;
 
                 volume = Symbol.NormalizeVolumeInUnits(
                     volume,
@@ -3751,6 +3846,7 @@ namespace cAlgo.Robots
                     Print(
                         "ADD-ON REJECTED | Volume below broker minimum. Parent={0}",
                         parent.Id);
+
                     continue;
                 }
 
@@ -4588,3 +4684,4 @@ namespace cAlgo.Robots
         }
     }
 }
+```[cite: 10]
