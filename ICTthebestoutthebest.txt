@@ -60,7 +60,7 @@ namespace cAlgo.Robots
         [Parameter("Add-On Lookback (M5 Bars)", DefaultValue = 24, MinValue = 5, MaxValue = 200)]
         public int AddOnLookback { get; set; }
 
-        [Parameter("Add-On Stop Buffer (Pips)", DefaultValue = 10, MinValue = 0)]
+        [[Parameter("Add-On Breakout Buffer (Pips)", DefaultValue = 2, MinValue = 0)]
         public double AddOnStopBufferPips { get; set; }
 
         [Parameter("Slippage Buffer (Pips)", DefaultValue = 5, MinValue = 0)]
@@ -450,6 +450,8 @@ namespace cAlgo.Robots
 
             private readonly HashSet<int> _addOnParentsUsed =
             new HashSet<int>();
+            private const string AddOnParentsStorageKey =
+            "US30 AddOn Parents Used";
 
         // Runtime equity guards. The peak-equity reference is initialized when
         // this cBot starts; it is intentionally not represented as persistent
@@ -480,6 +482,7 @@ namespace cAlgo.Robots
             _riskDayUtc = Server.Time.Date;
             _dayStartEquity = Account.Equity;
             _peakEquitySinceStart = Account.Equity;
+            LoadAddOnParentsUsed();
 
             _htf = MarketData.GetBars(TimeFrame.Minute15, SymbolName);
             _h1 = MarketData.GetBars(TimeFrame.Hour, SymbolName);
@@ -3626,11 +3629,12 @@ private void ProcessPositionAddOns()
             p.SymbolName == SymbolName &&
             p.Label == addOnLabel);
 
-        if (addOnAlreadyExists)
-        {
-            _addOnParentsUsed.Add(parent.Id);
-            continue;
-        }
+       if (addOnAlreadyExists)
+{
+    _addOnParentsUsed.Add(parent.Id);
+    SaveAddOnParentsUsed();
+    continue;
+}
 
         if (!parent.StopLoss.HasValue)
         {
@@ -3821,6 +3825,7 @@ if (!addOnStopResult.IsSuccessful)
 _positionExpectedStopLoss[addOnPosition.Id] = commonStopLoss;
 
 _addOnParentsUsed.Add(parent.Id);
+SaveAddOnParentsUsed();
 
 Print(
     "ADD-ON OPENED | Parent={0} | AddOn={1} | Volume={2} | Shared SL={3} | Breakout={4}",
@@ -3916,11 +3921,15 @@ private bool TryGetAddOnBreakout(
 
         double level = Bars.HighPrices[lastHighIndex];
 
-        double previousClose = Bars.ClosePrices[lastClosedIndex - 1];
-        double currentClose = Bars.ClosePrices[lastClosedIndex];
+double previousClose = Bars.ClosePrices[lastClosedIndex - 1];
+double currentClose = Bars.ClosePrices[lastClosedIndex];
 
-        if (previousClose > level || currentClose <= level)
-            return false;
+double breakoutThreshold =
+    level + AddOnStopBufferPips * Symbol.PipSize;
+
+if (previousClose > breakoutThreshold ||
+    currentClose <= breakoutThreshold)
+    return false;
 
         breakoutLevel = level;
         pullbackIndex = lastLowIndex;
@@ -3936,12 +3945,15 @@ private bool TryGetAddOnBreakout(
 
         double level = Bars.LowPrices[lastLowIndex];
 
-        double previousClose = Bars.ClosePrices[lastClosedIndex - 1];
-        double currentClose = Bars.ClosePrices[lastClosedIndex];
+double previousClose = Bars.ClosePrices[lastClosedIndex - 1];
+double currentClose = Bars.ClosePrices[lastClosedIndex];
 
-        if (previousClose < level || currentClose >= level)
-            return false;
+double breakoutThreshold =
+    level - AddOnStopBufferPips * Symbol.PipSize;
 
+if (previousClose < breakoutThreshold ||
+    currentClose >= breakoutThreshold)
+    return false;
         breakoutLevel = level;
         pullbackIndex = lastHighIndex;
 
