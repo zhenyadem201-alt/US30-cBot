@@ -835,6 +835,8 @@ namespace cAlgo.Robots
         // ON BAR
         protected override void OnBar()
         {
+            ProcessPositionAddOns();
+
             if (EnforceEquityProtection())
                 return;
             if (IsWeekendProtectionActive())
@@ -869,8 +871,6 @@ namespace cAlgo.Robots
                 return;
             _lastLtfBarTime = currentLtfTime;
             _diagnosticBars++;
-
-            ProcessPositionAddOns();
 
             if (HasOpenPosition())
             {
@@ -3724,13 +3724,40 @@ namespace cAlgo.Robots
             if (!EnablePositionAddOn)
                 return;
 
-            if (Bars.Count < AddOnLookback + AddOnSwingStrength + 5)
-                return;
+            Print(
+                "ADD-ON SCAN | Enabled={0} | Bars={1} | Spread={2:F2} | Time={3}",
+                EnablePositionAddOn,
+                Bars.Count,
+                Symbol.Spread / Symbol.PipSize,
+                Server.Time);
 
-            if (IsWeekendProtectionActive() ||
-                !IsWithinTradingHours() ||
-                IsSpreadTooHigh())
+            if (Bars.Count < AddOnLookback + AddOnSwingStrength + 5)
+            {
+                Print("ADD-ON BLOCKED | Not enough bars.");
                 return;
+            }
+
+            if (IsWeekendProtectionActive())
+            {
+                Print("ADD-ON BLOCKED | Weekend protection.");
+                return;
+            }
+
+            if (!IsWithinTradingHours())
+            {
+                Print("ADD-ON BLOCKED | Outside trading hours.");
+                return;
+            }
+
+            if (IsSpreadTooHigh())
+            {
+                Print(
+                    "ADD-ON BLOCKED | Spread too high | Spread={0:F2} | Max={1}",
+                    Symbol.Spread / Symbol.PipSize,
+                    MaxSpreadPips);
+
+                return;
+            }
 
             int lastClosedIndex = Bars.Count - 2;
 
@@ -3777,7 +3804,20 @@ namespace cAlgo.Robots
                     lastClosedIndex,
                     out breakoutLevel,
                     out pullbackIndex))
+                {
+                    Print(
+                        "ADD-ON NO SIGNAL | Parent={0} | Direction={1}",
+                        parent.Id,
+                        parent.TradeType);
+
                     continue;
+                }
+
+                Print(
+                    "ADD-ON BREAKOUT DETECTED | Parent={0} | Level={1} | PullbackIndex={2}",
+                    parent.Id,
+                    breakoutLevel,
+                    pullbackIndex);
 
                 // Calculate independent structural Stop Loss for the Add-On.
                 double commonStopLoss;
@@ -4072,24 +4112,15 @@ namespace cAlgo.Robots
                 if (currentClose <= breakoutThreshold)
                     return false;
 
-                // Allow for the delay required to confirm the pullback pivot.
-                // Search for a fresh crossing within the confirmation window.
-                int scanStart = Math.Max(
-                    lastLowIndex + 1,
-                    lastClosedIndex - AddOnSwingStrength);
-
+                // Search all closed candles after the confirmed pullback.
+                // Do not miss a breakout that happened before pivot confirmation.
                 bool breakoutFound = false;
 
-                for (int i = scanStart; i <= lastClosedIndex; i++)
+                for (int i = lastLowIndex + 1; i <= lastClosedIndex; i++)
                 {
-                    if (i <= 0)
-                        continue;
-
-                    double previousClose = Bars.ClosePrices[i - 1];
                     double candleClose = Bars.ClosePrices[i];
 
-                    if (previousClose <= breakoutThreshold &&
-                        candleClose > breakoutThreshold)
+                    if (candleClose > breakoutThreshold)
                     {
                         breakoutFound = true;
                         break;
@@ -4123,22 +4154,14 @@ namespace cAlgo.Robots
                 if (currentClose >= breakoutThreshold)
                     return false;
 
-                int scanStart = Math.Max(
-                    lastHighIndex + 1,
-                    lastClosedIndex - AddOnSwingStrength);
-
+                // Search all closed candles after the confirmed pullback.
                 bool breakoutFound = false;
 
-                for (int i = scanStart; i <= lastClosedIndex; i++)
+                for (int i = lastHighIndex + 1; i <= lastClosedIndex; i++)
                 {
-                    if (i <= 0)
-                        continue;
-
-                    double previousClose = Bars.ClosePrices[i - 1];
                     double candleClose = Bars.ClosePrices[i];
 
-                    if (previousClose >= breakoutThreshold &&
-                        candleClose < breakoutThreshold)
+                    if (candleClose < breakoutThreshold)
                     {
                         breakoutFound = true;
                         break;
