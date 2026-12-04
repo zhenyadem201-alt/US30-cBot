@@ -3650,7 +3650,7 @@ private void ProcessPositionAddOns()
             out pullbackIndex))
             continue;
 
-        double structuralStop;
+  
 
         // Add-on uses exactly the same Stop Loss price as its parent.
 double commonStopLoss = parent.StopLoss.Value;
@@ -3757,23 +3757,7 @@ if (invalidExistingRisk)
     continue;
 }
 
-double proposedRisk = Symbol.AmountRisked(
-    volume,
-    stopDistancePips);
 
-double maximumRisk =
-    Account.Equity * RiskPercent / 100.0;
-
-if (currentTotalRisk + proposedRisk > maximumRisk)
-{
-    Print(
-        "ADD-ON REJECTED | Risk limit exceeded. Current={0:F2}, AddOn={1:F2}, Limit={2:F2}",
-        currentTotalRisk,
-        proposedRisk,
-        maximumRisk);
-
-    continue;
-}
 double proposedRisk = Symbol.AmountRisked(
     volume,
     stopDistancePips);
@@ -3846,44 +3830,7 @@ Print(
     commonStopLoss,
     breakoutLevel);
 
-        // Tighten the parent position SL using the same structural level.
-        // Never move the parent SL in the direction of increased risk.
-
-        bool improvesParentStop =
-            parent.TradeType == TradeType.Buy
-                ? structuralStop > parent.StopLoss.Value
-                : structuralStop < parent.StopLoss.Value;
-
-        bool validParentStop =
-            parent.TradeType == TradeType.Buy
-                ? structuralStop < Symbol.Bid - Symbol.TickSize
-                : structuralStop > Symbol.Ask + Symbol.TickSize;
-
-        if (improvesParentStop && validParentStop)
-        {
-            var modifyResult = ModifyPosition(
-                parent,
-                structuralStop,
-                parent.TakeProfit,
-                ProtectionType.Absolute);
-
-            if (modifyResult.IsSuccessful)
-            {
-                _positionExpectedStopLoss[parent.Id] = structuralStop;
-
-                Print(
-                    "PARENT SL UPDATED | Position={0} | New SL={1}",
-                    parent.Id,
-                    structuralStop);
-            }
-            else
-            {
-                Print(
-                    "PARENT SL UPDATE FAILED | Position={0} | Error={1}",
-                    parent.Id,
-                    modifyResult.Error);
-            }
-        }
+      
     }
 }
 
@@ -4049,8 +3996,6 @@ private bool TryGetAddOnBreakout(
             }
         }
 
-        // POSITION MANAGEMENT
-        private void ManageOpenPositions()
         // POSITION MANAGEMENT
 private void ManageOpenPositions()
 {
