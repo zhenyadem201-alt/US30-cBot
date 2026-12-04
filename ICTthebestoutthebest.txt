@@ -3652,35 +3652,30 @@ private void ProcessPositionAddOns()
 
         double structuralStop;
 
-        if (parent.TradeType == TradeType.Buy)
-        {
-            structuralStop =
-                Bars.LowPrices[pullbackIndex] -
-                AddOnStopBufferPips * Symbol.PipSize;
+        // Add-on uses exactly the same Stop Loss price as its parent.
+double commonStopLoss = parent.StopLoss.Value;
 
-            structuralStop = NormalizePriceToTick(structuralStop);
+commonStopLoss = NormalizePriceToTick(commonStopLoss);
 
-            if (structuralStop >= Symbol.Bid - Symbol.TickSize)
-                continue;
-        }
-        else
-        {
-            structuralStop =
-                Bars.HighPrices[pullbackIndex] +
-                AddOnStopBufferPips * Symbol.PipSize;
-
-            structuralStop = NormalizePriceToTick(structuralStop);
-
-            if (structuralStop <= Symbol.Ask + Symbol.TickSize)
-                continue;
-        }
+// Validate that the parent's SL is still on the correct side
+// of the current market price.
+if (parent.TradeType == TradeType.Buy)
+{
+    if (commonStopLoss >= Symbol.Bid - Symbol.TickSize)
+        continue;
+}
+else
+{
+    if (commonStopLoss <= Symbol.Ask + Symbol.TickSize)
+        continue;
+}
 
         double entryPrice = parent.TradeType == TradeType.Buy
             ? Symbol.Ask
             : Symbol.Bid;
 
         double stopDistancePips =
-            Math.Abs(entryPrice - structuralStop) / Symbol.PipSize;
+    Math.Abs(entryPrice - commonStopLoss) / Symbol.PipSize;
 
         if (stopDistancePips <= 0)
             continue;
@@ -3708,94 +3703,148 @@ private void ProcessPositionAddOns()
         }
 
         // Calculate the total current risk of all bot positions.
-        double currentTotalRisk = 0;
-        bool invalidExistingRisk = false;
+        
+// Calculate realistic total downside risk.
+// If the parent SL can be tightened to structuralStop,
+// calculate its risk using the new SL before opening the add-on.
 
-        var botPositions = Positions
-            .Where(p =>
-                p.SymbolName == SymbolName &&
-                IsBotPositionLabel(p.Label))
-            .ToArray();
+// Calculate realistic downside risk of all bot positions.
+double currentTotalRisk = 0;
+bool invalidExistingRisk = false;
 
-        foreach (var position in botPositions)
-        {
-            if (!position.StopLoss.HasValue)
-            {
-                invalidExistingRisk = true;
-                break;
-            }
+var botPositions = Positions
+    .Where(p =>
+        p.SymbolName == SymbolName &&
+        IsBotPositionLabel(p.Label))
+    .ToArray();
 
-            double distancePips =
-                Math.Abs(position.EntryPrice - position.StopLoss.Value) /
-                Symbol.PipSize;
+foreach (var position in botPositions)
+{
+    if (!position.StopLoss.HasValue)
+    {
+        invalidExistingRisk = true;
+        break;
+    }
 
-            if (distancePips <= 0)
-            {
-                invalidExistingRisk = true;
-                break;
-            }
+    double distancePips;
 
-            currentTotalRisk += Symbol.AmountRisked(
-                position.VolumeInUnits,
-                distancePips);
-        }
+    if (position.TradeType == TradeType.Buy)
+    {
+        distancePips = Math.Max(
+            0,
+            position.EntryPrice - position.StopLoss.Value
+        ) / Symbol.PipSize;
+    }
+    else
+    {
+        distancePips = Math.Max(
+            0,
+            position.StopLoss.Value - position.EntryPrice
+        ) / Symbol.PipSize;
+    }
 
-        if (invalidExistingRisk)
-        {
-            Print(
-                "ADD-ON REJECTED | Existing position has invalid or missing SL.");
-            continue;
-        }
+    if (distancePips > 0)
+    {
+        currentTotalRisk += Symbol.AmountRisked(
+            position.VolumeInUnits,
+            distancePips);
+    }
+}
 
-        double proposedRisk = Symbol.AmountRisked(
-            volume,
-            stopDistancePips);
+if (invalidExistingRisk)
+{
+    Print("ADD-ON REJECTED | Existing position has no Stop Loss.");
+    continue;
+}
 
-        double maximumRisk =
-            Account.Equity * RiskPercent / 100.0;
+double proposedRisk = Symbol.AmountRisked(
+    volume,
+    stopDistancePips);
 
-        if (currentTotalRisk + proposedRisk > maximumRisk)
-        {
-            Print(
-                "ADD-ON REJECTED | Risk limit exceeded. Current={0:F2}, AddOn={1:F2}, Limit={2:F2}",
-                currentTotalRisk,
-                proposedRisk,
-                maximumRisk);
+double maximumRisk =
+    Account.Equity * RiskPercent / 100.0;
 
-            continue;
-        }
+if (currentTotalRisk + proposedRisk > maximumRisk)
+{
+    Print(
+        "ADD-ON REJECTED | Risk limit exceeded. Current={0:F2}, AddOn={1:F2}, Limit={2:F2}",
+        currentTotalRisk,
+        proposedRisk,
+        maximumRisk);
+
+    continue;
+}
+double proposedRisk = Symbol.AmountRisked(
+    volume,
+    stopDistancePips);
+
+double maximumRisk =
+    Account.Equity * RiskPercent / 100.0;
+
+if (currentTotalRisk + proposedRisk > maximumRisk)
+{
+    Print(
+        "ADD-ON REJECTED | Risk limit exceeded. Current={0:F2}, AddOn={1:F2}, Limit={2:F2}",
+        currentTotalRisk,
+        proposedRisk,
+        maximumRisk);
+
+    continue;
+}
+
 
         // Execute add-on with its own protective Stop Loss.
-        var result = ExecuteMarketOrder(
-            parent.TradeType,
-            SymbolName,
-            volume,
-            addOnLabel,
-            stopDistancePips,
-            null);
+        // Open add-on with the parent's Stop Loss distance.
+var result = ExecuteMarketOrder(
+    parent.TradeType,
+    SymbolName,
+    volume,
+    addOnLabel,
+    stopDistancePips,
+    null);
 
-        if (!result.IsSuccessful || result.Position == null)
-        {
-            Print(
-                "ADD-ON FAILED | Parent={0} | Error={1}",
-                parent.Id,
-                result.Error);
-            continue;
-        }
+if (!result.IsSuccessful || result.Position == null)
+{
+    Print(
+        "ADD-ON FAILED | Parent={0} | Error={1}",
+        parent.Id,
+        result.Error);
 
-        Position addOnPosition = result.Position;
+    continue;
+}
 
-        _positionExpectedStopLoss[addOnPosition.Id] = structuralStop;
+Position addOnPosition = result.Position;
 
-        _addOnParentsUsed.Add(parent.Id);
+// Set the exact same absolute SL price as the parent.
+var addOnStopResult = ModifyPosition(
+    addOnPosition,
+    commonStopLoss,
+    null,
+    ProtectionType.Absolute);
 
-        Print(
-            "ADD-ON OPENED | Parent={0} | AddOn={1} | Volume={2} | SL={3} | Breakout={4}",
-            parent.Id,
-            addOnPosition.Id,
-            volume,
-            structuralStop,
-            breakoutLevel);
+if (!addOnStopResult.IsSuccessful)
+{
+    Print(
+        "ADD-ON SAFETY FAILURE | Could not synchronize SL. Closing Add-On. Parent={0} | AddOn={1} | Error={2}",
+        parent.Id,
+        addOnPosition.Id,
+        addOnStopResult.Error);
+
+    ClosePosition(addOnPosition);
+    continue;
+}
+
+_positionExpectedStopLoss[addOnPosition.Id] = commonStopLoss;
+
+_addOnParentsUsed.Add(parent.Id);
+
+Print(
+    "ADD-ON OPENED | Parent={0} | AddOn={1} | Volume={2} | Shared SL={3} | Breakout={4}",
+    parent.Id,
+    addOnPosition.Id,
+    volume,
+    commonStopLoss,
+    breakoutLevel);
 
         // Tighten the parent position SL using the same structural level.
         // Never move the parent SL in the direction of increased risk.
@@ -4002,32 +4051,137 @@ private bool TryGetAddOnBreakout(
 
         // POSITION MANAGEMENT
         private void ManageOpenPositions()
+        // POSITION MANAGEMENT
+private void ManageOpenPositions()
+{
+    var positions = Positions
+        .Where(position =>
+            position.SymbolName == SymbolName &&
+            IsBotPositionLabel(position.Label))
+        .ToArray();
+
+    var activeIds = new HashSet<int>(
+        positions.Select(position => position.Id));
+
+    var staleIds = _positionStates.Keys
+        .Where(id => !activeIds.Contains(id))
+        .ToArray();
+
+    foreach (int id in staleIds)
+        _positionStates.Remove(id);
+
+    // Only parent positions calculate Break Even and Swing Trailing.
+    foreach (var parent in positions.Where(
+        p => p.Label == BotLabel))
+    {
+        ManageSinglePosition(parent);
+    }
+
+    // Add-ons copy the parent's actual Stop Loss.
+    SyncAddOnStopsWithParent(positions);
+
+    bool hasMatchingPendingOrder = PendingOrders.Any(order =>
+        order.SymbolName == SymbolName &&
+        order.Label == BotLabel);
+
+    if (positions.Length == 0 && !hasMatchingPendingOrder)
+        _positionExpectedStopLoss.Clear();
+}
+// Keep every add-on synchronized with its parent position.
+private void SyncAddOnStopsWithParent(Position[] positions)
+{
+    string prefix = BotLabel + "_ADDON_";
+
+    var addOnPositions = positions
+        .Where(p =>
+            p.Label != null &&
+            p.Label.StartsWith(
+                prefix,
+                StringComparison.Ordinal))
+        .ToArray();
+
+    foreach (var addOn in addOnPositions)
+    {
+        string parentIdText =
+            addOn.Label.Substring(prefix.Length);
+
+        int parentId;
+
+        if (!int.TryParse(parentIdText, out parentId))
         {
-           var positions = Positions
-    .Where(position =>
-        position.SymbolName == SymbolName &&
-        IsBotPositionLabel(position.Label))
-    .ToArray();
+            Print(
+                "ADD-ON SYNC ERROR | Invalid parent ID in label: {0}",
+                addOn.Label);
 
-            var activeIds = new HashSet<int>(
-                positions.Select(position => position.Id));
-
-            var staleIds = _positionStates.Keys
-                .Where(id => !activeIds.Contains(id))
-                .ToArray();
-
-            foreach (int id in staleIds)
-                _positionStates.Remove(id);
-
-            foreach (var position in positions)
-                ManageSinglePosition(position);
-
-            bool hasMatchingPendingOrder = PendingOrders.Any(order =>
-                order.SymbolName == SymbolName && order.Label == BotLabel);
-
-            if (positions.Length == 0 && !hasMatchingPendingOrder)
-                _positionExpectedStopLoss.Clear();
+            ClosePosition(addOn);
+            continue;
         }
+
+        var parent = positions.FirstOrDefault(p =>
+            p.Id == parentId &&
+            p.Label == BotLabel);
+
+        // Do not leave an add-on running without its parent.
+        if (parent == null)
+        {
+            Print(
+                "ADD-ON ORPHANED | Parent {0} not found. Closing Add-On {1}.",
+                parentId,
+                addOn.Id);
+
+            ClosePosition(addOn);
+            continue;
+        }
+
+        if (!parent.StopLoss.HasValue)
+        {
+            Print(
+                "ADD-ON SYNC ERROR | Parent {0} has no SL. Closing Add-On {1}.",
+                parent.Id,
+                addOn.Id);
+
+            ClosePosition(addOn);
+            continue;
+        }
+
+        double sharedStop = parent.StopLoss.Value;
+
+        bool alreadySynchronized =
+            addOn.StopLoss.HasValue &&
+            Math.Abs(addOn.StopLoss.Value - sharedStop)
+                <= Symbol.TickSize / 2.0;
+
+        if (alreadySynchronized)
+            continue;
+
+        var modifyResult = ModifyPosition(
+            addOn,
+            sharedStop,
+            addOn.TakeProfit,
+            ProtectionType.Absolute);
+
+        if (!modifyResult.IsSuccessful)
+        {
+            Print(
+                "ADD-ON SYNC FAILED | Parent={0} | AddOn={1} | Target SL={2} | Error={3}. Closing Add-On.",
+                parent.Id,
+                addOn.Id,
+                sharedStop,
+                modifyResult.Error);
+
+            ClosePosition(addOn);
+            continue;
+        }
+
+        _positionExpectedStopLoss[addOn.Id] = sharedStop;
+
+        Print(
+            "ADD-ON SL SYNCHRONIZED | Parent={0} | AddOn={1} | Shared SL={2}",
+            parent.Id,
+            addOn.Id,
+            sharedStop);
+    }
+}
 
         private void ManageSinglePosition(Position position)
         {
