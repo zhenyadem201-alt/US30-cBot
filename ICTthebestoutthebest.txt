@@ -4077,6 +4077,158 @@ namespace cAlgo.Robots
                     ClosePosition(addOnPosition);
                     continue;
                 }
+                // ============================================================
+// ADD-ON: POST-FILL ACTUAL RISK VALIDATION
+// ============================================================
+
+// Calculate actual stop distance using the real execution price.
+double actualStopDistancePips;
+
+if (addOnPosition.TradeType == TradeType.Buy)
+{
+    actualStopDistancePips =
+        (addOnPosition.EntryPrice - commonStopLoss) / Symbol.PipSize;
+}
+else
+{
+    actualStopDistancePips =
+        (commonStopLoss - addOnPosition.EntryPrice) / Symbol.PipSize;
+}
+
+// Safety check: SL must remain on the correct side of actual entry.
+if (actualStopDistancePips <= 0)
+{
+    Print(
+        "ADD-ON SAFETY CLOSE | Invalid actual SL position. Parent={0} | AddOn={1} | Entry={2} | SL={3}",
+        parent.Id,
+        addOnPosition.Id,
+        addOnPosition.EntryPrice,
+        commonStopLoss);
+
+    var closeResult = ClosePosition(addOnPosition);
+
+    if (!closeResult.IsSuccessful)
+    {
+        Print(
+            "ADD-ON CRITICAL WARNING | Could not close invalid Add-On. Position={0} | Error={1}",
+            addOnPosition.Id,
+            closeResult.Error);
+    }
+
+    continue;
+}
+
+// Calculate actual monetary risk of the Add-On.
+double actualAddOnRisk = Symbol.AmountRisked(
+    addOnPosition.VolumeInUnits,
+    actualStopDistancePips);
+
+// Recalculate the risk of all other open bot positions.
+// Exclude the newly opened Add-On to avoid double counting.
+double actualExistingRisk = 0;
+bool invalidExistingRiskAfterFill = false;
+
+var positionsAfterFill = Positions
+    .Where(p =>
+        p.SymbolName == SymbolName &&
+        IsBotPositionLabel(p.Label) &&
+        p.Id != addOnPosition.Id)
+    .ToArray();
+
+foreach (var position in positionsAfterFill)
+{
+    if (!position.StopLoss.HasValue)
+    {
+        invalidExistingRiskAfterFill = true;
+        break;
+    }
+
+    double distancePips;
+
+    if (position.TradeType == TradeType.Buy)
+    {
+        distancePips = Math.Max(
+            0,
+            position.EntryPrice - position.StopLoss.Value
+        ) / Symbol.PipSize;
+    }
+    else
+    {
+        distancePips = Math.Max(
+            0,
+            position.StopLoss.Value - position.EntryPrice
+        ) / Symbol.PipSize;
+    }
+
+    if (distancePips > 0)
+    {
+        actualExistingRisk += Symbol.AmountRisked(
+            position.VolumeInUnits,
+            distancePips);
+    }
+}
+
+// Recalculate the combined risk limit.
+double actualMaximumCombinedRisk =
+    Account.Equity * (RiskPercent + AddOnRiskPercent) / 100.0;
+
+double actualCombinedRisk =
+    actualExistingRisk + actualAddOnRisk;
+
+// Reject the Add-On if existing positions have invalid protection.
+if (invalidExistingRiskAfterFill)
+{
+    Print(
+        "ADD-ON SAFETY CLOSE | Existing position has no SL after execution. Parent={0} | AddOn={1}",
+        parent.Id,
+        addOnPosition.Id);
+
+    var closeResult = ClosePosition(addOnPosition);
+
+    if (!closeResult.IsSuccessful)
+    {
+        Print(
+            "ADD-ON CRITICAL WARNING | Could not close Add-On. Position={0} | Error={1}",
+            addOnPosition.Id,
+            closeResult.Error);
+    }
+
+    continue;
+}
+
+// Final combined risk validation.
+if (actualCombinedRisk > actualMaximumCombinedRisk)
+{
+    Print(
+        "ADD-ON SAFETY CLOSE | Actual combined risk exceeded limit. Parent={0} | AddOn={1} | ExistingRisk={2:F2} | ActualAddOnRisk={3:F2} | CombinedRisk={4:F2} | MaximumRisk={5:F2}",
+        parent.Id,
+        addOnPosition.Id,
+        actualExistingRisk,
+        actualAddOnRisk,
+        actualCombinedRisk,
+        actualMaximumCombinedRisk);
+
+    var closeResult = ClosePosition(addOnPosition);
+
+    if (!closeResult.IsSuccessful)
+    {
+        Print(
+            "ADD-ON CRITICAL WARNING | Could not close excessive-risk Add-On. Position={0} | Error={1}",
+            addOnPosition.Id,
+            closeResult.Error);
+    }
+
+    continue;
+}
+
+Print(
+    "ADD-ON ACTUAL RISK VERIFIED | Parent={0} | AddOn={1} | ActualRisk={2:F2} | ExistingRisk={3:F2} | CombinedRisk={4:F2} | MaximumRisk={5:F2}",
+    parent.Id,
+    addOnPosition.Id,
+    actualAddOnRisk,
+    actualExistingRisk,
+    actualCombinedRisk,
+    actualMaximumCombinedRisk);
 
                 _positionExpectedStopLoss[addOnPosition.Id] = commonStopLoss;
 
@@ -4839,6 +4991,3 @@ namespace cAlgo.Robots
         }
     }
 }
-```[cite: 15]
-
-Хотите проверить, как новый расчёт риска Add-On ведёт себя на ваших параметрах или в бэктесте на `#US30`?
