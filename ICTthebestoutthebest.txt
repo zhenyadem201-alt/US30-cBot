@@ -835,42 +835,65 @@ namespace cAlgo.Robots
         // ON BAR
         protected override void OnBar()
         {
-            ProcessPositionAddOns();
-
+            // 1. Защита капитала всегда выполняется первой.
             if (EnforceEquityProtection())
                 return;
+
+            // 2. Не открываем Add-On в выходные.
             if (IsWeekendProtectionActive())
             {
                 EnforceWeekendProtection();
                 return;
             }
+
+            // 3. Соблюдаем торговое время.
             if (!IsWithinTradingHours())
                 return;
+
+            // 4. Не открываем Add-On при чрезмерном спреде.
             if (IsSpreadTooHigh())
             {
                 EnforceSpreadProtection();
                 return;
             }
-            if (_htf == null || _h1 == null || _h4 == null)
-                return;
-            if (_htf.Count < HtfLookback + SwingStrength + 3 ||
-                _h1.Count < H1StructureLookback + H1SwingStrength + 3 ||
-                _h4.Count < Math.Max(H4StructureLookback, PdRangeLookback) + H4SwingStrength + 3 ||
-                Bars.Count < LtfLookback + AverageBodyPeriod + 3)
+
+            // 5. Проверяем достаточное количество свечей M5.
+            if (Bars.Count < LtfLookback + AverageBodyPeriod + 3)
                 return;
 
             int ltfIndex = Bars.Count - 2;
+
+            if (ltfIndex < 0)
+                return;
+
+            // 6. Не обрабатываем одну и ту же закрытую свечу повторно.
+            DateTime currentLtfTime = Bars.OpenTimes[ltfIndex];
+
+            if (currentLtfTime == _lastLtfBarTime)
+                return;
+
+            _lastLtfBarTime = currentLtfTime;
+            _diagnosticBars++;
+
+            // 7. Add-On проверяется независимо от готовности H1/H4/M15.
+            ProcessPositionAddOns();
+
+            // 8. Проверяем готовность старших таймфреймов
+            // для основной стратегии.
+            if (_htf == null || _h1 == null || _h4 == null)
+                return;
+
+            if (_htf.Count < HtfLookback + SwingStrength + 3 ||
+                _h1.Count < H1StructureLookback + H1SwingStrength + 3 ||
+                _h4.Count < Math.Max(H4StructureLookback, PdRangeLookback) + H4SwingStrength + 3)
+                return;
+
             int htfIndex = _htf.Count - 2;
             int h1Index = _h1.Count - 2;
             int h4Index = _h4.Count - 2;
-            if (ltfIndex < 0 || htfIndex < 0 || h1Index < 0 || h4Index < 0)
-                return;
 
-            DateTime currentLtfTime = Bars.OpenTimes[ltfIndex];
-            if (currentLtfTime == _lastLtfBarTime)
+            if (htfIndex < 0 || h1Index < 0 || h4Index < 0)
                 return;
-            _lastLtfBarTime = currentLtfTime;
-            _diagnosticBars++;
 
             if (HasOpenPosition())
             {
@@ -3844,12 +3867,28 @@ namespace cAlgo.Robots
                 if (parent.TradeType == TradeType.Buy)
                 {
                     if (commonStopLoss >= Symbol.Bid - Symbol.TickSize)
+                    {
+                        Print(
+                            "ADD-ON REJECTED | BUY SL is not below market | Parent={0} | SL={1} | Bid={2}",
+                            parent.Id,
+                            commonStopLoss,
+                            Symbol.Bid);
+
                         continue;
+                    }
                 }
                 else
                 {
                     if (commonStopLoss <= Symbol.Ask + Symbol.TickSize)
+                    {
+                        Print(
+                            "ADD-ON REJECTED | SELL SL is not above market | Parent={0} | SL={1} | Ask={2}",
+                            parent.Id,
+                            commonStopLoss,
+                            Symbol.Ask);
+
                         continue;
+                    }
                 }
 
                 double entryPrice = parent.TradeType == TradeType.Buy
@@ -3860,7 +3899,16 @@ namespace cAlgo.Robots
                     Math.Abs(entryPrice - commonStopLoss) / Symbol.PipSize;
 
                 if (stopDistancePips <= 0)
+                {
+                    Print(
+                        "ADD-ON REJECTED | Invalid SL distance | Parent={0} | Entry={1} | SL={2} | Distance={3}",
+                        parent.Id,
+                        entryPrice,
+                        commonStopLoss,
+                        stopDistancePips);
+
                     continue;
+                }
 
                 // Используем первоначальный объём основной позиции.
                 if (!_initialParentVolumes.TryGetValue(
