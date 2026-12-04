@@ -3990,6 +3990,9 @@ namespace cAlgo.Robots
             breakoutLevel = double.NaN;
             pullbackIndex = -1;
 
+            if (lastClosedIndex < 2 || AddOnSwingStrength < 1)
+                return false;
+
             int parentEntryIndex = -1;
 
             // Find the candle corresponding to the parent position entry time.
@@ -4034,7 +4037,7 @@ namespace cAlgo.Robots
                         lastLowIndex = i;
                     }
                 }
-                else
+                else if (parent.TradeType == TradeType.Sell)
                 {
                     if (IsPivotLow(Bars, i, AddOnSwingStrength))
                     {
@@ -4050,7 +4053,9 @@ namespace cAlgo.Robots
                 }
             }
 
-            // BUY: high formed, then correction low, then candle closes above high.
+            // BUY:
+            // A local high forms, price pulls back,
+            // then closes above the local high.
             if (parent.TradeType == TradeType.Buy)
             {
                 if (lastHighIndex < 0 || lastLowIndex <= lastHighIndex)
@@ -4058,14 +4063,40 @@ namespace cAlgo.Robots
 
                 double level = Bars.HighPrices[lastHighIndex];
 
-                double previousClose = Bars.ClosePrices[lastClosedIndex - 1];
-                double currentClose = Bars.ClosePrices[lastClosedIndex];
-
                 double breakoutThreshold =
                     level + AddOnBreakoutBufferPips * Symbol.PipSize;
 
-                if (previousClose > breakoutThreshold ||
-                    currentClose <= breakoutThreshold)
+                double currentClose = Bars.ClosePrices[lastClosedIndex];
+
+                // The breakout must still be valid on the latest closed candle.
+                if (currentClose <= breakoutThreshold)
+                    return false;
+
+                // Allow for the delay required to confirm the pullback pivot.
+                // Search for a fresh crossing within the confirmation window.
+                int scanStart = Math.Max(
+                    lastLowIndex + 1,
+                    lastClosedIndex - AddOnSwingStrength);
+
+                bool breakoutFound = false;
+
+                for (int i = scanStart; i <= lastClosedIndex; i++)
+                {
+                    if (i <= 0)
+                        continue;
+
+                    double previousClose = Bars.ClosePrices[i - 1];
+                    double candleClose = Bars.ClosePrices[i];
+
+                    if (previousClose <= breakoutThreshold &&
+                        candleClose > breakoutThreshold)
+                    {
+                        breakoutFound = true;
+                        break;
+                    }
+                }
+
+                if (!breakoutFound)
                     return false;
 
                 breakoutLevel = level;
@@ -4074,7 +4105,9 @@ namespace cAlgo.Robots
                 return true;
             }
 
-            // SELL: low formed, then correction high, then candle closes below low.
+            // SELL:
+            // A local low forms, price bounces,
+            // then closes below the local low.
             if (parent.TradeType == TradeType.Sell)
             {
                 if (lastLowIndex < 0 || lastHighIndex <= lastLowIndex)
@@ -4082,14 +4115,37 @@ namespace cAlgo.Robots
 
                 double level = Bars.LowPrices[lastLowIndex];
 
-                double previousClose = Bars.ClosePrices[lastClosedIndex - 1];
-                double currentClose = Bars.ClosePrices[lastClosedIndex];
-
                 double breakoutThreshold =
                     level - AddOnBreakoutBufferPips * Symbol.PipSize;
 
-                if (previousClose < breakoutThreshold ||
-                    currentClose >= breakoutThreshold)
+                double currentClose = Bars.ClosePrices[lastClosedIndex];
+
+                if (currentClose >= breakoutThreshold)
+                    return false;
+
+                int scanStart = Math.Max(
+                    lastHighIndex + 1,
+                    lastClosedIndex - AddOnSwingStrength);
+
+                bool breakoutFound = false;
+
+                for (int i = scanStart; i <= lastClosedIndex; i++)
+                {
+                    if (i <= 0)
+                        continue;
+
+                    double previousClose = Bars.ClosePrices[i - 1];
+                    double candleClose = Bars.ClosePrices[i];
+
+                    if (previousClose >= breakoutThreshold &&
+                        candleClose < breakoutThreshold)
+                    {
+                        breakoutFound = true;
+                        break;
+                    }
+                }
+
+                if (!breakoutFound)
                     return false;
 
                 breakoutLevel = level;
