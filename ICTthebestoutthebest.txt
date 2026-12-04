@@ -3793,10 +3793,21 @@ namespace cAlgo.Robots
                     p.Label == BotLabel)
                 .ToArray();
 
+            Print(
+                "ADD-ON PARENTS FOUND | Count={0} | Symbol={1} | ExpectedLabel={2}",
+                parentPositions.Length,
+                SymbolName,
+                BotLabel);
+
             foreach (var parent in parentPositions)
             {
                 if (_addOnParentsUsed.Contains(parent.Id))
+                {
+                    Print(
+                        "ADD-ON SKIPPED | Already used | Parent={0}",
+                        parent.Id);
                     continue;
+                }
 
                 string addOnLabel = BotLabel + "_ADDON_" + parent.Id;
 
@@ -3806,6 +3817,10 @@ namespace cAlgo.Robots
 
                 if (addOnAlreadyExists)
                 {
+                    Print(
+                        "ADD-ON SKIPPED | Add-On already exists | Parent={0}",
+                        parent.Id);
+
                     _addOnParentsUsed.Add(parent.Id);
                     SaveAddOnParentsUsed();
                     continue;
