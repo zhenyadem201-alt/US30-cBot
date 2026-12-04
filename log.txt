@@ -1,1221 +1,1142 @@
-16/11/2025 00:00:00.000 | Info | CBot instance [US30ICTNEWVERSION, #US30, m5] started.
-16.11.2025 23:01:00.003 | Info | Chart visualization: True
-16.11.2025 23:01:00.003 | Info | ========================================
-16.11.2025 23:01:00.003 | Info | LiquiditySweepMSS ICT BALANCED v2.0 STARTED
-16.11.2025 23:01:00.003 | Info | Symbol: #US30
-16.11.2025 23:01:00.003 | Info | SYMBOL SPECS | PipSize: 1 | TickSize: 0,01 | Digits: 2
-16.11.2025 23:01:00.003 | Info | VOLUME SPECS | LotSize: 1 | MinUnits: 0,01 | MaxUnits: 500 | StepUnits: 0,01
-16.11.2025 23:01:00.003 | Info | Timeframes: H4 / H1 / M15 / M5
-16.11.2025 23:01:00.003 | Info | Risk: 2%
-16.11.2025 23:01:00.003 | Info | Fallback RR: 1:50
-16.11.2025 23:01:00.003 | Info | Equity protection: False
-16.11.2025 23:01:00.003 | Info | Daily equity loss limit: 4%
-16.11.2025 23:01:00.003 | Info | Max drawdown since cBot start: 12%
-16.11.2025 23:01:00.003 | Info | Liquidity Targets: False
-16.11.2025 23:01:00.003 | Info | Break Even: False
-16.11.2025 23:01:00.003 | Info | BE Trigger RR: 1
-16.11.2025 23:01:00.003 | Info | Swing Trailing: True
-16.11.2025 23:01:00.003 | Info | H4 Bias: False
-16.11.2025 23:01:00.003 | Info | H1 Bias: False
-16.11.2025 23:01:00.003 | Info | Premium/Discount: False
-16.11.2025 23:01:00.003 | Info | FVG Detection: True
-16.11.2025 23:01:00.003 | Info | FVG Required: False
-16.11.2025 23:01:00.003 | Info | Reject Mitigated OB: False
-16.11.2025 23:01:00.003 | Info | ATR minimum SL reference: H1 | Period: 14 | Multiplier: 0,8 | Enforced in OrderBlock mode only
-16.11.2025 23:01:00.003 | Info | Maximum SL ATR cap: 2x ATR | Applied in both stop modes
-16.11.2025 23:01:00.003 | Info | ATR Major Swing: M15 | Period: 14 | Multiplier: 0,8
-16.11.2025 23:01:00.003 | Info | ATR Displacement: M5 | Period: 14 | Multiplier: 0,6
-16.11.2025 23:01:00.003 | Info | ATR SL Buffer: H1 | Period: 14 | Multiplier: 0,05
-16.11.2025 23:01:00.003 | Info | PDH/PDL: True
-16.11.2025 23:01:00.003 | Info | Asian levels: True
-16.11.2025 23:01:00.003 | Info | Equal levels: True
-16.11.2025 23:01:00.003 | Info | ========================================
-16.11.2025 23:01:00.003 | Info | SPREAD PROTECTION ACTIVATED
-16.11.2025 23:01:00.003 | Info | Spread: 11,90; maximum: 6,00
-16.11.2025 23:01:00.003 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 00:00:00.118 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 00:00:00.118 | Info | SPREAD NORMALIZED: 3,00 pips
-17.11.2025 00:00:00.118 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 00:05:00.314 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 00:10:00.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 00:15:00.212 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 00:20:00.712 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 00:25:00.176 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 00:30:00.238 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 00:35:00.264 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 00:40:01.199 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 00:45:00.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 00:50:00.362 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 00:55:00.267 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 01:00:00.158 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 01:00:00.158 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 01:05:00.147 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 01:10:00.160 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 01:15:02.410 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 01:20:00.157 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 01:25:00.220 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 01:30:00.663 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 01:35:00.180 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 01:40:00.407 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 01:45:00.305 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 01:50:00.401 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 01:55:01.269 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 02:00:00.066 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 02:00:00.066 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 02:05:00.501 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 02:10:00.155 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 02:15:00.246 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 02:20:00.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 02:25:00.937 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 02:30:01.032 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 02:35:02.458 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 02:40:00.518 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 02:45:00.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 02:50:00.187 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 02:55:00.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 47963,18
-17.11.2025 03:00:00.051 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 03:00:00.051 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 03:00:00.051 | Info | BEARISH MAJOR SWING CANDIDATE | Pivot time: 2025-11-14 21:15 | Pivot high: 47237,92 | Sweep candle: 2025-11-17 02:45
-17.11.2025 03:00:00.051 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 47237,92 | Key: MajorSwing|638987517000000000|47237,92
-17.11.2025 03:00:00.051 | Info | ========================================
-17.11.2025 03:00:00.051 | Info | BEARISH LIQUIDITY SWEEP ACCEPTED
-17.11.2025 03:00:00.051 | Info | Source: MajorSwing
-17.11.2025 03:00:00.051 | Info | Level: 47237,92
-17.11.2025 03:00:00.051 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2025-11-14 21:15 | Pivot price: 47237,92
-17.11.2025 03:00:00.051 | Info | Sweep candle time (M15 UTC): 2025-11-17 02:45
-17.11.2025 03:00:00.051 | Info | Sweep candle Open / High / Low / Close: 47194,44 / 47238,44 / 47194,44 / 47227,44
-17.11.2025 03:00:00.051 | Info | Previous M15 close: 47195,44
-17.11.2025 03:00:00.051 | Info | Sweep extreme used for SL: 47238,44
-17.11.2025 03:00:00.051 | Info | H4 Bias: Neutral
-17.11.2025 03:00:00.051 | Info | H1 Bias: Neutral
-17.11.2025 03:00:00.051 | Info | H4 Range: 47462,92 - 48463,44
-17.11.2025 03:00:00.051 | Info | Equilibrium: 47963,18
-17.11.2025 03:00:00.051 | Info | M15 time: 17.11.2025 2:45:00
-17.11.2025 03:00:00.051 | Info | ========================================
-17.11.2025 03:00:00.051 | Info | SETUP CONTEXT CREATED | ID: 1 | Direction: SELL | Active: 1 | Pending: 0
-17.11.2025 03:03:07.144 | Info | SETUP INVALIDATED IMMEDIATELY ON TICK | ID: 1 | Extreme: 47238,44 | Bid: 47240,44
-17.11.2025 03:05:01.754 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 03:10:00.175 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 03:15:00.183 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 03:20:12.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 03:25:00.249 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 03:30:09.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 03:35:00.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 03:40:04.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 03:45:00.257 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 03:50:00.058 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 03:55:02.071 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 04:00:03.645 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 04:00:03.645 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 04:05:02.066 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 04:10:00.815 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 04:15:04.907 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 04:20:00.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 04:25:02.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 04:30:01.426 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 04:35:00.303 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 04:40:01.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 04:45:09.485 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 04:50:08.108 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 04:55:13.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 05:00:00.528 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 05:00:00.528 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 05:05:13.508 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 05:10:00.229 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 05:15:04.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 05:20:05.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 05:25:05.303 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 05:30:00.630 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 05:35:00.298 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 05:40:00.279 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 05:45:00.195 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 05:50:00.608 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 05:55:03.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 47963,18
-17.11.2025 06:00:03.674 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 06:00:03.674 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 06:05:09.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 06:10:01.383 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 06:15:00.403 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 06:20:06.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 06:25:00.158 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 06:30:04.395 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 06:35:00.408 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 06:40:14.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 06:45:00.331 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 06:50:21.270 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 06:55:02.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 07:00:00.172 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 07:00:00.172 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 07:05:01.205 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 07:10:00.243 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 07:15:00.367 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 07:20:00.240 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 07:25:00.547 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 07:30:00.672 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 07:35:00.102 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 07:40:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 07:45:00.384 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 07:50:00.399 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 07:55:03.085 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 08:00:00.207 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 08:00:00.207 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 08:05:01.129 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 08:10:00.287 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 08:15:00.090 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 08:20:00.258 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 08:25:00.299 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 08:30:04.059 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 08:35:00.099 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 08:40:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 08:45:01.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 08:50:00.237 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 08:55:00.834 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 09:00:00.261 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 09:00:00.261 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 09:05:00.187 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 09:10:00.175 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 09:15:00.455 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 09:20:00.177 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 09:25:00.198 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 09:30:00.360 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 09:35:00.281 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 09:40:00.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 09:45:00.218 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 09:50:00.288 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 09:55:00.160 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 10:00:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 10:00:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 10:05:00.409 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 10:10:00.912 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 10:15:00.238 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 10:20:00.261 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 10:25:00.217 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 10:30:00.089 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 10:35:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 10:40:00.224 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 10:45:00.212 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 10:50:00.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 10:55:00.408 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 11:00:00.174 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 11:00:00.174 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 11:00:00.174 | Info | BULLISH MAJOR SWING CANDIDATE | Pivot time: 2025-11-17 02:00 | Pivot low: 47167,44 | Sweep candle: 2025-11-17 10:45
-17.11.2025 11:00:00.174 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 47167,44 | Key: MajorSwing|638989416000000000|47167,44
-17.11.2025 11:00:00.174 | Info | ========================================
-17.11.2025 11:00:00.174 | Info | BULLISH LIQUIDITY SWEEP ACCEPTED
-17.11.2025 11:00:00.174 | Info | Source: MajorSwing
-17.11.2025 11:00:00.174 | Info | Level: 47167,44
-17.11.2025 11:00:00.174 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2025-11-17 02:00 | Pivot price: 47167,44
-17.11.2025 11:00:00.174 | Info | Sweep candle time (M15 UTC): 2025-11-17 10:45
-17.11.2025 11:00:00.174 | Info | Sweep candle Open / High / Low / Close: 47188,92 / 47211,92 / 47165,92 / 47174,92
-17.11.2025 11:00:00.174 | Info | Previous M15 close: 47189,92
-17.11.2025 11:00:00.174 | Info | Sweep extreme used for SL: 47165,92
-17.11.2025 11:00:00.174 | Info | H4 Bias: Bearish
-17.11.2025 11:00:00.174 | Info | H1 Bias: Neutral
-17.11.2025 11:00:00.174 | Info | H4 Range: 46899,92 - 48463,44
-17.11.2025 11:00:00.174 | Info | Equilibrium: 47681,68
-17.11.2025 11:00:00.174 | Info | M15 time: 17.11.2025 10:45:00
-17.11.2025 11:00:00.174 | Info | ========================================
-17.11.2025 11:00:00.174 | Info | SETUP CONTEXT CREATED | ID: 2 | Direction: BUY | Active: 1 | Pending: 0
-17.11.2025 11:00:30.230 | Info | SETUP INVALIDATED IMMEDIATELY ON TICK | ID: 2 | Extreme: 47165,92 | Bid: 47164,92
-17.11.2025 11:05:00.110 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 11:10:01.903 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 11:15:00.421 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 11:20:00.189 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 11:25:00.433 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 11:30:00.267 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 11:35:00.177 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 11:40:00.943 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 11:45:00.097 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 11:50:00.425 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 11:55:00.271 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 12:00:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 12:00:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 12:05:00.082 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 12:10:00.205 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 12:15:00.189 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 12:20:00.562 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 12:25:00.199 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 12:30:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 12:35:00.318 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 12:40:01.294 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 12:45:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 12:50:00.041 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 12:55:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 13:00:00.255 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 13:00:00.255 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 13:05:00.146 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 13:10:00.246 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 13:15:00.209 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 13:20:00.396 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 13:25:00.630 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 13:30:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 13:30:10.157 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 13:30:10.157 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 13:30:10.157 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 13:30:15.324 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 13:35:00.056 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 13:40:00.364 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 13:45:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 13:50:00.121 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 13:55:00.203 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 14:00:00.115 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 14:00:00.115 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 14:05:00.117 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 14:10:00.417 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 14:15:00.169 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 14:20:00.143 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 14:25:00.116 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 14:30:00.218 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 14:35:00.112 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 14:40:00.237 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 14:45:00.197 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 14:45:00.197 | Info | BULLISH MAJOR SWING CANDIDATE | Pivot time: 2025-11-16 23:00 | Pivot low: 47077 | Sweep candle: 2025-11-17 14:30
-17.11.2025 14:50:00.328 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 14:55:00.082 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 15:00:00.111 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 15:00:00.111 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 15:05:00.140 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 15:10:00.178 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 15:15:00.152 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 15:20:00.415 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 15:25:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 15:30:00.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 15:35:00.207 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 15:40:00.207 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 15:45:00.165 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 15:50:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 15:55:00.182 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 16:00:00.054 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 16:00:00.054 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 16:05:00.073 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 16:10:00.167 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 16:15:00.265 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 16:20:00.262 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 16:25:00.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 16:30:00.254 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 16:35:00.162 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 16:40:00.274 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 16:45:00.166 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 16:50:00.058 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 16:55:00.157 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 17:00:00.103 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 17:00:00.103 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 17:05:00.160 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 17:10:00.121 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 17:15:00.235 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 17:20:00.062 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 17:25:00.155 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 17:30:00.077 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 17:35:00.170 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 17:40:00.167 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 17:45:00.186 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 17:50:00.188 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 17:55:00.399 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 18:00:00.158 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 18:00:00.158 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 18:05:00.068 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 18:10:00.054 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 18:15:00.065 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 18:20:00.376 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 18:25:00.153 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 18:30:00.067 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 18:35:00.271 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 18:40:00.002 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 18:45:00.086 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 18:45:00.086 | Info | BULLISH MAJOR SWING CANDIDATE | Pivot time: 2025-11-17 16:15 | Pivot low: 46912,92 | Sweep candle: 2025-11-17 18:30
-17.11.2025 18:45:00.086 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 46912,92 | Key: MajorSwing|638989929000000000|46912,92
-17.11.2025 18:45:00.086 | Info | ========================================
-17.11.2025 18:45:00.086 | Info | BULLISH LIQUIDITY SWEEP ACCEPTED
-17.11.2025 18:45:00.086 | Info | Source: MajorSwing
-17.11.2025 18:45:00.086 | Info | Level: 46912,92
-17.11.2025 18:45:00.086 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2025-11-17 16:15 | Pivot price: 46912,92
-17.11.2025 18:45:00.086 | Info | Sweep candle time (M15 UTC): 2025-11-17 18:30
-17.11.2025 18:45:00.086 | Info | Sweep candle Open / High / Low / Close: 46975,92 / 46975,92 / 46905,92 / 46948,92
-17.11.2025 18:45:00.086 | Info | Previous M15 close: 46977,92
-17.11.2025 18:45:00.086 | Info | Sweep extreme used for SL: 46905,92
-17.11.2025 18:45:00.086 | Info | H4 Bias: Bearish
-17.11.2025 18:45:00.086 | Info | H1 Bias: Neutral
-17.11.2025 18:45:00.086 | Info | H4 Range: 46899,92 - 48463,44
-17.11.2025 18:45:00.086 | Info | Equilibrium: 47681,68
-17.11.2025 18:45:00.086 | Info | M15 time: 17.11.2025 18:30:00
-17.11.2025 18:45:00.086 | Info | ========================================
-17.11.2025 18:45:00.086 | Info | SETUP CONTEXT CREATED | ID: 3 | Direction: BUY | Active: 1 | Pending: 0
-17.11.2025 18:50:00.156 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 18:55:00.197 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 18:55:04.898 | Info | SETUP INVALIDATED IMMEDIATELY ON TICK | ID: 3 | Extreme: 46905,92 | Bid: 46904,92
-17.11.2025 19:00:00.218 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 19:00:00.218 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 19:05:00.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 19:10:00.038 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 19:15:00.263 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 19:20:00.187 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 19:25:01.335 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 19:30:00.228 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 19:35:00.257 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 19:40:00.297 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 19:45:00.219 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 19:50:00.025 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 19:55:00.067 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 20:00:00.214 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 20:00:00.214 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 20:05:00.176 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 20:10:00.197 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 20:15:00.640 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 20:20:00.056 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 20:25:00.234 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 20:30:00.179 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 20:35:00.085 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 20:40:00.261 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 20:45:00.464 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 20:50:00.128 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 20:55:00.091 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 21:00:00.160 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 21:00:00.160 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 21:05:00.195 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 21:10:00.068 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 21:15:00.158 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 21:20:00.932 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 21:25:00.178 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 21:30:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 21:35:00.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 21:38:51.980 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 21:38:51.980 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 21:38:51.980 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 21:38:52.186 | Info | SPREAD NORMALIZED: 2,10 pips
-17.11.2025 21:40:05.503 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 21:45:00.189 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 21:50:00.153 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 21:55:00.270 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47681,68
-17.11.2025 21:59:48.000 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 21:59:48.000 | Info | Spread: 6,40; maximum: 6,00
-17.11.2025 21:59:48.000 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 21:59:52.319 | Info | SPREAD NORMALIZED: 3,40 pips
-17.11.2025 21:59:53.001 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 21:59:53.001 | Info | Spread: 7,40; maximum: 6,00
-17.11.2025 21:59:53.001 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 21:59:55.000 | Info | SPREAD NORMALIZED: 4,40 pips
-17.11.2025 23:01:00.003 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-17.11.2025 23:01:00.003 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-17.11.2025 23:01:00.182 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:01:00.182 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:01:00.182 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:01:00.543 | Info | SPREAD NORMALIZED: 3,90 pips
-17.11.2025 23:01:42.206 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:01:42.206 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:01:42.206 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:01:43.000 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:01:48.289 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:01:48.289 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:01:48.289 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:01:48.853 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:02:09.000 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:02:09.000 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:02:09.000 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:02:09.236 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:02:09.387 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:02:09.387 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:02:09.387 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:02:14.326 | Info | SPREAD NORMALIZED: 3,90 pips
-17.11.2025 23:02:17.035 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:02:17.035 | Info | Spread: 10,90; maximum: 6,00
-17.11.2025 23:02:17.035 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:02:18.781 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:02:19.213 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:02:19.213 | Info | Spread: 10,90; maximum: 6,00
-17.11.2025 23:02:19.213 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:02:19.626 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:02:20.119 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:02:20.119 | Info | Spread: 12,90; maximum: 6,00
-17.11.2025 23:02:20.119 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:02:23.217 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:02:24.692 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:02:24.692 | Info | Spread: 10,90; maximum: 6,00
-17.11.2025 23:02:24.692 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:02:25.960 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:02:30.001 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:02:30.001 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:02:30.001 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:02:30.243 | Info | SPREAD NORMALIZED: 2,90 pips
-17.11.2025 23:02:30.735 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:02:30.735 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:02:30.735 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:02:37.212 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:02:37.423 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:02:37.423 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:02:37.423 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:02:44.345 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:02:44.543 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:02:44.543 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:02:44.543 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:02:57.736 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:02:58.378 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:02:58.378 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:02:58.378 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:03:00.097 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:03:00.711 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:03:00.711 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:03:00.711 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:03:01.868 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:03:04.001 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:03:04.001 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:03:04.001 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:03:44.607 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:03:44.807 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:03:44.807 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:03:44.807 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:03:45.000 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:03:46.696 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:03:46.696 | Info | Spread: 10,90; maximum: 6,00
-17.11.2025 23:03:46.696 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:03:47.497 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:03:49.145 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:03:49.145 | Info | Spread: 12,90; maximum: 6,00
-17.11.2025 23:03:49.145 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:03:53.979 | Info | SPREAD NORMALIZED: 2,10 pips
-17.11.2025 23:03:54.180 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:03:54.180 | Info | Spread: 12,90; maximum: 6,00
-17.11.2025 23:03:54.180 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:04:00.000 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:04:04.408 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:04:04.408 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:04:04.408 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:04:05.000 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:04:05.406 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:04:05.406 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:04:05.406 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:04:05.967 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:04:07.216 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:04:07.216 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:04:07.216 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:04:07.414 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:04:13.590 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:04:13.590 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:04:13.590 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:04:14.221 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:04:16.283 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:04:16.283 | Info | Spread: 10,90; maximum: 6,00
-17.11.2025 23:04:16.283 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:04:16.466 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:04:18.872 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:04:18.872 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:04:18.872 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:04:19.683 | Info | SPREAD NORMALIZED: 2,90 pips
-17.11.2025 23:04:22.829 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:04:22.829 | Info | Spread: 12,90; maximum: 6,00
-17.11.2025 23:04:22.829 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:04:23.627 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:04:23.826 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:04:23.826 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:04:23.826 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:04:24.000 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:04:24.532 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:04:24.532 | Info | Spread: 12,90; maximum: 6,00
-17.11.2025 23:04:24.532 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:04:24.731 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:04:26.420 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:04:26.420 | Info | Spread: 14,90; maximum: 6,00
-17.11.2025 23:04:26.420 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:04:29.800 | Info | SPREAD NORMALIZED: 2,10 pips
-17.11.2025 23:04:39.000 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:04:39.000 | Info | Spread: 10,90; maximum: 6,00
-17.11.2025 23:04:39.000 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:04:43.908 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:04:44.133 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:04:44.133 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:04:44.133 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:04:45.000 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:04:47.157 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:04:47.157 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:04:47.157 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:04:52.597 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:05:00.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-17.11.2025 23:05:04.414 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:05:04.414 | Info | Spread: 12,90; maximum: 6,00
-17.11.2025 23:05:04.414 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:05:05.998 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:05:09.646 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:05:09.646 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:05:09.646 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:05:09.936 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:05:10.842 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:05:10.842 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:05:10.842 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:05:11.001 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:05:19.135 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:05:19.135 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:05:19.135 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:05:19.344 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:05:37.799 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:05:37.799 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:05:37.799 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:05:38.000 | Info | SPREAD NORMALIZED: 3,90 pips
-17.11.2025 23:05:41.848 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:05:41.848 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:05:41.848 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:05:42.000 | Info | SPREAD NORMALIZED: 3,90 pips
-17.11.2025 23:05:43.814 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:05:43.814 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:05:43.814 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:05:44.001 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:05:56.000 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:05:56.000 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:05:56.000 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:05:56.174 | Info | SPREAD NORMALIZED: 3,90 pips
-17.11.2025 23:06:03.307 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:06:03.307 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:06:03.307 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:06:03.941 | Info | SPREAD NORMALIZED: 3,90 pips
-17.11.2025 23:06:14.023 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:06:14.023 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:06:14.023 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:06:15.204 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:06:15.909 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:06:15.909 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:06:15.909 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:06:16.905 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:06:17.363 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:06:17.363 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:06:17.363 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:06:17.552 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:06:18.345 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:06:18.345 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:06:18.345 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:06:21.247 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:06:22.217 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:06:22.217 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:06:22.217 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:06:22.929 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:06:25.302 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:06:25.302 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:06:25.302 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:06:25.503 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:06:30.872 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:06:30.872 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:06:30.872 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:06:31.213 | Info | SPREAD NORMALIZED: 2,10 pips
-17.11.2025 23:06:34.372 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:06:34.372 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:06:34.372 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:06:35.000 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:06:40.688 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:06:40.688 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:06:40.688 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:06:42.064 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:06:49.000 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:06:49.000 | Info | Spread: 10,90; maximum: 6,00
-17.11.2025 23:06:49.000 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:07:02.216 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:07:04.207 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:07:04.207 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:07:04.207 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:07:44.182 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:07:50.791 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:07:50.791 | Info | Spread: 10,90; maximum: 6,00
-17.11.2025 23:07:50.791 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:07:57.200 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:08:02.000 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:08:02.000 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:08:02.000 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:08:06.938 | Info | SPREAD NORMALIZED: 2,10 pips
-17.11.2025 23:08:08.000 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:08:08.000 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:08:08.000 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:08:26.464 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:08:38.602 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:08:38.602 | Info | Spread: 12,90; maximum: 6,00
-17.11.2025 23:08:38.602 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:08:45.096 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:08:48.947 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:08:48.947 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:08:48.947 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:08:55.000 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:09:01.001 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:09:01.001 | Info | Spread: 10,90; maximum: 6,00
-17.11.2025 23:09:01.001 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:09:06.687 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:09:07.973 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:09:07.973 | Info | Spread: 12,90; maximum: 6,00
-17.11.2025 23:09:07.973 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:09:08.486 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:09:16.661 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:09:16.661 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:09:16.661 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:09:16.823 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:09:17.000 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:09:17.000 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:09:17.000 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:09:17.369 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:09:17.758 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:09:17.758 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:09:17.758 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:09:18.161 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:09:19.829 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:09:19.829 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:09:19.829 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:09:20.001 | Info | SPREAD NORMALIZED: 2,10 pips
-17.11.2025 23:09:20.637 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:09:20.637 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:09:20.637 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:09:21.138 | Info | SPREAD NORMALIZED: 3,90 pips
-17.11.2025 23:09:21.338 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:09:21.338 | Info | Spread: 10,90; maximum: 6,00
-17.11.2025 23:09:21.338 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:09:21.711 | Info | SPREAD NORMALIZED: 3,90 pips
-17.11.2025 23:09:22.236 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:09:22.236 | Info | Spread: 10,90; maximum: 6,00
-17.11.2025 23:09:22.236 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:09:22.964 | Info | SPREAD NORMALIZED: 2,90 pips
-17.11.2025 23:09:23.320 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:09:23.320 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:09:23.320 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:09:23.752 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:09:23.952 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:09:23.952 | Info | Spread: 12,90; maximum: 6,00
-17.11.2025 23:09:23.952 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:09:24.365 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:09:25.572 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:09:25.572 | Info | Spread: 12,90; maximum: 6,00
-17.11.2025 23:09:25.572 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:09:37.379 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:10:06.561 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-17.11.2025 23:10:07.057 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:10:07.057 | Info | Spread: 10,90; maximum: 6,00
-17.11.2025 23:10:07.057 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:10:20.174 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:10:29.719 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:10:29.719 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:10:29.719 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:10:30.000 | Info | SPREAD NORMALIZED: 3,90 pips
-17.11.2025 23:11:04.547 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:11:04.547 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:11:04.547 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:11:04.822 | Info | SPREAD NORMALIZED: 3,90 pips
-17.11.2025 23:11:56.957 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:11:56.957 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:11:56.957 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:11:57.735 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:12:18.174 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:12:18.174 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:12:18.174 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:12:18.894 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:12:19.091 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:12:19.091 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:12:19.091 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:12:24.623 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:12:32.946 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:12:32.946 | Info | Spread: 8,90; maximum: 6,00
-17.11.2025 23:12:32.946 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:12:59.353 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:13:15.448 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:13:15.448 | Info | Spread: 10,90; maximum: 6,00
-17.11.2025 23:13:15.448 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:13:20.582 | Info | SPREAD NORMALIZED: 3,90 pips
-17.11.2025 23:13:29.541 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:13:29.541 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:13:29.541 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:13:38.000 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:14:00.120 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:14:00.120 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:14:00.120 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:14:26.001 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:14:40.756 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:14:40.756 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:14:40.756 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:14:44.261 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:14:55.276 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:14:55.276 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:14:55.276 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:14:57.699 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:15:00.103 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-17.11.2025 23:15:00.103 | Info | BEARISH MAJOR SWING CANDIDATE | Pivot time: 2025-11-17 21:15 | Pivot high: 46705,92 | Sweep candle: 2025-11-17 23:00
-17.11.2025 23:15:00.103 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 46705,92 | Key: MajorSwing|638990109000000000|46705,92
-17.11.2025 23:15:00.103 | Info | ========================================
-17.11.2025 23:15:00.103 | Info | BEARISH LIQUIDITY SWEEP ACCEPTED
-17.11.2025 23:15:00.103 | Info | Source: MajorSwing
-17.11.2025 23:15:00.103 | Info | Level: 46705,92
-17.11.2025 23:15:00.103 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2025-11-17 21:15 | Pivot price: 46705,92
-17.11.2025 23:15:00.103 | Info | Sweep candle time (M15 UTC): 2025-11-17 23:00
-17.11.2025 23:15:00.103 | Info | Sweep candle Open / High / Low / Close: 46687,5 / 46710,9 / 46662 / 46668
-17.11.2025 23:15:00.103 | Info | Previous M15 close: 46682,25
-17.11.2025 23:15:00.103 | Info | Sweep extreme used for SL: 46710,9
-17.11.2025 23:15:00.103 | Info | H4 Bias: Bearish
-17.11.2025 23:15:00.103 | Info | H1 Bias: Neutral
-17.11.2025 23:15:00.103 | Info | H4 Range: 46899,92 - 47345,92
-17.11.2025 23:15:00.103 | Info | Equilibrium: 47122,92
-17.11.2025 23:15:00.103 | Info | M15 time: 17.11.2025 23:00:00
-17.11.2025 23:15:00.103 | Info | ========================================
-17.11.2025 23:15:00.103 | Info | SETUP CONTEXT CREATED | ID: 4 | Direction: SELL | Active: 1 | Pending: 0
-17.11.2025 23:15:12.990 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:15:12.990 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:15:12.990 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:15:14.000 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:15:47.000 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:15:47.000 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:15:47.000 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:15:58.348 | Info | SPREAD NORMALIZED: 2,90 pips
-17.11.2025 23:15:58.610 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:15:58.610 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:15:58.610 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:15:59.606 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:16:37.856 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:16:37.856 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:16:37.856 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:16:39.363 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:16:40.000 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:16:40.000 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:16:40.000 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:17:08.981 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:17:18.717 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:17:18.717 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:17:18.717 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:17:19.000 | Info | SPREAD NORMALIZED: 2,90 pips
-17.11.2025 23:18:22.216 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:18:22.216 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:18:22.216 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:18:22.588 | Info | SPREAD NORMALIZED: 5,90 pips
-17.11.2025 23:20:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-17.11.2025 23:20:12.897 | Info | SPREAD PROTECTION ACTIVATED
-17.11.2025 23:20:12.897 | Info | Spread: 6,90; maximum: 6,00
-17.11.2025 23:20:12.897 | Info | New entries blocked. Open positions are not closed.
-17.11.2025 23:20:13.201 | Info | SPREAD NORMALIZED: 4,90 pips
-17.11.2025 23:25:00.065 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-17.11.2025 23:30:00.215 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-17.11.2025 23:35:00.342 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-17.11.2025 23:40:00.111 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-17.11.2025 23:40:07.619 | Info | SETUP INVALIDATED IMMEDIATELY ON TICK | ID: 4 | Extreme: 46710,9 | Bid: 46710,92
-17.11.2025 23:45:00.244 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-17.11.2025 23:50:01.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-17.11.2025 23:55:00.681 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 00:00:00.163 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 00:00:00.163 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 00:05:02.442 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 00:10:00.167 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 00:15:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 00:20:00.354 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 00:25:00.080 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 00:30:00.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 00:35:00.481 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 00:40:00.162 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 00:45:00.363 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 00:50:00.064 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 00:55:00.215 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 00:55:00.215 | Info | ========== PERIODIC DIAGNOSTICS ==========
-18.11.2025 00:55:00.215 | Info | Bars processed: 288
-18.11.2025 00:55:00.215 | Info | Sweeps detected: 4
-18.11.2025 00:55:00.215 | Info | Sweeps accepted: 4
-18.11.2025 00:55:00.215 | Info | Bias rejected at sweep: 0
-18.11.2025 00:55:00.215 | Info | Bias rejected after sweep: 0
-18.11.2025 00:55:00.215 | Info | Pending orders cancelled by bias: 0
-18.11.2025 00:55:00.215 | Info | P/D rejected: 0
-18.11.2025 00:55:00.215 | Info | MSS confirmed: 0
-18.11.2025 00:55:00.215 | Info | FVG detected: 0
-18.11.2025 00:55:00.215 | Info | FVG rejected: 0
-18.11.2025 00:55:00.215 | Info | OB rejected: 0
-18.11.2025 00:55:00.215 | Info | OB geometry rejected: 0
-18.11.2025 00:55:00.215 | Info | Mitigated OB rejected: 0
-18.11.2025 00:55:00.215 | Info | Orders placed: 0
-18.11.2025 00:55:00.215 | Info | Orders failed: 0
-18.11.2025 00:55:00.215 | Info | Pending orders replaced: 0
-18.11.2025 00:55:00.215 | Info | Pending replacement failures: 0
-18.11.2025 00:55:00.215 | Info | Liquidity targets: 0
-18.11.2025 00:55:00.215 | Info | Fallback RR targets: 0
-18.11.2025 00:55:00.215 | Info | Break-even activations: 0
-18.11.2025 00:55:00.215 | Info | Trailing updates: 0
-18.11.2025 00:55:00.215 | Info | ==========================================
-18.11.2025 01:00:00.070 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 01:00:00.070 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 01:05:00.593 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 01:10:00.285 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 01:15:00.365 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 01:20:00.170 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 01:25:01.213 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 01:30:00.229 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 01:30:00.229 | Info | BEARISH MAJOR SWING CANDIDATE | Pivot time: 2025-11-17 23:30 | Pivot high: 46710,92 | Sweep candle: 2025-11-18 01:15
-18.11.2025 01:30:00.229 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 46710,92 | Key: MajorSwing|638990190000000000|46710,92
-18.11.2025 01:30:00.229 | Info | ========================================
-18.11.2025 01:30:00.229 | Info | BEARISH LIQUIDITY SWEEP ACCEPTED
-18.11.2025 01:30:00.229 | Info | Source: MajorSwing
-18.11.2025 01:30:00.229 | Info | Level: 46710,92
-18.11.2025 01:30:00.229 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2025-11-17 23:30 | Pivot price: 46710,92
-18.11.2025 01:30:00.229 | Info | Sweep candle time (M15 UTC): 2025-11-18 01:15
-18.11.2025 01:30:00.229 | Info | Sweep candle Open / High / Low / Close: 46685,44 / 46728,44 / 46684,44 / 46693,44
-18.11.2025 01:30:00.229 | Info | Previous M15 close: 46683,44
-18.11.2025 01:30:00.229 | Info | Sweep extreme used for SL: 46728,44
-18.11.2025 01:30:00.229 | Info | H4 Bias: Bearish
-18.11.2025 01:30:00.229 | Info | H1 Bias: Bearish
-18.11.2025 01:30:00.229 | Info | H4 Range: 46899,92 - 47345,92
-18.11.2025 01:30:00.229 | Info | Equilibrium: 47122,92
-18.11.2025 01:30:00.229 | Info | M15 time: 18.11.2025 1:15:00
-18.11.2025 01:30:00.229 | Info | ========================================
-18.11.2025 01:30:00.229 | Info | SETUP CONTEXT CREATED | ID: 5 | Direction: SELL | Active: 1 | Pending: 0
-18.11.2025 01:35:00.231 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 01:40:00.119 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 01:45:00.653 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 01:50:00.369 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 01:55:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 02:00:00.229 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 02:00:00.229 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 02:05:00.181 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 02:10:00.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 02:15:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 02:20:00.167 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 02:25:00.062 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 02:30:00.013 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 02:35:00.157 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 02:40:00.256 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 02:40:00.256 | Info | BEARISH MSS CONFIRMED
-18.11.2025 02:40:00.256 | Info | Broken low: 46681,44
-18.11.2025 02:40:00.256 | Info | Displacement: 38,00 pips
-18.11.2025 02:40:00.256 | Info | Average body: 8,71 pips
-18.11.2025 02:40:00.256 | Info | MSS + DISPLACEMENT CONFIRMED | Setup ID: 5 | Direction: SELL | Source: MajorSwing
-18.11.2025 02:40:00.256 | Info | BEARISH LAST OPPOSING CANDLE SELECTED AS OB: 516 | Entry: 46693,84 | SL: 46735,06 | SL distance: 41,22 pips
-18.11.2025 02:40:00.256 | Info | SL GEOMETRY | Original reference: 46728,44 | Final SL: 46735,06
-18.11.2025 02:40:00.256 | Info | SL DISTANCE | Actual: 41,22 pips | Applicable minimum: 5,10 | Maximum ATR cap: 264,56
-18.11.2025 02:40:00.256 | Info | SL MODE | LiquiditySweep | ATR minimum enforced: False | ATR maximum enforced: true
-18.11.2025 02:40:00.256 | Info | SL BUFFER | ATR: 132,28 pips | Multiplier: 0,050 | Applied: 6,61 pips
-18.11.2025 02:40:00.256 | Info | NO LIQUIDITY TARGET MEETS MINIMUM RR. USING FIXED RR TP.
-18.11.2025 02:40:00.256 | Info | ========================================
-18.11.2025 02:40:00.256 | Info | PLACING ICT BALANCED v1.5 LIMIT ORDER
-18.11.2025 02:40:00.256 | Info | Liquidity source: MajorSwing
-18.11.2025 02:40:00.256 | Info | Liquidity level: 46710,92
-18.11.2025 02:40:00.256 | Info | Sweep candle time (M15 UTC): 2025-11-18 01:15
-18.11.2025 02:40:00.256 | Info | Sweep candle High / Low: 46728,44 / 46684,44
-18.11.2025 02:40:00.256 | Info | Sweep extreme: 46728,44
-18.11.2025 02:40:00.256 | Info | H4 Bias: Bearish; H1 Bias: Bearish
-18.11.2025 02:40:00.256 | Info | Dealing range: 46899,92 - 47345,92
-18.11.2025 02:40:00.256 | Info | Equilibrium: 47122,92
-18.11.2025 02:40:00.256 | Info | Direction: Sell
-18.11.2025 02:40:00.256 | Info | Entry: 46693,84
-18.11.2025 02:40:00.256 | Info | SL: 46735,06
-18.11.2025 02:40:00.256 | Info | SL distance: 41,22 pips
-18.11.2025 02:40:00.256 | Info | ATR minimum SL: NOT ENFORCED in LiquiditySweep mode; structural Sweep stop is preserved.
-18.11.2025 02:40:00.256 | Info | Maximum SL distance: 264,56 pips (2,00 x ATR)
-18.11.2025 02:40:00.256 | Info | ATR SL buffer: 132,28 pips | applied: 6,61 pips
-18.11.2025 02:40:00.256 | Info | Spread: 3,00 pips
-18.11.2025 02:40:00.256 | Info | TP price: 44632,83
-18.11.2025 02:40:00.256 | Info | TP distance: 2061,01 pips
-18.11.2025 02:40:00.256 | Info | Actual Reward/Risk: 1:50,00
-18.11.2025 02:40:00.256 | Info | Protection type: Absolute
-18.11.2025 02:40:00.256 | Info | Risk: 2%
-18.11.2025 02:40:00.256 | Info | Estimated risk: 199,67
-18.11.2025 02:40:00.256 | Info | Volume: 4,32
-18.11.2025 02:40:00.256 | Info | Expiration: 18.11.2025 5:40:00
-18.11.2025 02:40:00.256 | Info | ========================================
-18.11.2025 02:40:00.256 | Trade | Placing Limit Order to Sell 4,32 #US30 (Price: 46693,84, SL: 46735,06, TP: 44632,83, ExpireTime: 18.11.2025 05:40:00)
-18.11.2025 02:40:00.256 | Trade | → Placing Limit Order to Sell 4,32 #US30 (Price: 46693,84, SL: 46735,06, TP: 44632,83, ExpireTime: 18.11.2025 05:40:00) SUCCEEDED, PendingOrder OID1
-18.11.2025 02:40:00.256 | Info | LIMIT ORDER PLACED | ID: 1 | Pending count: 1
-18.11.2025 02:45:00.140 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 02:50:00.062 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 02:55:02.669 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 03:00:00.165 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 03:00:00.165 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 03:05:00.067 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 03:10:00.292 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 03:15:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 03:15:00.000 | Info | BULLISH MAJOR SWING CANDIDATE | Pivot time: 2025-11-18 00:30 | Pivot low: 46613,44 | Sweep candle: 2025-11-18 03:00
-18.11.2025 03:15:00.000 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 46613,44 | Key: MajorSwing|638990226000000000|46613,44
-18.11.2025 03:15:00.000 | Info | ========================================
-18.11.2025 03:15:00.000 | Info | BULLISH LIQUIDITY SWEEP ACCEPTED
-18.11.2025 03:15:00.000 | Info | Source: MajorSwing
-18.11.2025 03:15:00.000 | Info | Level: 46613,44
-18.11.2025 03:15:00.000 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2025-11-18 00:30 | Pivot price: 46613,44
-18.11.2025 03:15:00.000 | Info | Sweep candle time (M15 UTC): 2025-11-18 03:00
-18.11.2025 03:15:00.000 | Info | Sweep candle Open / High / Low / Close: 46630,44 / 46635,44 / 46600,44 / 46618,44
-18.11.2025 03:15:00.000 | Info | Previous M15 close: 46631,44
-18.11.2025 03:15:00.000 | Info | Sweep extreme used for SL: 46600,44
-18.11.2025 03:15:00.000 | Info | H4 Bias: Bearish
-18.11.2025 03:15:00.000 | Info | H1 Bias: Bearish
-18.11.2025 03:15:00.000 | Info | H4 Range: 46899,92 - 47345,92
-18.11.2025 03:15:00.000 | Info | Equilibrium: 47122,92
-18.11.2025 03:15:00.000 | Info | M15 time: 18.11.2025 3:00:00
-18.11.2025 03:15:00.000 | Info | ========================================
-18.11.2025 03:15:00.000 | Info | SETUP CONTEXT CREATED | ID: 6 | Direction: BUY | Active: 1 | Pending: 1
-18.11.2025 03:20:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 03:25:00.624 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 03:30:00.795 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 03:33:11.183 | Info | SETUP INVALIDATED IMMEDIATELY ON TICK | ID: 6 | Extreme: 46600,44 | Bid: 46599,44
-18.11.2025 03:35:00.465 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 03:40:00.218 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 03:45:00.061 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 03:50:00.948 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 03:55:00.202 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 04:00:00.261 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 04:00:00.261 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 04:05:00.245 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 04:10:00.584 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 04:15:00.258 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 04:20:00.231 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 04:25:00.229 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 04:30:00.255 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 04:35:00.243 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 04:40:00.073 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 04:45:00.249 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 04:50:01.578 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 04:55:00.391 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 05:00:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 05:00:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 05:05:01.476 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 05:10:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 05:15:00.611 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 05:20:00.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 05:25:00.950 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 05:30:00.067 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 05:35:00.774 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 05:40:00.335 | Info | SWEEP VISUALIZATION REMOVED: No active setup, pending order or open position remains.
-18.11.2025 05:40:00.335 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 05:45:01.494 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 05:50:01.254 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 05:55:00.104 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 06:00:00.074 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 06:00:00.074 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 06:05:01.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 06:10:02.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 06:15:01.076 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 06:20:00.252 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 06:25:00.160 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 06:30:00.104 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 06:35:00.077 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 06:40:00.296 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 06:45:00.948 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 06:50:00.757 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 06:55:01.670 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 07:00:00.165 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 07:00:00.165 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 07:05:00.657 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 07:10:01.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 07:15:00.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 07:15:00.001 | Info | BULLISH MAJOR SWING CANDIDATE | Pivot time: 2025-11-18 04:15 | Pivot low: 46368,44 | Sweep candle: 2025-11-18 07:00
-18.11.2025 07:15:00.001 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 46368,44 | Key: MajorSwing|638990361000000000|46368,44
-18.11.2025 07:15:00.001 | Info | ========================================
-18.11.2025 07:15:00.001 | Info | BULLISH LIQUIDITY SWEEP ACCEPTED
-18.11.2025 07:15:00.001 | Info | Source: MajorSwing
-18.11.2025 07:15:00.001 | Info | Level: 46368,44
-18.11.2025 07:15:00.001 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2025-11-18 04:15 | Pivot price: 46368,44
-18.11.2025 07:15:00.001 | Info | Sweep candle time (M15 UTC): 2025-11-18 07:00
-18.11.2025 07:15:00.001 | Info | Sweep candle Open / High / Low / Close: 46406,44 / 46411,44 / 46350,44 / 46376,44
-18.11.2025 07:15:00.001 | Info | Previous M15 close: 46410,44
-18.11.2025 07:15:00.001 | Info | Sweep extreme used for SL: 46350,44
-18.11.2025 07:15:00.001 | Info | H4 Bias: Bearish
-18.11.2025 07:15:00.001 | Info | H1 Bias: Neutral
-18.11.2025 07:15:00.001 | Info | H4 Range: 46899,92 - 47345,92
-18.11.2025 07:15:00.001 | Info | Equilibrium: 47122,92
-18.11.2025 07:15:00.001 | Info | M15 time: 18.11.2025 7:00:00
-18.11.2025 07:15:00.001 | Info | ========================================
-18.11.2025 07:15:00.001 | Info | SETUP CONTEXT CREATED | ID: 7 | Direction: BUY | Active: 1 | Pending: 0
-18.11.2025 07:20:02.569 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 07:25:00.434 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 07:30:00.342 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 07:35:00.219 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 07:40:00.166 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 07:45:00.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 07:50:00.312 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 07:55:01.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 47122,92
-18.11.2025 08:00:00.213 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 08:00:00.213 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 08:05:00.127 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 08:05:00.127 | Info | BULLISH MSS CONFIRMED
-18.11.2025 08:05:00.127 | Info | Broken high: 46500,44
-18.11.2025 08:05:00.127 | Info | Displacement: 49,00 pips
-18.11.2025 08:05:00.127 | Info | Average body: 17,07 pips
-18.11.2025 08:05:00.127 | Info | MSS + DISPLACEMENT CONFIRMED | Setup ID: 7 | Direction: BUY | Source: MajorSwing
-18.11.2025 08:05:00.127 | Info | BULLISH LAST OPPOSING CANDLE SELECTED AS OB: 582 | Entry: 46474,24 | SL: 46344,07 | SL distance: 130,17 pips
-18.11.2025 08:05:00.127 | Info | SL GEOMETRY | Original reference: 46350,44 | Final SL: 46344,07
-18.11.2025 08:05:00.127 | Info | SL DISTANCE | Actual: 130,17 pips | Applicable minimum: 3,49 | Maximum ATR cap: 254,68
-18.11.2025 08:05:00.127 | Info | SL MODE | LiquiditySweep | ATR minimum enforced: False | ATR maximum enforced: true
-18.11.2025 08:05:00.127 | Info | SL BUFFER | ATR: 127,34 pips | Multiplier: 0,050 | Applied: 6,37 pips
-18.11.2025 08:05:00.127 | Info | NO LIQUIDITY TARGET MEETS MINIMUM RR. USING FIXED RR TP.
-18.11.2025 08:05:00.127 | Info | ========================================
-18.11.2025 08:05:00.127 | Info | PLACING ICT BALANCED v1.5 LIMIT ORDER
-18.11.2025 08:05:00.127 | Info | Liquidity source: MajorSwing
-18.11.2025 08:05:00.127 | Info | Liquidity level: 46368,44
-18.11.2025 08:05:00.127 | Info | Sweep candle time (M15 UTC): 2025-11-18 07:00
-18.11.2025 08:05:00.127 | Info | Sweep candle High / Low: 46411,44 / 46350,44
-18.11.2025 08:05:00.127 | Info | Sweep extreme: 46350,44
-18.11.2025 08:05:00.127 | Info | H4 Bias: Bearish; H1 Bias: Bearish
-18.11.2025 08:05:00.127 | Info | Dealing range: 46899,92 - 47345,92
-18.11.2025 08:05:00.127 | Info | Equilibrium: 47122,92
-18.11.2025 08:05:00.127 | Info | Direction: Buy
-18.11.2025 08:05:00.127 | Info | Entry: 46474,24
-18.11.2025 08:05:00.127 | Info | SL: 46344,07
-18.11.2025 08:05:00.127 | Info | SL distance: 130,17 pips
-18.11.2025 08:05:00.127 | Info | ATR minimum SL: NOT ENFORCED in LiquiditySweep mode; structural Sweep stop is preserved.
-18.11.2025 08:05:00.127 | Info | Maximum SL distance: 254,68 pips (2,00 x ATR)
-18.11.2025 08:05:00.127 | Info | ATR SL buffer: 127,34 pips | applied: 6,37 pips
-18.11.2025 08:05:00.127 | Info | Spread: 2,05 pips
-18.11.2025 08:05:00.127 | Info | TP price: 52982,74
-18.11.2025 08:05:00.127 | Info | TP distance: 6508,50 pips
-18.11.2025 08:05:00.127 | Info | Actual Reward/Risk: 1:50,00
-18.11.2025 08:05:00.127 | Info | Protection type: Absolute
-18.11.2025 08:05:00.127 | Info | Risk: 2%
-18.11.2025 08:05:00.127 | Info | Estimated risk: 198,7
-18.11.2025 08:05:00.127 | Info | Volume: 1,47
-18.11.2025 08:05:00.127 | Info | Expiration: 18.11.2025 11:05:00
-18.11.2025 08:05:00.127 | Info | ========================================
-18.11.2025 08:05:00.127 | Trade | Placing Limit Order to Buy 1,47 #US30 (Price: 46474,24, SL: 46344,07, TP: 52982,74, ExpireTime: 18.11.2025 11:05:00)
-18.11.2025 08:05:00.127 | Trade | → Placing Limit Order to Buy 1,47 #US30 (Price: 46474,24, SL: 46344,07, TP: 52982,74, ExpireTime: 18.11.2025 11:05:00) SUCCEEDED, PendingOrder OID2
-18.11.2025 08:05:00.127 | Info | LIMIT ORDER PLACED | ID: 2 | Pending count: 1
-18.11.2025 08:10:00.160 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 08:15:00.101 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 08:15:00.101 | Info | BEARISH MAJOR SWING CANDIDATE | Pivot time: 2025-11-18 05:00 | Pivot high: 46516,44 | Sweep candle: 2025-11-18 08:00
-18.11.2025 08:15:00.101 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 46516,44 | Key: MajorSwing|638990388000000000|46516,44
-18.11.2025 08:15:00.101 | Info | ========================================
-18.11.2025 08:15:00.101 | Info | BEARISH LIQUIDITY SWEEP ACCEPTED
-18.11.2025 08:15:00.101 | Info | Source: MajorSwing
-18.11.2025 08:15:00.101 | Info | Level: 46516,44
-18.11.2025 08:15:00.101 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2025-11-18 05:00 | Pivot price: 46516,44
-18.11.2025 08:15:00.101 | Info | Sweep candle time (M15 UTC): 2025-11-18 08:00
-18.11.2025 08:15:00.101 | Info | Sweep candle Open / High / Low / Close: 46454,92 / 46533,92 / 46454,92 / 46489,92
-18.11.2025 08:15:00.101 | Info | Previous M15 close: 46459,44
-18.11.2025 08:15:00.101 | Info | Sweep extreme used for SL: 46533,92
-18.11.2025 08:15:00.101 | Info | H4 Bias: Bearish
-18.11.2025 08:15:00.101 | Info | H1 Bias: Bearish
-18.11.2025 08:15:00.101 | Info | H4 Range: 46899,92 - 47345,92
-18.11.2025 08:15:00.101 | Info | Equilibrium: 47122,92
-18.11.2025 08:15:00.101 | Info | M15 time: 18.11.2025 8:00:00
-18.11.2025 08:15:00.101 | Info | ========================================
-18.11.2025 08:15:00.101 | Info | SETUP CONTEXT CREATED | ID: 8 | Direction: SELL | Active: 1 | Pending: 1
-18.11.2025 08:15:46.550 | Info | SL FAIL-SAFE: Pending-order SL 46344,07 linked to position 1.
-18.11.2025 08:15:46.550 | Info | POSITION REGISTERED | ID: 1 | Initial risk: 128,90 pips
-18.11.2025 09:00:00.253 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 10:00:00.079 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 11:00:00.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 12:00:00.167 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 12:04:49.834 | Info | SWEEP VISUALIZATION REMOVED: No active setup, pending order or open position remains.
-18.11.2025 12:05:00.174 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 12:10:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 12:15:00.436 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 12:20:01.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 12:25:00.384 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 12:30:00.537 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 12:35:01.111 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 12:40:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 12:45:00.169 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 12:50:00.551 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 12:55:00.242 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 13:00:00.205 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 13:00:00.205 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 13:05:00.224 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 13:10:00.353 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 13:15:00.361 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 13:20:00.081 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 13:25:00.394 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 13:30:00.636 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 13:35:00.467 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 13:40:00.104 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 13:45:00.449 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 13:50:00.220 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 13:55:00.099 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 14:00:00.137 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 14:00:00.137 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 14:05:00.451 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 14:10:00.183 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 14:15:00.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 14:20:00.933 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 14:25:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 14:30:00.073 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 14:30:00.073 | Info | BULLISH MAJOR SWING CANDIDATE | Pivot time: 2025-11-18 12:45 | Pivot low: 46217,92 | Sweep candle: 2025-11-18 14:15
-18.11.2025 14:30:00.073 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 46217,92 | Key: MajorSwing|638990667000000000|46217,92
-18.11.2025 14:30:00.073 | Info | ========================================
-18.11.2025 14:30:00.073 | Info | BULLISH LIQUIDITY SWEEP ACCEPTED
-18.11.2025 14:30:00.073 | Info | Source: MajorSwing
-18.11.2025 14:30:00.073 | Info | Level: 46217,92
-18.11.2025 14:30:00.073 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2025-11-18 12:45 | Pivot price: 46217,92
-18.11.2025 14:30:00.073 | Info | Sweep candle time (M15 UTC): 2025-11-18 14:15
-18.11.2025 14:30:00.073 | Info | Sweep candle Open / High / Low / Close: 46257,92 / 46260,92 / 46196,92 / 46225,92
-18.11.2025 14:30:00.073 | Info | Previous M15 close: 46258,92
-18.11.2025 14:30:00.073 | Info | Sweep extreme used for SL: 46196,92
-18.11.2025 14:30:00.073 | Info | H4 Bias: Bearish
-18.11.2025 14:30:00.073 | Info | H1 Bias: Bearish
-18.11.2025 14:30:00.073 | Info | H4 Range: 46899,92 - 47345,92
-18.11.2025 14:30:00.073 | Info | Equilibrium: 47122,92
-18.11.2025 14:30:00.073 | Info | M15 time: 18.11.2025 14:15:00
-18.11.2025 14:30:00.073 | Info | ========================================
-18.11.2025 14:30:00.073 | Info | SETUP CONTEXT CREATED | ID: 9 | Direction: BUY | Active: 1 | Pending: 0
-18.11.2025 14:30:01.479 | Info | SETUP INVALIDATED IMMEDIATELY ON TICK | ID: 9 | Extreme: 46196,92 | Bid: 46196,42
-18.11.2025 14:35:00.106 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 14:40:00.168 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 14:45:00.070 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 14:50:00.068 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 14:55:00.155 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 15:00:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 15:00:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 15:00:00.000 | Info | BEARISH MAJOR SWING CANDIDATE | Pivot time: 2025-11-18 13:30 | Pivot high: 46328,92 | Sweep candle: 2025-11-18 14:45
-18.11.2025 15:00:00.000 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 46328,92 | Key: MajorSwing|638990694000000000|46328,92
-18.11.2025 15:00:00.000 | Info | ========================================
-18.11.2025 15:00:00.000 | Info | BEARISH LIQUIDITY SWEEP ACCEPTED
-18.11.2025 15:00:00.000 | Info | Source: MajorSwing
-18.11.2025 15:00:00.000 | Info | Level: 46328,92
-18.11.2025 15:00:00.000 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2025-11-18 13:30 | Pivot price: 46328,92
-18.11.2025 15:00:00.000 | Info | Sweep candle time (M15 UTC): 2025-11-18 14:45
-18.11.2025 15:00:00.000 | Info | Sweep candle Open / High / Low / Close: 46268,92 / 46371,92 / 46104,92 / 46141,92
-18.11.2025 15:00:00.000 | Info | Previous M15 close: 46267,92
-18.11.2025 15:00:00.000 | Info | Sweep extreme used for SL: 46371,92
-18.11.2025 15:00:00.000 | Info | H4 Bias: Bearish
-18.11.2025 15:00:00.000 | Info | H1 Bias: Bearish
-18.11.2025 15:00:00.000 | Info | H4 Range: 46899,92 - 47345,92
-18.11.2025 15:00:00.000 | Info | Equilibrium: 47122,92
-18.11.2025 15:00:00.000 | Info | M15 time: 18.11.2025 14:45:00
-18.11.2025 15:00:00.000 | Info | ========================================
-18.11.2025 15:00:00.000 | Info | SETUP CONTEXT CREATED | ID: 10 | Direction: SELL | Active: 1 | Pending: 0
-18.11.2025 15:05:00.204 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 15:10:00.199 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 15:15:00.072 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 15:20:00.207 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 15:25:00.157 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 15:30:00.418 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 15:35:00.190 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 15:40:00.299 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 15:45:00.168 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 15:50:00.060 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 15:55:00.602 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 16:00:00.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 16:00:00.001 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 16:00:00.001 | Info | BEARISH MSS CONFIRMED
-18.11.2025 16:00:00.001 | Info | Broken low: 46017,92
-18.11.2025 16:00:00.001 | Info | Displacement: 53,00 pips
-18.11.2025 16:00:00.001 | Info | Average body: 40,07 pips
-18.11.2025 16:00:00.001 | Info | MSS + DISPLACEMENT CONFIRMED | Setup ID: 10 | Direction: SELL | Source: MajorSwing
-18.11.2025 16:00:00.001 | Info | OB GEOMETRY REJECTED | Last opposing candle index: 678 | Reason: Required SL exceeds maximum ATR distance cap
-18.11.2025 16:00:00.001 | Info | SETUP REJECTED | ID: 10 | No valid Order Block.
-18.11.2025 16:05:00.507 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 16:10:00.320 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 16:15:00.233 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 16:15:00.233 | Info | BULLISH MAJOR SWING CANDIDATE | Pivot time: 2025-11-18 15:15 | Pivot low: 45999,92 | Sweep candle: 2025-11-18 16:00
-18.11.2025 16:15:00.233 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 45999,92 | Key: MajorSwing|638990757000000000|45999,92
-18.11.2025 16:15:00.233 | Info | ========================================
-18.11.2025 16:15:00.233 | Info | BULLISH LIQUIDITY SWEEP ACCEPTED
-18.11.2025 16:15:00.233 | Info | Source: MajorSwing
-18.11.2025 16:15:00.233 | Info | Level: 45999,92
-18.11.2025 16:15:00.233 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2025-11-18 15:15 | Pivot price: 45999,92
-18.11.2025 16:15:00.233 | Info | Sweep candle time (M15 UTC): 2025-11-18 16:00
-18.11.2025 16:15:00.233 | Info | Sweep candle Open / High / Low / Close: 46009,92 / 46135,92 / 45961,92 / 46088,92
-18.11.2025 16:15:00.233 | Info | Previous M15 close: 46008,92
-18.11.2025 16:15:00.233 | Info | Sweep extreme used for SL: 45961,92
-18.11.2025 16:15:00.233 | Info | H4 Bias: Bearish
-18.11.2025 16:15:00.233 | Info | H1 Bias: Bearish
-18.11.2025 16:15:00.233 | Info | H4 Range: 46899,92 - 47345,92
-18.11.2025 16:15:00.233 | Info | Equilibrium: 47122,92
-18.11.2025 16:15:00.233 | Info | M15 time: 18.11.2025 16:00:00
-18.11.2025 16:15:00.233 | Info | ========================================
-18.11.2025 16:15:00.233 | Info | SETUP CONTEXT CREATED | ID: 11 | Direction: BUY | Active: 1 | Pending: 0
-18.11.2025 16:20:00.111 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 16:25:00.264 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 16:30:00.074 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 16:35:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 16:40:00.143 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 16:45:00.115 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 16:50:00.705 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 16:55:00.225 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 17:00:00.387 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 17:00:00.387 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 17:05:00.150 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 17:10:00.165 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 17:15:00.159 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 17:20:00.269 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 17:25:00.523 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 17:30:00.233 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 17:35:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 17:40:00.158 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 17:45:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 17:50:00.158 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
-18.11.2025 17:55:00.392 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 47122,92
+26/10/2026 00:00:00.000 | Info | CBot instance [US30ICTNEWVERSION, #US30, m5] started.
+26.10.2026 00:00:00.176 | Info | Chart visualization: True
+26.10.2026 00:00:00.176 | Info | ========================================
+26.10.2026 00:00:00.176 | Info | LiquiditySweepMSS ICT BALANCED v2.0 STARTED
+26.10.2026 00:00:00.176 | Info | Symbol: #US30
+26.10.2026 00:00:00.176 | Info | SYMBOL SPECS | PipSize: 1 | TickSize: 0,01 | Digits: 2
+26.10.2026 00:00:00.176 | Info | VOLUME SPECS | LotSize: 1 | MinUnits: 0,01 | MaxUnits: 500 | StepUnits: 0,01
+26.10.2026 00:00:00.176 | Info | Timeframes: H4 / H1 / M15 / M5
+26.10.2026 00:00:00.176 | Info | Risk: 2%
+26.10.2026 00:00:00.176 | Info | Fallback RR: 1:2
+26.10.2026 00:00:00.176 | Info | Equity protection: False
+26.10.2026 00:00:00.176 | Info | Daily equity loss limit: 8%
+26.10.2026 00:00:00.176 | Info | Max drawdown since cBot start: 18%
+26.10.2026 00:00:00.176 | Info | Liquidity Targets: False
+26.10.2026 00:00:00.176 | Info | Break Even: True
+26.10.2026 00:00:00.176 | Info | BE Trigger RR: 0,5
+26.10.2026 00:00:00.176 | Info | Swing Trailing: True
+26.10.2026 00:00:00.176 | Info | H4 Bias: False
+26.10.2026 00:00:00.176 | Info | H1 Bias: False
+26.10.2026 00:00:00.176 | Info | Premium/Discount: True
+26.10.2026 00:00:00.176 | Info | FVG Detection: True
+26.10.2026 00:00:00.176 | Info | FVG Required: False
+26.10.2026 00:00:00.176 | Info | Reject Mitigated OB: False
+26.10.2026 00:00:00.176 | Info | ATR minimum SL reference: H1 | Period: 14 | Multiplier: 0,6 | Enforced in OrderBlock mode only
+26.10.2026 00:00:00.176 | Info | Maximum SL ATR cap: 2,2x ATR | Applied in both stop modes
+26.10.2026 00:00:00.176 | Info | ATR Major Swing: M15 | Period: 14 | Multiplier: 1
+26.10.2026 00:00:00.176 | Info | ATR Displacement: M5 | Period: 14 | Multiplier: 0,5
+26.10.2026 00:00:00.176 | Info | ATR SL Buffer: H1 | Period: 14 | Multiplier: 0,05
+26.10.2026 00:00:00.176 | Info | PDH/PDL: True
+26.10.2026 00:00:00.176 | Info | Asian levels: True
+26.10.2026 00:00:00.176 | Info | Equal levels: True
+26.10.2026 00:00:00.176 | Info | ========================================
+26.10.2026 00:00:00.543 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 01:00:00.000 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 02:00:00.169 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 03:00:00.365 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 04:00:00.773 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 05:00:00.331 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 06:00:00.000 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 07:00:00.058 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 07:00:00.058 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 07:00:00.058 | Info | BULLISH MAJOR SWING CANDIDATE | Pivot time: 2026-10-26 02:45 | Pivot low: 52341,45 | Sweep candle: 2026-10-26 06:45
+26.10.2026 07:00:00.058 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 52341,45 | Key: MajorSwing|639285795000000000|52341,45
+26.10.2026 07:00:00.058 | Info | ========================================
+26.10.2026 07:00:00.058 | Info | BULLISH LIQUIDITY SWEEP ACCEPTED
+26.10.2026 07:00:00.058 | Info | Source: MajorSwing
+26.10.2026 07:00:00.058 | Info | Level: 52341,45
+26.10.2026 07:00:00.058 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2026-10-26 02:45 | Pivot price: 52341,45
+26.10.2026 07:00:00.058 | Info | Sweep candle time (M15 UTC): 2026-10-26 06:45
+26.10.2026 07:00:00.058 | Info | Sweep candle Open / High / Low / Close: 52345,45 / 52383,45 / 52338,45 / 52369,45
+26.10.2026 07:00:00.058 | Info | Previous M15 close: 52344,45
+26.10.2026 07:00:00.058 | Info | Sweep extreme used for SL: 52338,45
+26.10.2026 07:00:00.058 | Info | H4 Bias: Bullish
+26.10.2026 07:00:00.058 | Info | H1 Bias: Neutral
+26.10.2026 07:00:00.058 | Info | H4 Range: 52488,02 - 52996,9
+26.10.2026 07:00:00.058 | Info | Equilibrium: 52742,46
+26.10.2026 07:00:00.058 | Info | M15 time: 26.10.2026 6:45:00
+26.10.2026 07:00:00.058 | Info | ========================================
+26.10.2026 07:00:00.058 | Info | SETUP CONTEXT CREATED | ID: 1 | Direction: BUY | Active: 1 | Pending: 0
+26.10.2026 07:05:00.251 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 07:10:00.246 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 07:15:01.156 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 07:20:01.000 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 07:25:01.263 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 07:30:00.227 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 07:35:00.000 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 07:35:00.000 | Info | BULLISH MSS CONFIRMED
+26.10.2026 07:35:00.000 | Info | Broken high: 52418,45
+26.10.2026 07:35:00.000 | Info | Displacement: 19,00 pips
+26.10.2026 07:35:00.000 | Info | Average body: 16,57 pips
+26.10.2026 07:35:00.000 | Info | MSS + DISPLACEMENT CONFIRMED | Setup ID: 1 | Direction: BUY | Source: MajorSwing
+26.10.2026 07:35:00.000 | Info | BULLISH LAST OPPOSING CANDLE SELECTED AS OB: 288 | Entry: 52394,95 | SL: 52333,08 | SL distance: 61,87 pips
+26.10.2026 07:35:00.000 | Info | SL GEOMETRY | Original reference: 52338,45 | Final SL: 52333,08
+26.10.2026 07:35:00.000 | Info | SL DISTANCE | Actual: 61,87 pips | Applicable minimum: 4,50 | Maximum ATR cap: 236,05
+26.10.2026 07:35:00.000 | Info | SL MODE | LiquiditySweep | ATR minimum enforced: False | ATR maximum enforced: true
+26.10.2026 07:35:00.000 | Info | SL BUFFER | ATR: 107,29 pips | Multiplier: 0,050 | Applied: 5,36 pips
+26.10.2026 07:35:00.000 | Info | NO LIQUIDITY TARGET MEETS MINIMUM RR. USING FIXED RR TP.
+26.10.2026 07:35:00.000 | Info | ========================================
+26.10.2026 07:35:00.000 | Info | PLACING ICT BALANCED v1.5 LIMIT ORDER
+26.10.2026 07:35:00.000 | Info | Liquidity source: MajorSwing
+26.10.2026 07:35:00.000 | Info | Liquidity level: 52341,45
+26.10.2026 07:35:00.000 | Info | Sweep candle time (M15 UTC): 2026-10-26 06:45
+26.10.2026 07:35:00.000 | Info | Sweep candle High / Low: 52383,45 / 52338,45
+26.10.2026 07:35:00.000 | Info | Sweep extreme: 52338,45
+26.10.2026 07:35:00.000 | Info | H4 Bias: Bullish; H1 Bias: Neutral
+26.10.2026 07:35:00.000 | Info | Dealing range: 52488,02 - 52996,9
+26.10.2026 07:35:00.000 | Info | Equilibrium: 52742,46
+26.10.2026 07:35:00.000 | Info | Direction: Buy
+26.10.2026 07:35:00.000 | Info | Entry: 52394,95
+26.10.2026 07:35:00.000 | Info | SL: 52333,08
+26.10.2026 07:35:00.000 | Info | SL distance: 61,87 pips
+26.10.2026 07:35:00.000 | Info | ATR minimum SL: NOT ENFORCED in LiquiditySweep mode; structural Sweep stop is preserved.
+26.10.2026 07:35:00.000 | Info | Maximum SL distance: 236,05 pips (2,20 x ATR)
+26.10.2026 07:35:00.000 | Info | ATR SL buffer: 107,29 pips | applied: 5,36 pips
+26.10.2026 07:35:00.000 | Info | Spread: 3,00 pips
+26.10.2026 07:35:00.000 | Info | TP price: 52518,69
+26.10.2026 07:35:00.000 | Info | TP distance: 123,74 pips
+26.10.2026 07:35:00.000 | Info | Actual Reward/Risk: 1:2,00
+26.10.2026 07:35:00.000 | Info | Protection type: Absolute
+26.10.2026 07:35:00.000 | Info | Risk: 2%
+26.10.2026 07:35:00.000 | Info | Estimated risk: 199,91
+26.10.2026 07:35:00.000 | Info | Volume: 3,13
+26.10.2026 07:35:00.000 | Info | Expiration: 26.10.2026 10:35:00
+26.10.2026 07:35:00.000 | Info | ========================================
+26.10.2026 07:35:00.000 | Trade | Placing Limit Order to Buy 3,13 #US30 (Price: 52394,95, SL: 52333,08, TP: 52518,69, ExpireTime: 26.10.2026 10:35:00)
+26.10.2026 07:35:00.000 | Trade | → Placing Limit Order to Buy 3,13 #US30 (Price: 52394,95, SL: 52333,08, TP: 52518,69, ExpireTime: 26.10.2026 10:35:00) SUCCEEDED, PendingOrder OID1
+26.10.2026 07:35:00.000 | Info | LIMIT ORDER PLACED | ID: 1 | Pending count: 1
+26.10.2026 07:40:00.403 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 07:45:00.528 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 07:45:00.528 | Info | BEARISH MAJOR SWING CANDIDATE | Pivot time: 2026-10-26 06:15 | Pivot high: 52438,45 | Sweep candle: 2026-10-26 07:30
+26.10.2026 07:45:00.528 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 52438,45 | Key: MajorSwing|639285921000000000|52438,45
+26.10.2026 07:45:00.528 | Info | SWEEP REJECTED BY PREMIUM / DISCOUNT.
+26.10.2026 07:45:00.528 | Info | Price: 52415,45; EQ: 52742,46; Direction: SELL
+26.10.2026 07:50:00.402 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 07:52:30.964 | Info | SL FAIL-SAFE: Pending-order SL 52333,08 linked to position 1.
+26.10.2026 07:52:30.964 | Info | POSITION REGISTERED | ID: 1 | Initial risk: 61,37 pips
+26.10.2026 08:00:00.124 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 08:17:16.416 | Trade | Modifying position PID1 (SL: 52404,3, TP: 52518,68)
+26.10.2026 08:17:16.416 | Trade | → Modifying position PID1 (SL: 52404,3, TP: 52518,68) SUCCEEDED, Position PID1
+26.10.2026 08:17:16.416 | Info | ========================================
+26.10.2026 08:17:16.416 | Info | BREAK EVEN ACTIVATED
+26.10.2026 08:17:16.416 | Info | Position ID: 1
+26.10.2026 08:17:16.416 | Info | Entry: 52394,45
+26.10.2026 08:17:16.416 | Info | New SL: 52404,3
+26.10.2026 08:17:16.416 | Info | Buffer: 9,85 pips
+26.10.2026 08:17:16.416 | Info | ========================================
+26.10.2026 08:18:57.922 | Info | SWEEP VISUALIZATION REMOVED: No active setup, pending order or open position remains.
+26.10.2026 08:20:00.204 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 08:20:00.204 | Info | BULLISH MAJOR SWING CANDIDATE | Pivot time: 2026-10-26 06:45 | Pivot low: 52338,45 | Sweep candle: 2026-10-26 08:00
+26.10.2026 08:20:00.204 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 52338,45 | Key: MajorSwing|639285939000000000|52338,45
+26.10.2026 08:20:00.204 | Info | ========================================
+26.10.2026 08:20:00.204 | Info | BULLISH LIQUIDITY SWEEP ACCEPTED
+26.10.2026 08:20:00.204 | Info | Source: MajorSwing
+26.10.2026 08:20:00.204 | Info | Level: 52338,45
+26.10.2026 08:20:00.204 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2026-10-26 06:45 | Pivot price: 52338,45
+26.10.2026 08:20:00.204 | Info | Sweep candle time (M15 UTC): 2026-10-26 08:00
+26.10.2026 08:20:00.204 | Info | Sweep candle Open / High / Low / Close: 52375,02 / 52393,02 / 52338,02 / 52386,02
+26.10.2026 08:20:00.204 | Info | Previous M15 close: 52372,45
+26.10.2026 08:20:00.204 | Info | Sweep extreme used for SL: 52338,02
+26.10.2026 08:20:00.204 | Info | H4 Bias: Bullish
+26.10.2026 08:20:00.204 | Info | H1 Bias: Neutral
+26.10.2026 08:20:00.204 | Info | H4 Range: 52488,02 - 52996,9
+26.10.2026 08:20:00.204 | Info | Equilibrium: 52742,46
+26.10.2026 08:20:00.204 | Info | M15 time: 26.10.2026 8:00:00
+26.10.2026 08:20:00.204 | Info | ========================================
+26.10.2026 08:20:00.204 | Info | SETUP CONTEXT CREATED | ID: 2 | Direction: BUY | Active: 1 | Pending: 0
+26.10.2026 08:25:00.142 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 08:30:00.070 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 08:30:00.070 | Info | BEARISH MAJOR SWING CANDIDATE | Pivot time: 2026-10-26 07:30 | Pivot high: 52441,45 | Sweep candle: 2026-10-26 08:15
+26.10.2026 08:30:00.070 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 52441,45 | Key: MajorSwing|639285966000000000|52441,45
+26.10.2026 08:30:00.070 | Info | SWEEP REJECTED BY PREMIUM / DISCOUNT.
+26.10.2026 08:30:00.070 | Info | Price: 52414,02; EQ: 52742,46; Direction: SELL
+26.10.2026 08:35:00.250 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 08:40:00.483 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 08:45:00.801 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 08:50:01.064 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 08:55:00.206 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 09:00:00.253 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 09:00:00.253 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 09:05:01.257 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 09:10:00.185 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 09:10:00.185 | Info | BULLISH MSS CONFIRMED
+26.10.2026 09:10:00.185 | Info | Broken high: 52505,02
+26.10.2026 09:10:00.185 | Info | Displacement: 28,00 pips
+26.10.2026 09:10:00.185 | Info | Average body: 17,96 pips
+26.10.2026 09:10:00.185 | Info | MSS + DISPLACEMENT CONFIRMED | Setup ID: 2 | Direction: BUY | Source: MajorSwing
+26.10.2026 09:10:00.185 | Info | BULLISH LAST OPPOSING CANDLE SELECTED AS OB: 306 | Entry: 52475,52 | SL: 52332,55 | SL distance: 142,97 pips
+26.10.2026 09:10:00.185 | Info | SL GEOMETRY | Original reference: 52338,02 | Final SL: 52332,55
+26.10.2026 09:10:00.185 | Info | SL DISTANCE | Actual: 142,97 pips | Applicable minimum: 2,78 | Maximum ATR cap: 240,57
+26.10.2026 09:10:00.185 | Info | SL MODE | LiquiditySweep | ATR minimum enforced: False | ATR maximum enforced: true
+26.10.2026 09:10:00.185 | Info | SL BUFFER | ATR: 109,35 pips | Multiplier: 0,050 | Applied: 5,47 pips
+26.10.2026 09:10:00.185 | Info | NO LIQUIDITY TARGET MEETS MINIMUM RR. USING FIXED RR TP.
+26.10.2026 09:10:00.185 | Info | ========================================
+26.10.2026 09:10:00.185 | Info | PLACING ICT BALANCED v1.5 LIMIT ORDER
+26.10.2026 09:10:00.185 | Info | Liquidity source: MajorSwing
+26.10.2026 09:10:00.185 | Info | Liquidity level: 52338,45
+26.10.2026 09:10:00.185 | Info | Sweep candle time (M15 UTC): 2026-10-26 08:00
+26.10.2026 09:10:00.185 | Info | Sweep candle High / Low: 52393,02 / 52338,02
+26.10.2026 09:10:00.185 | Info | Sweep extreme: 52338,02
+26.10.2026 09:10:00.185 | Info | H4 Bias: Bullish; H1 Bias: Neutral
+26.10.2026 09:10:00.185 | Info | Dealing range: 52488,02 - 52996,9
+26.10.2026 09:10:00.185 | Info | Equilibrium: 52742,46
+26.10.2026 09:10:00.185 | Info | Direction: Buy
+26.10.2026 09:10:00.185 | Info | Entry: 52475,52
+26.10.2026 09:10:00.185 | Info | SL: 52332,55
+26.10.2026 09:10:00.185 | Info | SL distance: 142,97 pips
+26.10.2026 09:10:00.185 | Info | ATR minimum SL: NOT ENFORCED in LiquiditySweep mode; structural Sweep stop is preserved.
+26.10.2026 09:10:00.185 | Info | Maximum SL distance: 240,57 pips (2,20 x ATR)
+26.10.2026 09:10:00.185 | Info | ATR SL buffer: 109,35 pips | applied: 5,47 pips
+26.10.2026 09:10:00.185 | Info | Spread: 1,85 pips
+26.10.2026 09:10:00.185 | Info | TP price: 52761,46
+26.10.2026 09:10:00.185 | Info | TP distance: 285,94 pips
+26.10.2026 09:10:00.185 | Info | Actual Reward/Risk: 1:2,00
+26.10.2026 09:10:00.185 | Info | Protection type: Absolute
+26.10.2026 09:10:00.185 | Info | Risk: 2%
+26.10.2026 09:10:00.185 | Info | Estimated risk: 200,06
+26.10.2026 09:10:00.185 | Info | Volume: 1,38
+26.10.2026 09:10:00.185 | Info | Expiration: 26.10.2026 12:10:00
+26.10.2026 09:10:00.185 | Info | ========================================
+26.10.2026 09:10:00.185 | Trade | Placing Limit Order to Buy 1,38 #US30 (Price: 52475,52, SL: 52332,55, TP: 52761,46, ExpireTime: 26.10.2026 12:10:00)
+26.10.2026 09:10:00.185 | Trade | → Placing Limit Order to Buy 1,38 #US30 (Price: 52475,52, SL: 52332,55, TP: 52761,46, ExpireTime: 26.10.2026 12:10:00) SUCCEEDED, PendingOrder OID4
+26.10.2026 09:10:00.185 | Info | LIMIT ORDER PLACED | ID: 4 | Pending count: 1
+26.10.2026 09:15:01.000 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 09:20:01.164 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 09:25:00.244 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 09:30:00.276 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 09:35:00.000 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 09:37:01.434 | Info | SL FAIL-SAFE: Pending-order SL 52332,55 linked to position 2.
+26.10.2026 09:37:01.434 | Info | POSITION REGISTERED | ID: 2 | Initial risk: 142,32 pips
+26.10.2026 10:00:00.231 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 11:00:00.459 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 12:00:00.078 | Info | MARKET CONTEXT | H4: Bullish | H1: Neutral | EQ: 52742,46
+26.10.2026 13:00:00.087 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 14:00:00.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 14:10:05.465 | Trade | Modifying position PID2 (SL: 52484,72, TP: 52761,46)
+26.10.2026 14:10:05.465 | Trade | → Modifying position PID2 (SL: 52484,72, TP: 52761,46) SUCCEEDED, Position PID2
+26.10.2026 14:10:05.465 | Info | ========================================
+26.10.2026 14:10:05.465 | Info | BREAK EVEN ACTIVATED
+26.10.2026 14:10:05.465 | Info | Position ID: 2
+26.10.2026 14:10:05.465 | Info | Entry: 52474,87
+26.10.2026 14:10:05.465 | Info | New SL: 52484,72
+26.10.2026 14:10:05.465 | Info | Buffer: 9,85 pips
+26.10.2026 14:10:05.465 | Info | ========================================
+26.10.2026 14:15:00.054 | Trade | Executing Market Order to Buy 0,69 #US30 (SL: 94,15)
+26.10.2026 14:15:00.054 | Trade | → Executing Market Order to Buy 0,69 #US30 (SL: 94,15) SUCCEEDED, Position PID3
+26.10.2026 14:15:00.054 | Trade | Modifying position PID3 (SL: 52484,72, TP: null)
+26.10.2026 14:15:00.054 | Trade | → Modifying position PID3 (SL: 52484,72, TP: null) SUCCEEDED, Position PID3
+26.10.2026 14:15:00.054 | Info | ADD-ON STATE SAVED | Used parents: 1
+26.10.2026 14:15:00.054 | Info | ADD-ON OPENED | Parent=2 | AddOn=3 | Volume=0,69 | Shared SL=52484,72 | Breakout=52531,02
+26.10.2026 15:00:00.425 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 15:22:23.230 | Info | SWEEP VISUALIZATION REMOVED: No active setup, pending order or open position remains.
+26.10.2026 15:25:00.162 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 15:30:00.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 15:35:00.249 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 15:40:00.095 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 15:45:00.190 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 15:50:00.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 15:55:00.145 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 16:00:00.184 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 16:00:00.184 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 16:00:00.184 | Info | BULLISH MAJOR SWING CANDIDATE | Pivot time: 2026-10-26 08:00 | Pivot low: 52338,02 | Sweep candle: 2026-10-26 15:45
+26.10.2026 16:00:00.184 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 52338,02 | Key: MajorSwing|639285984000000000|52338,02
+26.10.2026 16:00:00.184 | Info | ========================================
+26.10.2026 16:00:00.184 | Info | BULLISH LIQUIDITY SWEEP ACCEPTED
+26.10.2026 16:00:00.184 | Info | Source: MajorSwing
+26.10.2026 16:00:00.184 | Info | Level: 52338,02
+26.10.2026 16:00:00.184 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2026-10-26 08:00 | Pivot price: 52338,02
+26.10.2026 16:00:00.184 | Info | Sweep candle time (M15 UTC): 2026-10-26 15:45
+26.10.2026 16:00:00.184 | Info | Sweep candle Open / High / Low / Close: 52428,02 / 52435,02 / 52335,02 / 52341,02
+26.10.2026 16:00:00.184 | Info | Previous M15 close: 52427,02
+26.10.2026 16:00:00.184 | Info | Sweep extreme used for SL: 52335,02
+26.10.2026 16:00:00.184 | Info | H4 Bias: Neutral
+26.10.2026 16:00:00.184 | Info | H1 Bias: Neutral
+26.10.2026 16:00:00.184 | Info | H4 Range: 52079,02 - 52996,9
+26.10.2026 16:00:00.184 | Info | Equilibrium: 52537,96
+26.10.2026 16:00:00.184 | Info | M15 time: 26.10.2026 15:45:00
+26.10.2026 16:00:00.184 | Info | ========================================
+26.10.2026 16:00:00.184 | Info | SETUP CONTEXT CREATED | ID: 3 | Direction: BUY | Active: 1 | Pending: 0
+26.10.2026 16:00:06.541 | Info | SETUP INVALIDATED IMMEDIATELY ON TICK | ID: 3 | Extreme: 52335,02 | Bid: 52334,02
+26.10.2026 16:05:00.401 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 16:10:00.380 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 16:15:00.284 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 16:20:00.954 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 16:25:00.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 16:30:00.419 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 16:35:00.361 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 16:40:00.209 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 16:45:00.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 16:50:00.164 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 16:55:00.271 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 17:00:00.213 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 17:00:00.213 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 17:00:00.213 | Info | BULLISH MAJOR SWING CANDIDATE | Pivot time: 2026-10-26 16:00 | Pivot low: 52334,02 | Sweep candle: 2026-10-26 16:45
+26.10.2026 17:00:00.213 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 52334,02 | Key: MajorSwing|639286272000000000|52334,02
+26.10.2026 17:00:00.213 | Info | ========================================
+26.10.2026 17:00:00.213 | Info | BULLISH LIQUIDITY SWEEP ACCEPTED
+26.10.2026 17:00:00.213 | Info | Source: MajorSwing
+26.10.2026 17:00:00.213 | Info | Level: 52334,02
+26.10.2026 17:00:00.213 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2026-10-26 16:00 | Pivot price: 52334,02
+26.10.2026 17:00:00.213 | Info | Sweep candle time (M15 UTC): 2026-10-26 16:45
+26.10.2026 17:00:00.213 | Info | Sweep candle Open / High / Low / Close: 52358,02 / 52393,02 / 52319,02 / 52388,02
+26.10.2026 17:00:00.213 | Info | Previous M15 close: 52357,02
+26.10.2026 17:00:00.213 | Info | Sweep extreme used for SL: 52319,02
+26.10.2026 17:00:00.213 | Info | H4 Bias: Neutral
+26.10.2026 17:00:00.213 | Info | H1 Bias: Neutral
+26.10.2026 17:00:00.213 | Info | H4 Range: 52079,02 - 52996,9
+26.10.2026 17:00:00.213 | Info | Equilibrium: 52537,96
+26.10.2026 17:00:00.213 | Info | M15 time: 26.10.2026 16:45:00
+26.10.2026 17:00:00.213 | Info | ========================================
+26.10.2026 17:00:00.213 | Info | SETUP CONTEXT CREATED | ID: 4 | Direction: BUY | Active: 1 | Pending: 0
+26.10.2026 17:05:00.036 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 17:10:00.154 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 17:15:01.268 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 17:20:00.796 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 17:25:00.177 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 17:30:00.062 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 17:35:00.172 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 17:40:00.205 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 17:45:00.159 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 17:47:07.087 | Info | SETUP INVALIDATED IMMEDIATELY ON TICK | ID: 4 | Extreme: 52319,02 | Bid: 52318,02
+26.10.2026 17:50:00.264 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 17:55:00.158 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 18:00:00.451 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 18:00:00.451 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 18:00:00.451 | Info | BULLISH MAJOR SWING CANDIDATE | Pivot time: 2026-10-26 16:45 | Pivot low: 52319,02 | Sweep candle: 2026-10-26 17:45
+26.10.2026 18:00:00.451 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 52319,02 | Key: MajorSwing|639286299000000000|52319,02
+26.10.2026 18:00:00.451 | Info | ========================================
+26.10.2026 18:00:00.451 | Info | BULLISH LIQUIDITY SWEEP ACCEPTED
+26.10.2026 18:00:00.451 | Info | Source: MajorSwing
+26.10.2026 18:00:00.451 | Info | Level: 52319,02
+26.10.2026 18:00:00.451 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2026-10-26 16:45 | Pivot price: 52319,02
+26.10.2026 18:00:00.451 | Info | Sweep candle time (M15 UTC): 2026-10-26 17:45
+26.10.2026 18:00:00.451 | Info | Sweep candle Open / High / Low / Close: 52342,02 / 52424,02 / 52298,02 / 52393,02
+26.10.2026 18:00:00.451 | Info | Previous M15 close: 52343,02
+26.10.2026 18:00:00.451 | Info | Sweep extreme used for SL: 52298,02
+26.10.2026 18:00:00.451 | Info | H4 Bias: Neutral
+26.10.2026 18:00:00.451 | Info | H1 Bias: Bullish
+26.10.2026 18:00:00.451 | Info | H4 Range: 52079,02 - 52996,9
+26.10.2026 18:00:00.451 | Info | Equilibrium: 52537,96
+26.10.2026 18:00:00.451 | Info | M15 time: 26.10.2026 17:45:00
+26.10.2026 18:00:00.451 | Info | ========================================
+26.10.2026 18:00:00.451 | Info | SETUP CONTEXT CREATED | ID: 5 | Direction: BUY | Active: 1 | Pending: 0
+26.10.2026 18:05:00.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 18:10:00.048 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 18:15:00.767 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 18:20:03.137 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 18:25:00.413 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 18:30:00.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 18:35:00.086 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 18:40:00.958 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 18:45:02.302 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 18:50:00.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 18:55:00.053 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 19:00:00.010 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 19:00:00.010 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 19:05:00.252 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 19:10:00.379 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 19:15:00.153 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 19:20:00.153 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 19:25:00.154 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 19:30:00.236 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 19:35:00.457 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 19:40:00.166 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 19:45:00.256 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 19:50:00.412 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 19:55:00.207 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 20:00:00.122 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+26.10.2026 22:00:45.009 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+26.10.2026 22:00:45.009 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:00:45.009 | Info | Spread: 12,90; maximum: 8,00
+26.10.2026 22:00:45.009 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:01:21.882 | Info | SPREAD NORMALIZED: 6,90 pips
+26.10.2026 22:02:01.547 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:02:01.547 | Info | Spread: 12,90; maximum: 8,00
+26.10.2026 22:02:01.547 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:02:04.611 | Info | SPREAD NORMALIZED: 6,90 pips
+26.10.2026 22:02:43.000 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:02:43.000 | Info | Spread: 8,90; maximum: 8,00
+26.10.2026 22:02:43.000 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:02:44.458 | Info | SPREAD NORMALIZED: 6,90 pips
+26.10.2026 22:02:54.827 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:02:54.827 | Info | Spread: 8,90; maximum: 8,00
+26.10.2026 22:02:54.827 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:02:55.000 | Info | SPREAD NORMALIZED: 6,90 pips
+26.10.2026 22:02:56.334 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:02:56.334 | Info | Spread: 8,90; maximum: 8,00
+26.10.2026 22:02:56.334 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:02:57.001 | Info | SPREAD NORMALIZED: 6,90 pips
+26.10.2026 22:03:04.531 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:03:04.531 | Info | Spread: 8,90; maximum: 8,00
+26.10.2026 22:03:04.531 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:03:05.000 | Info | SPREAD NORMALIZED: 2,90 pips
+26.10.2026 22:03:26.967 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:03:26.967 | Info | Spread: 12,90; maximum: 8,00
+26.10.2026 22:03:26.967 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:03:32.327 | Info | SPREAD NORMALIZED: 6,90 pips
+26.10.2026 22:04:10.108 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:04:10.108 | Info | Spread: 12,90; maximum: 8,00
+26.10.2026 22:04:10.108 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:04:10.329 | Info | SPREAD NORMALIZED: 6,90 pips
+26.10.2026 22:04:24.158 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:04:24.158 | Info | Spread: 8,90; maximum: 8,00
+26.10.2026 22:04:24.158 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:04:25.152 | Info | SPREAD NORMALIZED: 6,90 pips
+26.10.2026 22:04:32.483 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:04:32.483 | Info | Spread: 12,90; maximum: 8,00
+26.10.2026 22:04:32.483 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:04:37.000 | Info | SPREAD NORMALIZED: 6,90 pips
+26.10.2026 22:05:56.431 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:05:56.431 | Info | Spread: 12,90; maximum: 8,00
+26.10.2026 22:05:56.431 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:05:56.709 | Info | SPREAD NORMALIZED: 6,90 pips
+26.10.2026 22:12:09.028 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:12:09.028 | Info | Spread: 8,90; maximum: 8,00
+26.10.2026 22:12:09.028 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:12:10.001 | Info | SPREAD NORMALIZED: 6,90 pips
+26.10.2026 22:12:11.280 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:12:11.280 | Info | Spread: 8,90; maximum: 8,00
+26.10.2026 22:12:11.280 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:12:11.481 | Info | SPREAD NORMALIZED: 6,90 pips
+26.10.2026 22:12:47.271 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:12:47.271 | Info | Spread: 8,90; maximum: 8,00
+26.10.2026 22:12:47.271 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:13:07.637 | Info | SPREAD NORMALIZED: 6,90 pips
+26.10.2026 22:13:08.295 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:13:08.295 | Info | Spread: 8,90; maximum: 8,00
+26.10.2026 22:13:08.295 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:13:36.236 | Info | SPREAD NORMALIZED: 6,90 pips
+26.10.2026 22:13:36.447 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:13:36.447 | Info | Spread: 8,90; maximum: 8,00
+26.10.2026 22:13:36.447 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:13:47.898 | Info | SPREAD NORMALIZED: 6,90 pips
+26.10.2026 22:13:49.000 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:13:49.000 | Info | Spread: 8,90; maximum: 8,00
+26.10.2026 22:13:49.000 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:14:05.225 | Info | SPREAD NORMALIZED: 2,90 pips
+26.10.2026 22:14:05.430 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:14:05.430 | Info | Spread: 12,90; maximum: 8,00
+26.10.2026 22:14:05.430 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:16:06.082 | Info | SPREAD NORMALIZED: 6,90 pips
+26.10.2026 22:17:26.148 | Info | SPREAD PROTECTION ACTIVATED
+26.10.2026 22:17:26.148 | Info | Spread: 8,90; maximum: 8,00
+26.10.2026 22:17:26.148 | Info | New entries blocked. Open positions are not closed.
+26.10.2026 22:17:26.401 | Info | SPREAD NORMALIZED: 6,90 pips
+26.10.2026 23:00:00.250 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 00:00:00.057 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 01:00:00.189 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 02:00:01.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 03:00:00.504 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+27.10.2026 04:00:04.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+27.10.2026 05:00:00.706 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+27.10.2026 06:00:00.403 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+27.10.2026 07:00:01.376 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+27.10.2026 07:00:01.376 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+27.10.2026 07:00:01.376 | Info | SETUP EXPIRED | ID: 5 | Sweep time: 2026-10-26 17:45
+27.10.2026 07:05:01.197 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+27.10.2026 07:10:00.366 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+27.10.2026 07:15:00.946 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+27.10.2026 07:20:00.079 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+27.10.2026 07:25:00.166 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+27.10.2026 07:30:00.242 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+27.10.2026 07:35:00.196 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+27.10.2026 07:40:00.175 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+27.10.2026 07:45:01.383 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+27.10.2026 07:50:00.086 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+27.10.2026 07:55:00.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 52537,96
+27.10.2026 08:00:00.212 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 08:00:00.212 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 08:05:00.266 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 08:10:00.291 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 08:15:00.245 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 08:15:00.245 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | AsianLow | Price: 52386,45 | Key: AsianLow|20261027|52386,45
+27.10.2026 08:15:00.245 | Info | ========================================
+27.10.2026 08:15:00.245 | Info | BULLISH LIQUIDITY SWEEP ACCEPTED
+27.10.2026 08:15:00.245 | Info | Source: AsianLow
+27.10.2026 08:15:00.245 | Info | Level: 52386,45
+27.10.2026 08:15:00.245 | Info | Sweep candle time (M15 UTC): 2026-10-27 08:00
+27.10.2026 08:15:00.245 | Info | Sweep candle Open / High / Low / Close: 52404,02 / 52482,02 / 52377,02 / 52427,02
+27.10.2026 08:15:00.245 | Info | Previous M15 close: 52400,45
+27.10.2026 08:15:00.245 | Info | Sweep extreme used for SL: 52377,02
+27.10.2026 08:15:00.245 | Info | H4 Bias: Neutral
+27.10.2026 08:15:00.245 | Info | H1 Bias: Neutral
+27.10.2026 08:15:00.245 | Info | H4 Range: 52079,02 - 52996,9
+27.10.2026 08:15:00.245 | Info | Equilibrium: 52537,96
+27.10.2026 08:15:00.245 | Info | M15 time: 27.10.2026 8:00:00
+27.10.2026 08:15:00.245 | Info | ========================================
+27.10.2026 08:15:00.245 | Info | SETUP CONTEXT CREATED | ID: 6 | Direction: BUY | Active: 1 | Pending: 0
+27.10.2026 08:20:00.123 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 08:25:00.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 08:30:00.161 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 08:35:00.146 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 08:40:00.932 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 08:45:01.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 08:46:05.585 | Info | SETUP INVALIDATED IMMEDIATELY ON TICK | ID: 6 | Extreme: 52377,02 | Bid: 52376,02
+27.10.2026 08:50:00.406 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 08:55:03.592 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 09:00:00.157 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 09:00:00.157 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 09:05:00.416 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 09:10:00.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 09:15:00.154 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 09:15:00.154 | Info | BEARISH MAJOR SWING CANDIDATE | Pivot time: 2026-10-27 08:00 | Pivot high: 52482,02 | Sweep candle: 2026-10-27 09:00
+27.10.2026 09:15:00.154 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 52482,02 | Key: MajorSwing|639286848000000000|52482,02
+27.10.2026 09:15:00.154 | Info | SWEEP REJECTED BY PREMIUM / DISCOUNT.
+27.10.2026 09:15:00.154 | Info | Price: 52479,02; EQ: 52537,96; Direction: SELL
+27.10.2026 09:20:00.167 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 09:25:01.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 09:30:00.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 09:35:01.157 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 09:40:00.892 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 09:45:00.153 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 09:50:00.153 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 09:55:00.502 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 10:00:00.382 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 10:00:00.382 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 10:05:00.567 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 10:10:00.943 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 10:15:00.273 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 10:20:00.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 10:25:00.026 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 10:30:01.368 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 10:35:00.143 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 10:40:00.090 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 10:45:00.357 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 10:50:00.189 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 10:55:00.159 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 11:00:00.084 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 11:00:00.084 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 11:05:00.319 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 11:10:00.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 11:15:00.169 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 11:20:00.256 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 11:25:00.483 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 11:30:01.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 11:35:00.011 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 11:40:00.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 11:45:00.221 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 11:50:00.092 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 11:55:00.061 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 12:00:00.119 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 12:00:00.119 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 12:05:01.197 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 12:10:01.379 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 12:15:00.164 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 12:20:00.429 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 12:25:00.296 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 12:30:00.305 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 12:35:00.096 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 12:40:00.100 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 12:45:00.233 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 12:50:00.100 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 12:55:00.485 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 52537,96
+27.10.2026 13:00:00.323 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 13:00:00.323 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 13:05:00.163 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 13:10:00.256 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 13:15:00.167 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 13:20:00.360 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 13:25:00.116 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 13:30:00.222 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 13:30:00.222 | Info | BULLISH MAJOR SWING CANDIDATE | Pivot time: 2026-10-27 10:00 | Pivot low: 52396,02 | Sweep candle: 2026-10-27 13:15
+27.10.2026 13:30:00.222 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 52396,02 | Key: MajorSwing|639286920000000000|52396,02
+27.10.2026 13:30:00.222 | Info | SWEEP REJECTED BY PREMIUM / DISCOUNT.
+27.10.2026 13:30:00.222 | Info | Price: 52420,02; EQ: 52374,02; Direction: BUY
+27.10.2026 13:35:00.096 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 13:40:00.226 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 13:45:00.237 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 13:45:00.237 | Info | BULLISH MAJOR SWING CANDIDATE | Pivot time: 2026-10-27 08:45 | Pivot low: 52374,02 | Sweep candle: 2026-10-27 13:30
+27.10.2026 13:45:00.237 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 52374,02 | Key: MajorSwing|639286875000000000|52374,02
+27.10.2026 13:45:00.237 | Info | SWEEP REJECTED BY PREMIUM / DISCOUNT.
+27.10.2026 13:45:00.237 | Info | Price: 52379,02; EQ: 52374,02; Direction: BUY
+27.10.2026 13:50:00.224 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 13:55:00.060 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 14:00:00.162 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 14:00:00.162 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 14:00:00.162 | Info | BULLISH MAJOR SWING CANDIDATE | Pivot time: 2026-10-26 23:00 | Pivot low: 52312,85 | Sweep candle: 2026-10-27 13:45
+27.10.2026 14:00:00.162 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 52312,85 | Key: MajorSwing|639286524000000000|52312,85
+27.10.2026 14:00:00.162 | Info | ========================================
+27.10.2026 14:00:00.162 | Info | BULLISH LIQUIDITY SWEEP ACCEPTED
+27.10.2026 14:00:00.162 | Info | Source: MajorSwing
+27.10.2026 14:00:00.162 | Info | Level: 52312,85
+27.10.2026 14:00:00.162 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2026-10-26 23:00 | Pivot price: 52312,85
+27.10.2026 14:00:00.162 | Info | Sweep candle time (M15 UTC): 2026-10-27 13:45
+27.10.2026 14:00:00.162 | Info | Sweep candle Open / High / Low / Close: 52381,02 / 52445,02 / 52298,02 / 52324,02
+27.10.2026 14:00:00.162 | Info | Previous M15 close: 52379,02
+27.10.2026 14:00:00.162 | Info | Sweep extreme used for SL: 52298,02
+27.10.2026 14:00:00.162 | Info | H4 Bias: Bearish
+27.10.2026 14:00:00.162 | Info | H1 Bias: Bullish
+27.10.2026 14:00:00.162 | Info | H4 Range: 52079,02 - 52669,02
+27.10.2026 14:00:00.162 | Info | Equilibrium: 52374,02
+27.10.2026 14:00:00.162 | Info | M15 time: 27.10.2026 13:45:00
+27.10.2026 14:00:00.162 | Info | ========================================
+27.10.2026 14:00:00.162 | Info | SETUP CONTEXT CREATED | ID: 7 | Direction: BUY | Active: 1 | Pending: 0
+27.10.2026 14:02:10.000 | Info | SETUP INVALIDATED IMMEDIATELY ON TICK | ID: 7 | Extreme: 52298,02 | Bid: 52297,02
+27.10.2026 14:05:00.122 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 14:10:00.467 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 14:15:00.192 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 14:20:00.070 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 14:25:00.161 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 14:30:00.139 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 14:35:00.398 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 14:40:00.104 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 14:45:00.277 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 14:50:00.408 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 14:55:00.664 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 15:00:00.169 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 15:00:00.169 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 15:05:00.636 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 15:10:00.166 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 15:15:00.355 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 15:20:00.173 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 15:25:00.510 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 15:30:00.211 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 15:35:00.080 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 15:40:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 15:45:00.304 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 15:50:00.153 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 15:55:00.151 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 16:00:00.158 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 16:00:00.158 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 16:05:00.340 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 16:10:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 16:15:00.012 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 16:20:01.371 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 16:25:00.548 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 16:30:00.359 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 16:35:01.795 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 16:40:00.026 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 16:45:00.539 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 16:50:00.127 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 16:55:00.873 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 17:00:00.151 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 17:00:00.151 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 17:05:00.047 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 17:10:00.315 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 17:15:00.056 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 17:20:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 17:25:00.752 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 17:30:00.780 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 17:35:00.774 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 17:40:00.251 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 17:45:01.697 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 17:50:00.266 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 17:55:00.395 | Info | MARKET CONTEXT | H4: Bearish | H1: Bullish | EQ: 52374,02
+27.10.2026 18:00:00.164 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 18:00:00.164 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 18:05:00.069 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 18:10:01.088 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 18:15:00.805 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 18:20:00.156 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 18:25:00.397 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 18:30:01.876 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 18:35:03.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 18:40:00.840 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 18:45:02.604 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 18:50:00.119 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 18:55:02.507 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 19:00:00.219 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 19:00:00.219 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 19:05:00.090 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 19:10:01.571 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 19:15:02.352 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 19:20:00.798 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 19:25:00.196 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 19:30:00.220 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 19:35:00.153 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 19:40:00.157 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 19:45:00.452 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 19:50:00.061 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 19:55:00.154 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 20:00:00.079 | Info | MARKET CONTEXT | H4: Bearish | H1: Bearish | EQ: 52374,02
+27.10.2026 22:00:45.008 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 22:00:47.151 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:00:47.151 | Info | Spread: 10,90; maximum: 8,00
+27.10.2026 22:00:47.151 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:00:49.252 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:01:09.517 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:01:09.517 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:01:09.517 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:01:11.725 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:01:11.925 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:01:11.925 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:01:11.925 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:01:12.299 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:01:13.445 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:01:13.445 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:01:13.445 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:01:15.477 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:01:15.676 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:01:15.676 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:01:15.676 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:01:17.628 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:02:08.617 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:02:08.617 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:02:08.617 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:02:10.001 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:02:10.526 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:02:10.526 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:02:10.526 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:02:10.727 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:02:14.000 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:02:14.000 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:02:14.000 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:02:15.306 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:02:26.166 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:02:26.166 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:02:26.166 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:02:27.000 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:02:36.516 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:02:36.516 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:02:36.516 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:02:37.000 | Info | SPREAD NORMALIZED: 4,90 pips
+27.10.2026 22:02:40.298 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:02:40.298 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:02:40.298 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:02:40.498 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:02:41.289 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:02:41.289 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:02:41.289 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:02:42.000 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:02:43.516 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:02:43.516 | Info | Spread: 12,90; maximum: 8,00
+27.10.2026 22:02:43.516 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:02:43.850 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:02:44.012 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:02:44.012 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:02:44.012 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:02:45.000 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:02:46.533 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:02:46.533 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:02:46.533 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:02:46.935 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:03:03.365 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:03:03.365 | Info | Spread: 10,90; maximum: 8,00
+27.10.2026 22:03:03.365 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:03:03.568 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:03:08.980 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:03:08.980 | Info | Spread: 12,90; maximum: 8,00
+27.10.2026 22:03:08.980 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:03:09.180 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:03:14.077 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:03:14.077 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:03:14.077 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:03:14.350 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:03:14.582 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:03:14.582 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:03:14.582 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:03:14.862 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:03:15.549 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:03:15.549 | Info | Spread: 10,90; maximum: 8,00
+27.10.2026 22:03:15.549 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:03:15.757 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:03:16.173 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:03:16.173 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:03:16.173 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:03:16.409 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:03:54.443 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:03:54.443 | Info | Spread: 12,90; maximum: 8,00
+27.10.2026 22:03:54.443 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:03:54.644 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:04:09.365 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:04:09.365 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:04:09.365 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:04:09.584 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:04:11.690 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:04:11.690 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:04:11.690 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:04:12.728 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:04:16.629 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:04:16.629 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:04:16.629 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:04:16.911 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:04:18.000 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:04:18.000 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:04:18.000 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:04:18.440 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:04:19.788 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:04:19.788 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:04:19.788 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:04:20.252 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:05:04.000 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:05:04.000 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:05:04.000 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:05:04.623 | Info | SPREAD NORMALIZED: 4,90 pips
+27.10.2026 22:05:05.266 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:05:05.266 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:05:05.266 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:05:05.467 | Info | SPREAD NORMALIZED: 4,90 pips
+27.10.2026 22:07:47.053 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:07:47.053 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:07:47.053 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:07:48.000 | Info | SPREAD NORMALIZED: 4,90 pips
+27.10.2026 22:08:31.653 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:08:31.653 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:08:31.653 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:08:32.487 | Info | SPREAD NORMALIZED: 4,90 pips
+27.10.2026 22:08:33.405 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:08:33.405 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:08:33.405 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:08:33.605 | Info | SPREAD NORMALIZED: 4,90 pips
+27.10.2026 22:08:34.884 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:08:34.884 | Info | Spread: 10,90; maximum: 8,00
+27.10.2026 22:08:34.884 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:08:35.582 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:08:46.932 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:08:46.932 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:08:46.932 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:08:47.154 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:08:47.606 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:08:47.606 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:08:47.606 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:08:49.001 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:08:55.406 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:08:55.406 | Info | Spread: 10,90; maximum: 8,00
+27.10.2026 22:08:55.406 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:08:56.000 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:08:56.664 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:08:56.664 | Info | Spread: 10,90; maximum: 8,00
+27.10.2026 22:08:56.664 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:08:57.209 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:09:09.582 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:09:09.582 | Info | Spread: 10,90; maximum: 8,00
+27.10.2026 22:09:09.582 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:09:34.540 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:10:01.332 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:10:01.332 | Info | Spread: 12,90; maximum: 8,00
+27.10.2026 22:10:01.332 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:10:05.000 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:10:06.732 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:10:06.732 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:10:06.732 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:10:07.496 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:10:10.284 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:10:10.284 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:10:10.284 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:10:11.000 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:10:49.175 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:10:49.175 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:10:49.175 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:10:53.538 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:10:56.701 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:10:56.701 | Info | Spread: 12,90; maximum: 8,00
+27.10.2026 22:10:56.701 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:10:57.353 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:11:00.872 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:11:00.872 | Info | Spread: 12,90; maximum: 8,00
+27.10.2026 22:11:00.872 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:11:01.073 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:11:10.358 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:11:10.358 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:11:10.358 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:11:11.001 | Info | SPREAD NORMALIZED: 4,90 pips
+27.10.2026 22:11:21.201 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:11:21.201 | Info | Spread: 10,90; maximum: 8,00
+27.10.2026 22:11:21.201 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:11:21.715 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:11:27.089 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:11:27.089 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:11:27.089 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:11:29.933 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:11:30.906 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:11:30.906 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:11:30.906 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:11:31.184 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:11:34.094 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:11:34.094 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:11:34.094 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:11:35.001 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:11:36.899 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:11:36.899 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:11:36.899 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:11:37.099 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:11:38.000 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:11:38.000 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:11:38.000 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:11:39.362 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:12:08.319 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:12:08.319 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:12:08.319 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:12:09.000 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:12:10.862 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:12:10.862 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:12:10.862 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:12:11.063 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:12:24.554 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:12:24.554 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:12:24.554 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:12:25.959 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:12:33.160 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:12:33.160 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:12:33.160 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:12:35.809 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:12:40.512 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:12:40.512 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:12:40.512 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:12:41.582 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:00.001 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:00.001 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:00.001 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:00.967 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:01.479 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:01.479 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:01.479 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:02.106 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:03.354 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:03.354 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:03.354 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:03.563 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:04.533 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:04.533 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:04.533 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:04.986 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:13:06.946 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:06.946 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:06.946 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:07.197 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:08.987 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:08.987 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:08.987 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:09.199 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:10.000 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:10.000 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:10.000 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:11.330 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:13.219 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:13.219 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:13.219 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:15.564 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:16.000 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:16.000 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:16.000 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:18.159 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:18.309 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:18.309 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:18.309 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:19.655 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:20.007 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:20.007 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:20.007 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:20.367 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:20.572 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:20.572 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:20.572 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:25.722 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:25.924 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:25.924 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:25.924 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:27.062 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:27.263 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:27.263 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:27.263 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:31.580 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:33.000 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:33.000 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:33.000 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:34.960 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:35.158 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:35.158 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:35.158 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:39.000 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:41.364 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:41.364 | Info | Spread: 10,90; maximum: 8,00
+27.10.2026 22:13:41.364 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:45.001 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:45.238 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:45.238 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:45.238 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:46.001 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:46.295 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:46.295 | Info | Spread: 10,90; maximum: 8,00
+27.10.2026 22:13:46.295 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:46.978 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:53.000 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:53.000 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:53.000 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:53.203 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:13:53.596 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:13:53.596 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:13:53.596 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:13:54.431 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:14:07.163 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:14:07.163 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:14:07.163 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:14:08.000 | Info | SPREAD NORMALIZED: 2,90 pips
+27.10.2026 22:14:30.911 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:14:30.911 | Info | Spread: 10,90; maximum: 8,00
+27.10.2026 22:14:30.911 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:14:31.112 | Info | SPREAD NORMALIZED: 4,90 pips
+27.10.2026 22:14:47.623 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:14:47.623 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:14:47.623 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:14:47.899 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:15:00.914 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:15:00.914 | Info | Spread: 12,90; maximum: 8,00
+27.10.2026 22:15:00.914 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:15:01.147 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:15:06.734 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:15:06.734 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:15:06.734 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:15:07.000 | Info | SPREAD NORMALIZED: 4,90 pips
+27.10.2026 22:15:53.255 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:15:53.255 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:15:53.255 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:15:53.455 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:16:22.143 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:16:22.143 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:16:22.143 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:16:23.000 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:17:00.158 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:17:00.158 | Info | Spread: 12,90; maximum: 8,00
+27.10.2026 22:17:00.158 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:17:00.571 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:17:04.141 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:17:04.141 | Info | Spread: 10,90; maximum: 8,00
+27.10.2026 22:17:04.141 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:17:04.958 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:17:18.099 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:17:18.099 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:17:18.099 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:17:28.926 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:17:29.126 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:17:29.126 | Info | Spread: 10,90; maximum: 8,00
+27.10.2026 22:17:29.126 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:17:30.348 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:17:32.036 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:17:32.036 | Info | Spread: 10,90; maximum: 8,00
+27.10.2026 22:17:32.036 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:17:35.162 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:17:35.411 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:17:35.411 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:17:35.411 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:17:36.378 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:17:37.001 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:17:37.001 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:17:37.001 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:17:41.577 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:17:49.198 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:17:49.198 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:17:49.198 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:17:49.399 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:17:50.797 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:17:50.797 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:17:50.797 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:17:50.998 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:17:51.360 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:17:51.360 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:17:51.360 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:17:51.561 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:17:56.630 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:17:56.630 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:17:56.630 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:17:56.831 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:18:08.535 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:18:08.535 | Info | Spread: 10,90; maximum: 8,00
+27.10.2026 22:18:08.535 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:18:09.709 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:18:18.281 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:18:18.281 | Info | Spread: 14,90; maximum: 8,00
+27.10.2026 22:18:18.281 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:18:18.606 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:18:30.339 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:18:30.339 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:18:30.339 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:18:30.808 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:18:31.000 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:18:31.000 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:18:31.000 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:18:32.284 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:18:35.201 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:18:35.201 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:18:35.201 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:18:35.908 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:18:40.303 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:18:40.303 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:18:40.303 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:18:41.528 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:18:43.025 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:18:43.025 | Info | Spread: 12,90; maximum: 8,00
+27.10.2026 22:18:43.025 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:18:44.614 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:18:46.675 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:18:46.675 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:18:46.675 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:18:46.876 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:18:48.000 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:18:48.000 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:18:48.000 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:18:49.616 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:18:50.000 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:18:50.000 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:18:50.000 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:18:53.330 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:18:55.767 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:18:55.767 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:18:55.767 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:20:16.907 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:24:09.723 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:24:09.723 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:24:09.723 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:24:10.325 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:28:50.891 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:28:50.891 | Info | Spread: 10,90; maximum: 8,00
+27.10.2026 22:28:50.891 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:28:51.091 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:28:55.802 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:28:55.802 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:28:55.802 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:28:56.000 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:29:01.055 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:29:01.055 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:29:01.055 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:29:05.184 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:29:07.268 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:29:07.268 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:29:07.268 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:29:08.000 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:29:15.647 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:29:15.647 | Info | Spread: 12,90; maximum: 8,00
+27.10.2026 22:29:15.647 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:29:16.000 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:29:24.398 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:29:24.398 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:29:24.398 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:29:24.598 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:29:53.570 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:29:53.570 | Info | Spread: 10,90; maximum: 8,00
+27.10.2026 22:29:53.570 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:29:54.001 | Info | SPREAD NORMALIZED: 5,90 pips
+27.10.2026 22:29:56.475 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:29:56.475 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:29:56.475 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:29:56.681 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 22:29:57.609 | Info | SPREAD PROTECTION ACTIVATED
+27.10.2026 22:29:57.609 | Info | Spread: 8,90; maximum: 8,00
+27.10.2026 22:29:57.609 | Info | New entries blocked. Open positions are not closed.
+27.10.2026 22:29:57.789 | Info | SPREAD NORMALIZED: 6,90 pips
+27.10.2026 23:00:00.000 | Info | MARKET CONTEXT | H4: Bearish | H1: Neutral | EQ: 52374,02
+27.10.2026 23:59:59.733 | Info | ========================================
+27.10.2026 23:59:59.733 | Info | ICT BALANCED v2.0 DIAGNOSTICS SUMMARY
+27.10.2026 23:59:59.733 | Info | Sweeps detected: 12
+27.10.2026 23:59:59.733 | Info | Sweeps accepted: 7
+27.10.2026 23:59:59.733 | Info | Bias rejected at sweep: 0
+27.10.2026 23:59:59.733 | Info | Bias rejected after sweep: 0
+27.10.2026 23:59:59.733 | Info | Pending orders cancelled by bias: 0
+27.10.2026 23:59:59.733 | Info | Premium/Discount rejected: 5
+27.10.2026 23:59:59.733 | Info | MSS confirmed: 2
+27.10.2026 23:59:59.733 | Info | FVG detected: 0
+27.10.2026 23:59:59.733 | Info | FVG rejected: 0
+27.10.2026 23:59:59.733 | Info | OB rejected: 0
+27.10.2026 23:59:59.733 | Info | OB geometry rejected: 0
+27.10.2026 23:59:59.733 | Info | Mitigated OB rejected: 0
+27.10.2026 23:59:59.733 | Info | Orders placed: 2
+27.10.2026 23:59:59.733 | Info | Orders failed: 0
+27.10.2026 23:59:59.733 | Info | Pending orders replaced: 0
+27.10.2026 23:59:59.733 | Info | Pending replacement failures: 0
+27.10.2026 23:59:59.733 | Info | ----------------------------------------
+27.10.2026 23:59:59.733 | Info | Liquidity targets selected: 0
+27.10.2026 23:59:59.733 | Info | Fallback RR targets: 2
+27.10.2026 23:59:59.733 | Info | Break-even activations: 2
+27.10.2026 23:59:59.733 | Info | Trailing stop updates: 0
+27.10.2026 23:59:59.733 | Info | ========================================
+27/10/2026 23:59:59.733 | Info | CBot instance [US30ICTNEWVERSION, #US30, m5] stopped.
