@@ -4588,4 +4588,3 @@ namespace cAlgo.Robots
         }
     }
 }
-```[cite: 10]
