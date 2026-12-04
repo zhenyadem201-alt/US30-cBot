@@ -47,25 +47,6 @@ namespace cAlgo.Robots
         [Parameter("Risk % of Equity", DefaultValue = 1.0, MinValue = 0.1, MaxValue = 10.0)]
         public double RiskPercent { get; set; }
 
-        // POSITION ADD-ON
-        [Parameter("Enable Position Add-On", DefaultValue = true)]
-        public bool EnablePositionAddOn { get; set; }
-
-        [Parameter("Add-On Risk (%)", DefaultValue = 2.0, MinValue = 0.1, MaxValue = 10.0)]
-        public double AddOnRiskPercent { get; set; }
-
-        [Parameter("Add-On Swing Strength", DefaultValue = 1, MinValue = 1, MaxValue = 5)]
-        public int AddOnSwingStrength { get; set; }
-
-        [Parameter("Add-On Lookback (M5 Bars)", DefaultValue = 24, MinValue = 5, MaxValue = 200)]
-        public int AddOnLookback { get; set; }
-
-        [Parameter("Add-On Breakout Buffer (Pips)", DefaultValue = 2, MinValue = 0)]
-        public double AddOnBreakoutBufferPips { get; set; }
-
-        [Parameter("Add-On Stop Buffer (Pips)", DefaultValue = 10, MinValue = 0)]
-        public double AddOnStopBufferPips { get; set; }
-
         [Parameter("Slippage Buffer (Pips)", DefaultValue = 5, MinValue = 0)]
         public double SlippageBufferPips { get; set; }
 
@@ -433,8 +414,8 @@ namespace cAlgo.Robots
         private int _ordersPlaced;
         private int _ordersFailed;
 
-        private int _pendingOrdersReplaced;
-        private int _pendingReplacementFailures;
+	private int _pendingOrdersReplaced;
+	private int _pendingReplacementFailures;
 
         private int _liquidityTargetCount;
         private int _fallbackTargetCount;
@@ -450,18 +431,6 @@ namespace cAlgo.Robots
 
         private readonly Dictionary<int, PositionManagementState>
             _positionStates = new Dictionary<int, PositionManagementState>();
-
-        private readonly HashSet<int> _addOnParentsUsed =
-            new HashSet<int>();
-
-        private readonly Dictionary<int, double> _initialParentVolumes =
-            new Dictionary<int, double>();
-
-        private const string AddOnParentsStorageKey =
-            "US30 AddOn Parents Used";
-
-        private const string InitialParentVolumesStorageKey =
-            "US30 Initial Parent Volumes";
 
         // Runtime equity guards. The peak-equity reference is initialized when
         // this cBot starts; it is intentionally not represented as persistent
@@ -492,10 +461,6 @@ namespace cAlgo.Robots
             _riskDayUtc = Server.Time.Date;
             _dayStartEquity = Account.Equity;
             _peakEquitySinceStart = Account.Equity;
-            LoadAddOnParentsUsed();
-            LoadInitialParentVolumes();
-
-            Positions.Opened += OnPositionOpened;
 
             _htf = MarketData.GetBars(TimeFrame.Minute15, SymbolName);
             _h1 = MarketData.GetBars(TimeFrame.Hour, SymbolName);
@@ -556,26 +521,6 @@ namespace cAlgo.Robots
             ManageOpenPositions();
         }
 
-        private void OnPositionOpened(PositionOpenedEventArgs args)
-        {
-            var position = args.Position;
-
-            // Сохраняем только основную позицию.
-            if (position.SymbolName != SymbolName ||
-                position.Label != BotLabel)
-                return;
-
-            _initialParentVolumes[position.Id] =
-                position.VolumeInUnits;
-
-            SaveInitialParentVolumes();
-
-            Print(
-                "ADD-ON INITIAL VOLUME SAVED | Parent={0} | Volume={1}",
-                position.Id,
-                position.VolumeInUnits);
-        }
-
         protected override void OnStop()
         {
             Print("========================================");
@@ -594,109 +539,14 @@ namespace cAlgo.Robots
             Print("Mitigated OB rejected: {0}", _mitigatedObRejected);
             Print("Orders placed: {0}", _ordersPlaced);
             Print("Orders failed: {0}", _ordersFailed);
-            Print("Pending orders replaced: {0}", _pendingOrdersReplaced);
-            Print("Pending replacement failures: {0}", _pendingReplacementFailures);
+Print("Pending orders replaced: {0}", _pendingOrdersReplaced);
+Print("Pending replacement failures: {0}", _pendingReplacementFailures);
             Print("----------------------------------------");
             Print("Liquidity targets selected: {0}", _liquidityTargetCount);
             Print("Fallback RR targets: {0}", _fallbackTargetCount);
             Print("Break-even activations: {0}", _breakEvenCount);
             Print("Trailing stop updates: {0}", _trailingStopCount);
             Print("========================================");
-        }
-
-        // ============================================================
-        // POSITION ADD-ON: PERSISTENT STATE
-        // ============================================================
-
-        private void LoadAddOnParentsUsed()
-        {
-            string saved = LocalStorage.GetString(
-                AddOnParentsStorageKey,
-                LocalStorageScope.Instance);
-
-            if (string.IsNullOrWhiteSpace(saved))
-                return;
-
-            foreach (string item in saved.Split(','))
-            {
-                if (int.TryParse(item, out int parentId))
-                    _addOnParentsUsed.Add(parentId);
-            }
-
-            Print(
-                "ADD-ON STATE RESTORED | Used parents: {0}",
-                _addOnParentsUsed.Count);
-        }
-
-        private void SaveAddOnParentsUsed()
-        {
-            string saved = string.Join(
-                ",",
-                _addOnParentsUsed.Select(id => id.ToString()).ToArray());
-
-            LocalStorage.SetString(
-                AddOnParentsStorageKey,
-                saved,
-                LocalStorageScope.Instance);
-
-            LocalStorage.Flush(LocalStorageScope.Instance);
-
-            Print(
-                "ADD-ON STATE SAVED | Used parents: {0}",
-                _addOnParentsUsed.Count);
-        }
-
-        private void LoadInitialParentVolumes()
-        {
-            string saved = LocalStorage.GetString(
-                InitialParentVolumesStorageKey,
-                LocalStorageScope.Instance);
-
-            if (string.IsNullOrWhiteSpace(saved))
-                return;
-
-            foreach (string item in saved.Split(';'))
-            {
-                string[] parts = item.Split(':');
-
-                if (parts.Length != 2)
-                    continue;
-
-                if (int.TryParse(parts[0], out int parentId) &&
-                    double.TryParse(
-                        parts[1],
-                        System.Globalization.NumberStyles.Float,
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        out double initialVolume) &&
-                    initialVolume > 0)
-                {
-                    _initialParentVolumes[parentId] = initialVolume;
-                }
-            }
-
-            Print(
-                "ADD-ON INITIAL VOLUMES RESTORED | Count={0}",
-                _initialParentVolumes.Count);
-        }
-
-        private void SaveInitialParentVolumes()
-        {
-            string saved = string.Join(
-                ";",
-                _initialParentVolumes.Select(
-                    item =>
-                        item.Key.ToString() + ":" +
-                        item.Value.ToString(
-                            "R",
-                            System.Globalization.CultureInfo.InvariantCulture))
-                    .ToArray());
-
-            LocalStorage.SetString(
-                InitialParentVolumesStorageKey,
-                saved,
-                LocalStorageScope.Instance);
-
-            LocalStorage.Flush(LocalStorageScope.Instance);
         }
 
         // ON TICK
@@ -772,8 +622,7 @@ namespace cAlgo.Robots
         {
             var unprotectedPositions = Positions
                 .Where(position => position.SymbolName == SymbolName &&
-                    IsBotPositionLabel(position.Label) &&
-                    !position.StopLoss.HasValue)
+                    position.Label == BotLabel && !position.StopLoss.HasValue)
                 .ToArray();
 
             foreach (var position in unprotectedPositions)
@@ -835,65 +684,40 @@ namespace cAlgo.Robots
         // ON BAR
         protected override void OnBar()
         {
-            // 1. Защита капитала всегда выполняется первой.
             if (EnforceEquityProtection())
                 return;
-
-            // 2. Не открываем Add-On в выходные.
             if (IsWeekendProtectionActive())
             {
                 EnforceWeekendProtection();
                 return;
             }
-
-            // 3. Соблюдаем торговое время.
             if (!IsWithinTradingHours())
                 return;
-
-            // 4. Не открываем Add-On при чрезмерном спреде.
             if (IsSpreadTooHigh())
             {
                 EnforceSpreadProtection();
                 return;
             }
-
-            // 5. Проверяем достаточное количество свечей M5.
-            if (Bars.Count < LtfLookback + AverageBodyPeriod + 3)
+            if (_htf == null || _h1 == null || _h4 == null)
+                return;
+            if (_htf.Count < HtfLookback + SwingStrength + 3 ||
+                _h1.Count < H1StructureLookback + H1SwingStrength + 3 ||
+                _h4.Count < Math.Max(H4StructureLookback, PdRangeLookback) + H4SwingStrength + 3 ||
+                Bars.Count < LtfLookback + AverageBodyPeriod + 3)
                 return;
 
             int ltfIndex = Bars.Count - 2;
-
-            if (ltfIndex < 0)
-                return;
-
-            // 6. Не обрабатываем одну и ту же закрытую свечу повторно.
-            DateTime currentLtfTime = Bars.OpenTimes[ltfIndex];
-
-            if (currentLtfTime == _lastLtfBarTime)
-                return;
-
-            _lastLtfBarTime = currentLtfTime;
-            _diagnosticBars++;
-
-            // 7. Add-On проверяется независимо от готовности H1/H4/M15.
-            ProcessPositionAddOns();
-
-            // 8. Проверяем готовность старших таймфреймов
-            // для основной стратегии.
-            if (_htf == null || _h1 == null || _h4 == null)
-                return;
-
-            if (_htf.Count < HtfLookback + SwingStrength + 3 ||
-                _h1.Count < H1StructureLookback + H1SwingStrength + 3 ||
-                _h4.Count < Math.Max(H4StructureLookback, PdRangeLookback) + H4SwingStrength + 3)
-                return;
-
             int htfIndex = _htf.Count - 2;
             int h1Index = _h1.Count - 2;
             int h4Index = _h4.Count - 2;
-
-            if (htfIndex < 0 || h1Index < 0 || h4Index < 0)
+            if (ltfIndex < 0 || htfIndex < 0 || h1Index < 0 || h4Index < 0)
                 return;
+
+            DateTime currentLtfTime = Bars.OpenTimes[ltfIndex];
+            if (currentLtfTime == _lastLtfBarTime)
+                return;
+            _lastLtfBarTime = currentLtfTime;
+            _diagnosticBars++;
 
             if (HasOpenPosition())
             {
@@ -1073,8 +897,7 @@ namespace cAlgo.Robots
         private void SyncPositionStopLossReferences()
         {
             var matchingPositions = Positions.Where(position =>
-                position.SymbolName == SymbolName &&
-                IsBotPositionLabel(position.Label)).ToArray();
+                position.SymbolName == SymbolName && position.Label == BotLabel).ToArray();
 
             foreach (var position in matchingPositions)
             {
@@ -1106,9 +929,8 @@ namespace cAlgo.Robots
             foreach (int positionId in _positionExpectedStopLoss.Keys.ToArray())
             {
                 bool stillOpen = Positions.Any(position =>
-                    position.Id == positionId &&
-                    position.SymbolName == SymbolName &&
-                    IsBotPositionLabel(position.Label));
+                    position.Id == positionId && position.SymbolName == SymbolName &&
+                    position.Label == BotLabel);
                 if (!stillOpen)
                     _positionExpectedStopLoss.Remove(positionId);
             }
@@ -1352,8 +1174,8 @@ namespace cAlgo.Robots
             Print("Mitigated OB rejected: {0}", _mitigatedObRejected);
             Print("Orders placed: {0}", _ordersPlaced);
             Print("Orders failed: {0}", _ordersFailed);
-            Print("Pending orders replaced: {0}", _pendingOrdersReplaced);
-            Print("Pending replacement failures: {0}", _pendingReplacementFailures);
+	Print("Pending orders replaced: {0}", _pendingOrdersReplaced);
+	Print("Pending replacement failures: {0}", _pendingReplacementFailures);
 
             Print("Liquidity targets: {0}", _liquidityTargetCount);
             Print("Fallback RR targets: {0}", _fallbackTargetCount);
@@ -1581,16 +1403,16 @@ namespace cAlgo.Robots
         }
 
         // LIQUIDITY LEVELS
-        private struct LiquidityLevel
-        {
-            public double Price;
-            public LiquiditySource Source;
-            public bool Valid;
-            public int PivotIndex;
+       private struct LiquidityLevel
+{
+    public double Price;
+    public LiquiditySource Source;
+    public bool Valid;
+    public int PivotIndex;
 
-            // First M15 candle from which this liquidity level was valid.
-            public int ValidFromIndex;
-        }
+    // First M15 candle from which this liquidity level was valid.
+    public int ValidFromIndex;
+}
 
         private bool GetPreviousDayLevels(int htfIndex, out double pdh, out double pdl)
         {
@@ -1726,44 +1548,44 @@ namespace cAlgo.Robots
             return true;
         }
 
-        // Returns the first candle from which the confirmed Equal High level
-        // became available for trading.
-        private bool FindEqualHighs(
-            int htfIndex,
-            out double level,
-            out int validFromIndex)
+	// Returns the first candle from which the confirmed Equal High level
+// became available for trading.
+private bool FindEqualHighs(
+    int htfIndex,
+    out double level,
+    out int validFromIndex)
+{
+    validFromIndex = -1;
+
+    if (!FindEqualHighs(htfIndex, out level))
+        return false;
+
+    int lastPivot = htfIndex - SwingStrength - 1;
+    int firstPivot = Math.Max(0, lastPivot - EqualLookback);
+
+    double tolerance = EqualTolerancePips * Symbol.PipSize;
+
+    int newestMatchingPivot = -1;
+
+    for (int i = lastPivot; i >= firstPivot; i--)
+    {
+        if (!IsPivotHigh(_htf, i, SwingStrength))
+            continue;
+
+        if (Math.Abs(_htf.HighPrices[i] - level) <= tolerance)
         {
-            validFromIndex = -1;
-
-            if (!FindEqualHighs(htfIndex, out level))
-                return false;
-
-            int lastPivot = htfIndex - SwingStrength - 1;
-            int firstPivot = Math.Max(0, lastPivot - EqualLookback);
-
-            double tolerance = EqualTolerancePips * Symbol.PipSize;
-
-            int newestMatchingPivot = -1;
-
-            for (int i = lastPivot; i >= firstPivot; i--)
-            {
-                if (!IsPivotHigh(_htf, i, SwingStrength))
-                    continue;
-
-                if (Math.Abs(_htf.HighPrices[i] - level) <= tolerance)
-                {
-                    newestMatchingPivot = i;
-                    break;
-                }
-            }
-
-            if (newestMatchingPivot < 0)
-                return false;
-
-            validFromIndex = newestMatchingPivot + SwingStrength + 1;
-
-            return true;
+            newestMatchingPivot = i;
+            break;
         }
+    }
+
+    if (newestMatchingPivot < 0)
+        return false;
+
+    validFromIndex = newestMatchingPivot + SwingStrength + 1;
+
+    return true;
+}
 
         private bool FindEqualLows(int htfIndex, out double level)
         {
@@ -1818,44 +1640,44 @@ namespace cAlgo.Robots
             return true;
         }
 
-        // Returns the first candle from which the confirmed Equal Low level
-        // became available for trading.
-        private bool FindEqualLows(
-            int htfIndex,
-            out double level,
-            out int validFromIndex)
+	// Returns the first candle from which the confirmed Equal Low level
+// became available for trading.
+private bool FindEqualLows(
+    int htfIndex,
+    out double level,
+    out int validFromIndex)
+{
+    validFromIndex = -1;
+
+    if (!FindEqualLows(htfIndex, out level))
+        return false;
+
+    int lastPivot = htfIndex - SwingStrength - 1;
+    int firstPivot = Math.Max(0, lastPivot - EqualLookback);
+
+    double tolerance = EqualTolerancePips * Symbol.PipSize;
+
+    int newestMatchingPivot = -1;
+
+    for (int i = lastPivot; i >= firstPivot; i--)
+    {
+        if (!IsPivotLow(_htf, i, SwingStrength))
+            continue;
+
+        if (Math.Abs(_htf.LowPrices[i] - level) <= tolerance)
         {
-            validFromIndex = -1;
-
-            if (!FindEqualLows(htfIndex, out level))
-                return false;
-
-            int lastPivot = htfIndex - SwingStrength - 1;
-            int firstPivot = Math.Max(0, lastPivot - EqualLookback);
-
-            double tolerance = EqualTolerancePips * Symbol.PipSize;
-
-            int newestMatchingPivot = -1;
-
-            for (int i = lastPivot; i >= firstPivot; i--)
-            {
-                if (!IsPivotLow(_htf, i, SwingStrength))
-                    continue;
-
-                if (Math.Abs(_htf.LowPrices[i] - level) <= tolerance)
-                {
-                    newestMatchingPivot = i;
-                    break;
-                }
-            }
-
-            if (newestMatchingPivot < 0)
-                return false;
-
-            validFromIndex = newestMatchingPivot + SwingStrength + 1;
-
-            return true;
+            newestMatchingPivot = i;
+            break;
         }
+    }
+
+    if (newestMatchingPivot < 0)
+        return false;
+
+    validFromIndex = newestMatchingPivot + SwingStrength + 1;
+
+    return true;
+}
 
         // PIVOT HELPERS
         private bool IsPivotHigh(Bars bars, int index, int strength)
@@ -2173,45 +1995,45 @@ namespace cAlgo.Robots
         {
             return _usedLiquidityLevels.Contains(GetLiquidityLevelKey(level, sweepTime));
         }
+	
+	// Checks whether this liquidity level was breached by an earlier
+// CLOSED M15 candle after the level became valid.
+//
+// Bullish liquidity: a previous Low strictly below the level consumes it.
+// Bearish liquidity: a previous High strictly above the level consumes it.
+//
+// The current candidate sweep candle is deliberately excluded.
+private bool WasLiquidityLevelPreviouslyBreached(
+    LiquidityLevel level,
+    int htfIndex,
+    bool bullish)
+{
+    if (_htf == null)
+        return false;
 
-        // Checks whether this liquidity level was breached by an earlier
-        // CLOSED M15 candle after the level became valid.
-        //
-        // Bullish liquidity: a previous Low strictly below the level consumes it.
-        // Bearish liquidity: a previous High strictly above the level consumes it.
-        //
-        // The current candidate sweep candle is deliberately excluded.
-        private bool WasLiquidityLevelPreviouslyBreached(
-            LiquidityLevel level,
-            int htfIndex,
-            bool bullish)
+    if (level.ValidFromIndex < 0 ||
+        level.ValidFromIndex >= htfIndex)
+        return false;
+
+    if (htfIndex >= _htf.Count)
+        return false;
+
+    for (int i = level.ValidFromIndex; i < htfIndex; i++)
+    {
+        if (bullish)
         {
-            if (_htf == null)
-                return false;
-
-            if (level.ValidFromIndex < 0 ||
-                level.ValidFromIndex >= htfIndex)
-                return false;
-
-            if (htfIndex >= _htf.Count)
-                return false;
-
-            for (int i = level.ValidFromIndex; i < htfIndex; i++)
-            {
-                if (bullish)
-                {
-                    if (_htf.LowPrices[i] < level.Price)
-                        return true;
-                }
-                else
-                {
-                    if (_htf.HighPrices[i] > level.Price)
-                        return true;
-                }
-            }
-
-            return false;
+            if (_htf.LowPrices[i] < level.Price)
+                return true;
         }
+        else
+        {
+            if (_htf.HighPrices[i] > level.Price)
+                return true;
+        }
+    }
+
+    return false;
+}
 
         private void MarkLiquidityLevelUsed(LiquidityLevel level, DateTime sweepTime)
         {
@@ -2222,248 +2044,249 @@ namespace cAlgo.Robots
         }
 
         // LIQUIDITY LEVEL SELECTION
-        private LiquidityLevel GetNearestLiquidityLevel(int htfIndex, bool bullish)
+       private LiquidityLevel GetNearestLiquidityLevel(int htfIndex, bool bullish)
+{
+    LiquidityLevel best = new LiquidityLevel
+    {
+        Valid = false,
+        Price = double.NaN,
+        Source = LiquiditySource.None,
+        PivotIndex = -1,
+        ValidFromIndex = -1
+    };
+
+    double currentPrice = _htf.ClosePrices[htfIndex];
+    double previousClose = _htf.ClosePrices[htfIndex - 1];
+
+    double sweepExtreme = bullish
+        ? _htf.LowPrices[htfIndex]
+        : _htf.HighPrices[htfIndex];
+
+    double bestDistance = double.MaxValue;
+
+    Action<double, LiquiditySource, int, int> consider =
+        (price, source, pivotIndex, validFromIndex) =>
+    {
+        if (double.IsNaN(price) || double.IsInfinity(price))
+            return;
+
+        // The current M15 candle must satisfy the existing
+        // one-candle sweep and reclaim conditions.
+        bool sweptOnThisCandle = bullish
+            ? previousClose > price &&
+              _htf.LowPrices[htfIndex] < price &&
+              currentPrice > price
+            : previousClose < price &&
+              _htf.HighPrices[htfIndex] > price &&
+              currentPrice < price;
+
+        if (!sweptOnThisCandle)
+            return;
+
+        var candidate = new LiquidityLevel
         {
-            LiquidityLevel best = new LiquidityLevel
-            {
-                Valid = false,
-                Price = double.NaN,
-                Source = LiquiditySource.None,
-                PivotIndex = -1,
-                ValidFromIndex = -1
-            };
+            Valid = true,
+            Price = price,
+            Source = source,
+            PivotIndex = pivotIndex,
+            ValidFromIndex = validFromIndex
+        };
 
-            double currentPrice = _htf.ClosePrices[htfIndex];
-            double previousClose = _htf.ClosePrices[htfIndex - 1];
+        // Reject a level if an earlier closed M15 candle
+        // already breached it after it became valid.
+        if (WasLiquidityLevelPreviouslyBreached(
+            candidate, htfIndex, bullish))
+            return;
 
-            double sweepExtreme = bullish
-                ? _htf.LowPrices[htfIndex]
-                : _htf.HighPrices[htfIndex];
+        // Preserve the existing protection against repeated sweeps.
+        if (IsLiquidityLevelUsed(
+            candidate, _htf.OpenTimes[htfIndex]))
+            return;
 
-            double bestDistance = double.MaxValue;
+        bool correctSide = bullish
+            ? currentPrice >= price
+            : currentPrice <= price;
 
-            Action<double, LiquiditySource, int, int> consider =
-                (price, source, pivotIndex, validFromIndex) =>
-            {
-                if (double.IsNaN(price) || double.IsInfinity(price))
-                    return;
+        if (!correctSide)
+            return;
 
-                // The current M15 candle must satisfy the existing
-                // one-candle sweep and reclaim conditions.
-                bool sweptOnThisCandle = bullish
-                    ? previousClose > price &&
-                      _htf.LowPrices[htfIndex] < price &&
-                      currentPrice > price
-                    : previousClose < price &&
-                      _htf.HighPrices[htfIndex] > price &&
-                      currentPrice < price;
+        double distance = Math.Abs(sweepExtreme - price);
 
-                if (!sweptOnThisCandle)
-                    return;
-
-                var candidate = new LiquidityLevel
-                {
-                    Valid = true,
-                    Price = price,
-                    Source = source,
-                    PivotIndex = pivotIndex,
-                    ValidFromIndex = validFromIndex
-                };
-
-                // Reject a level if an earlier closed M15 candle
-                // already breached it after it became valid.
-                if (WasLiquidityLevelPreviouslyBreached(
-                    candidate, htfIndex, bullish))
-                    return;
-
-                // Preserve the existing protection against repeated sweeps.
-                if (IsLiquidityLevelUsed(
-                    candidate, _htf.OpenTimes[htfIndex]))
-                    return;
-
-                bool correctSide = bullish
-                    ? currentPrice >= price
-                    : currentPrice <= price;
-
-                if (!correctSide)
-                    return;
-
-                double distance = Math.Abs(sweepExtreme - price);
-
-                if (distance < bestDistance)
-                {
-                    bestDistance = distance;
-                    best = candidate;
-                }
-            };
-
-            int from = Math.Max(0, htfIndex - HtfLookback);
-            int lastPivot = htfIndex - SwingStrength - 1;
-
-            // MAJOR SWING
-            // Check every confirmed major swing, not only the newest one.
-            // This allows the selector to skip previously consumed levels
-            // and select the next available liquidity pool.
-
-            if (bullish)
-            {
-                for (int i = lastPivot; i >= from; i--)
-                {
-                    if (!IsMajorLow(_htf, i, SwingStrength))
-                        continue;
-
-                    int validFrom = i + SwingStrength + 1;
-
-                    consider(
-                        _htf.LowPrices[i],
-                        LiquiditySource.MajorSwing,
-                        i,
-                        validFrom);
-                }
-            }
-            else
-            {
-                for (int i = lastPivot; i >= from; i--)
-                {
-                    if (!IsMajorHigh(_htf, i, SwingStrength))
-                        continue;
-
-                    int validFrom = i + SwingStrength + 1;
-
-                    consider(
-                        _htf.HighPrices[i],
-                        LiquiditySource.MajorSwing,
-                        i,
-                        validFrom);
-                }
-            }
-
-            // PDH / PDL
-            if (UsePdhPdl)
-            {
-                double pdh, pdl;
-
-                if (GetPreviousDayLevels(htfIndex, out pdh, out pdl))
-                {
-                    DateTime currentDate = _htf.OpenTimes[htfIndex].Date;
-                    int validFrom = -1;
-
-                    for (int i = 0; i <= htfIndex; i++)
-                    {
-                        if (_htf.OpenTimes[i].Date == currentDate)
-                        {
-                            validFrom = i;
-                            break;
-                        }
-                    }
-
-                    if (validFrom >= 0)
-                    {
-                        if (bullish)
-                        {
-                            consider(
-                                pdl,
-                                LiquiditySource.PDL,
-                                -1,
-                                validFrom);
-                        }
-                        else
-                        {
-                            consider(
-                                pdh,
-                                LiquiditySource.PDH,
-                                -1,
-                                validFrom);
-                        }
-                    }
-                }
-            }
-
-            // ASIAN HIGH / LOW
-            if (UseAsianLevels)
-            {
-                double asianHigh, asianLow;
-
-                if (GetAsianLevels(
-                    htfIndex, out asianHigh, out asianLow))
-                {
-                    DateTime currentDate = _htf.OpenTimes[htfIndex].Date;
-
-                    TimeSpan sessionEnd = new TimeSpan(
-                        AsianEndHour,
-                        AsianEndMinute,
-                        0);
-
-                    DateTime endTime = currentDate + sessionEnd;
-                    int validFrom = -1;
-
-                    for (int i = 0; i <= htfIndex; i++)
-                    {
-                        if (_htf.OpenTimes[i].Date == currentDate &&
-                            _htf.OpenTimes[i] >= endTime)
-                        {
-                            validFrom = i;
-                            break;
-                        }
-                    }
-
-                    if (validFrom >= 0)
-                    {
-                        if (bullish)
-                        {
-                            consider(
-                                asianLow,
-                                LiquiditySource.AsianLow,
-                                -1,
-                                validFrom);
-                        }
-                        else
-                        {
-                            consider(
-                                asianHigh,
-                                LiquiditySource.AsianHigh,
-                                -1,
-                                validFrom);
-                        }
-                    }
-                }
-            }
-
-            // EQUAL HIGHS / LOWS
-            if (UseEqualLevels)
-            {
-                double equalHigh, equalLow;
-                int equalHighValidFrom, equalLowValidFrom;
-
-                if (bullish &&
-                    FindEqualLows(
-                        htfIndex,
-                        out equalLow,
-                        out equalLowValidFrom))
-                {
-                    consider(
-                        equalLow,
-                        LiquiditySource.EqualLows,
-                        -1,
-                        equalLowValidFrom);
-                }
-
-                if (!bullish &&
-                    FindEqualHighs(
-                        htfIndex,
-                        out equalHigh,
-                        out equalHighValidFrom))
-                {
-                    consider(
-                        equalHigh,
-                        LiquiditySource.EqualHighs,
-                        -1,
-                        equalHighValidFrom);
-                }
-            }
-
-            return best;
+        if (distance < bestDistance)
+        {
+            bestDistance = distance;
+            best = candidate;
         }
+    };
+
+    int from = Math.Max(0, htfIndex - HtfLookback);
+    int lastPivot = htfIndex - SwingStrength - 1;
+
+    // MAJOR SWING
+    // MAJOR SWING
+// Check every confirmed major swing, not only the newest one.
+// This allows the selector to skip previously consumed levels
+// and select the next available liquidity pool.
+
+if (bullish)
+{
+    for (int i = lastPivot; i >= from; i--)
+    {
+        if (!IsMajorLow(_htf, i, SwingStrength))
+            continue;
+
+        int validFrom = i + SwingStrength + 1;
+
+        consider(
+            _htf.LowPrices[i],
+            LiquiditySource.MajorSwing,
+            i,
+            validFrom);
+    }
+}
+else
+{
+    for (int i = lastPivot; i >= from; i--)
+    {
+        if (!IsMajorHigh(_htf, i, SwingStrength))
+            continue;
+
+        int validFrom = i + SwingStrength + 1;
+
+        consider(
+            _htf.HighPrices[i],
+            LiquiditySource.MajorSwing,
+            i,
+            validFrom);
+    }
+}
+
+    // PDH / PDL
+    if (UsePdhPdl)
+    {
+        double pdh, pdl;
+
+        if (GetPreviousDayLevels(htfIndex, out pdh, out pdl))
+        {
+            DateTime currentDate = _htf.OpenTimes[htfIndex].Date;
+            int validFrom = -1;
+
+            for (int i = 0; i <= htfIndex; i++)
+            {
+                if (_htf.OpenTimes[i].Date == currentDate)
+                {
+                    validFrom = i;
+                    break;
+                }
+            }
+
+            if (validFrom >= 0)
+            {
+                if (bullish)
+                {
+                    consider(
+                        pdl,
+                        LiquiditySource.PDL,
+                        -1,
+                        validFrom);
+                }
+                else
+                {
+                    consider(
+                        pdh,
+                        LiquiditySource.PDH,
+                        -1,
+                        validFrom);
+                }
+            }
+        }
+    }
+
+    // ASIAN HIGH / LOW
+    if (UseAsianLevels)
+    {
+        double asianHigh, asianLow;
+
+        if (GetAsianLevels(
+            htfIndex, out asianHigh, out asianLow))
+        {
+            DateTime currentDate = _htf.OpenTimes[htfIndex].Date;
+
+            TimeSpan sessionEnd = new TimeSpan(
+                AsianEndHour,
+                AsianEndMinute,
+                0);
+
+            DateTime endTime = currentDate + sessionEnd;
+            int validFrom = -1;
+
+            for (int i = 0; i <= htfIndex; i++)
+            {
+                if (_htf.OpenTimes[i].Date == currentDate &&
+                    _htf.OpenTimes[i] >= endTime)
+                {
+                    validFrom = i;
+                    break;
+                }
+            }
+
+            if (validFrom >= 0)
+            {
+                if (bullish)
+                {
+                    consider(
+                        asianLow,
+                        LiquiditySource.AsianLow,
+                        -1,
+                        validFrom);
+                }
+                else
+                {
+                    consider(
+                        asianHigh,
+                        LiquiditySource.AsianHigh,
+                        -1,
+                        validFrom);
+                }
+            }
+        }
+    }
+
+    // EQUAL HIGHS / LOWS
+    if (UseEqualLevels)
+    {
+        double equalHigh, equalLow;
+        int equalHighValidFrom, equalLowValidFrom;
+
+        if (bullish &&
+            FindEqualLows(
+                htfIndex,
+                out equalLow,
+                out equalLowValidFrom))
+        {
+            consider(
+                equalLow,
+                LiquiditySource.EqualLows,
+                -1,
+                equalLowValidFrom);
+        }
+
+        if (!bullish &&
+            FindEqualHighs(
+                htfIndex,
+                out equalHigh,
+                out equalHighValidFrom))
+        {
+            consider(
+                equalHigh,
+                LiquiditySource.EqualHighs,
+                -1,
+                equalHighValidFrom);
+        }
+    }
+
+    return best;
+}
 
         // LIQUIDITY TARGET
         private double GetLiquidityTargetPrice(int direction, double entry, double minimumDistancePips)
@@ -2576,10 +2399,10 @@ namespace cAlgo.Robots
 
             _lastHtfBarTime = htfTime;
 
-            // Open positions block new setups.
-            // Existing pending orders are allowed while searching for a replacement.
-            if (HasOpenPosition())
-                return;
+           // Open positions block new setups.
+// Existing pending orders are allowed while searching for a replacement.
+if (HasOpenPosition())
+    return;
 
             double candleHigh = _htf.HighPrices[htfIndex];
             double candleLow = _htf.LowPrices[htfIndex];
@@ -3388,11 +3211,11 @@ namespace cAlgo.Robots
             }
 
             if (HasOpenPosition())
-            {
-                Print("ORDER BLOCKED: Existing open position.");
-                ResetSetup(true);
-                return;
-            }
+{
+    Print("ORDER BLOCKED: Existing open position.");
+    ResetSetup(true);
+    return;
+}
 
             double entry, stopLoss, stopLossPips;
             double requiredMinimumStopLoss, maximumStopLossPips;
@@ -3605,15 +3428,16 @@ namespace cAlgo.Robots
             }
 
             var result = PlaceLimitOrder(
-                tradeType,
-                SymbolName,
-                volume,
-                entry,
-                BotLabel,
-                stopLoss,
-                takeProfitPrice,
-                ProtectionType.Absolute,
-                expiration);
+    tradeType,
+    SymbolName,
+    volume,
+    entry,
+    BotLabel,
+    stopLoss,
+    takeProfitPrice,
+    ProtectionType.Absolute,
+    expiration);
+               
 
             if (result.IsSuccessful)
             {
@@ -3725,703 +3549,20 @@ namespace cAlgo.Robots
             }
         }
 
-        // ============================================================
-        // POSITION ADD-ON: POSITION LABEL CHECK
-        // ============================================================
-
-        private bool IsBotPositionLabel(string label)
-        {
-            return label == BotLabel ||
-                (!string.IsNullOrEmpty(label) &&
-                 label.StartsWith(
-                     BotLabel + "_ADDON_",
-                     StringComparison.Ordinal));
-        }
-
-        // ============================================================
-        // POSITION ADD-ON: MAIN PROCESS
-        // ============================================================
-
-        private void ProcessPositionAddOns()
-        {
-            if (!EnablePositionAddOn)
-                return;
-
-            Print(
-                "ADD-ON SCAN | Enabled={0} | Bars={1} | Spread={2:F2} | Time={3}",
-                EnablePositionAddOn,
-                Bars.Count,
-                Symbol.Spread / Symbol.PipSize,
-                Server.Time);
-
-            if (Bars.Count < AddOnLookback + AddOnSwingStrength + 5)
-            {
-                Print("ADD-ON BLOCKED | Not enough bars.");
-                return;
-            }
-
-            if (IsWeekendProtectionActive())
-            {
-                Print("ADD-ON BLOCKED | Weekend protection.");
-                return;
-            }
-
-            if (!IsWithinTradingHours())
-            {
-                Print("ADD-ON BLOCKED | Outside trading hours.");
-                return;
-            }
-
-            if (IsSpreadTooHigh())
-            {
-                Print(
-                    "ADD-ON BLOCKED | Spread too high | Spread={0:F2} | Max={1}",
-                    Symbol.Spread / Symbol.PipSize,
-                    MaxSpreadPips);
-
-                return;
-            }
-
-            int lastClosedIndex = Bars.Count - 2;
-
-            if (lastClosedIndex < AddOnSwingStrength + 2)
-                return;
-
-            var parentPositions = Positions
-                .Where(p =>
-                    p.SymbolName == SymbolName &&
-                    p.Label == BotLabel)
-                .ToArray();
-
-            Print(
-                "ADD-ON PARENTS FOUND | Count={0} | Symbol={1} | ExpectedLabel={2}",
-                parentPositions.Length,
-                SymbolName,
-                BotLabel);
-
-            foreach (var parent in parentPositions)
-            {
-                if (_addOnParentsUsed.Contains(parent.Id))
-                {
-                    Print(
-                        "ADD-ON SKIPPED | Already used | Parent={0}",
-                        parent.Id);
-                    continue;
-                }
-
-                string addOnLabel = BotLabel + "_ADDON_" + parent.Id;
-
-                bool addOnAlreadyExists = Positions.Any(p =>
-                    p.SymbolName == SymbolName &&
-                    p.Label == addOnLabel);
-
-                if (addOnAlreadyExists)
-                {
-                    Print(
-                        "ADD-ON SKIPPED | Add-On already exists | Parent={0}",
-                        parent.Id);
-
-                    _addOnParentsUsed.Add(parent.Id);
-                    SaveAddOnParentsUsed();
-                    continue;
-                }
-
-                if (!parent.StopLoss.HasValue)
-                {
-                    Print(
-                        "ADD-ON REJECTED | Parent {0} has no Stop Loss.",
-                        parent.Id);
-                    continue;
-                }
-
-                double breakoutLevel;
-                int pullbackIndex;
-
-                if (!TryGetAddOnBreakout(
-                    parent,
-                    lastClosedIndex,
-                    out breakoutLevel,
-                    out pullbackIndex))
-                {
-                    Print(
-                        "ADD-ON NO SIGNAL | Parent={0} | Direction={1}",
-                        parent.Id,
-                        parent.TradeType);
-
-                    continue;
-                }
-
-                Print(
-                    "ADD-ON BREAKOUT DETECTED | Parent={0} | Level={1} | PullbackIndex={2}",
-                    parent.Id,
-                    breakoutLevel,
-                    pullbackIndex);
-
-                // Calculate independent structural Stop Loss for the Add-On.
-                double commonStopLoss;
-
-                if (parent.TradeType == TradeType.Buy)
-                {
-                    // BUY: Stop Loss below the pullback low.
-                    commonStopLoss =
-                        Bars.LowPrices[pullbackIndex] -
-                        AddOnStopBufferPips * Symbol.PipSize;
-                }
-                else
-                {
-                    // SELL: Stop Loss above the pullback high.
-                    commonStopLoss =
-                        Bars.HighPrices[pullbackIndex] +
-                        AddOnStopBufferPips * Symbol.PipSize;
-                }
-
-                commonStopLoss = NormalizePriceToTick(commonStopLoss);
-
-                // Validate that the SL is still on the correct side
-                // of the current market price.
-                if (parent.TradeType == TradeType.Buy)
-                {
-                    if (commonStopLoss >= Symbol.Bid - Symbol.TickSize)
-                    {
-                        Print(
-                            "ADD-ON REJECTED | BUY SL is not below market | Parent={0} | SL={1} | Bid={2}",
-                            parent.Id,
-                            commonStopLoss,
-                            Symbol.Bid);
-
-                        continue;
-                    }
-                }
-                else
-                {
-                    if (commonStopLoss <= Symbol.Ask + Symbol.TickSize)
-                    {
-                        Print(
-                            "ADD-ON REJECTED | SELL SL is not above market | Parent={0} | SL={1} | Ask={2}",
-                            parent.Id,
-                            commonStopLoss,
-                            Symbol.Ask);
-
-                        continue;
-                    }
-                }
-
-                double entryPrice = parent.TradeType == TradeType.Buy
-                    ? Symbol.Ask
-                    : Symbol.Bid;
-
-                double stopDistancePips =
-                    Math.Abs(entryPrice - commonStopLoss) / Symbol.PipSize;
-
-                if (stopDistancePips <= 0)
-                {
-                    Print(
-                        "ADD-ON REJECTED | Invalid SL distance | Parent={0} | Entry={1} | SL={2} | Distance={3}",
-                        parent.Id,
-                        entryPrice,
-                        commonStopLoss,
-                        stopDistancePips);
-
-                    continue;
-                }
-
-                // ============================================================
-                // ADD-ON: INDEPENDENT RISK-BASED POSITION SIZING
-                // ============================================================
-
-                // Separate risk budget for the Add-On.
-                double addOnRiskAmount =
-                    Account.Equity * AddOnRiskPercent / 100.0;
-
-                // Calculate volume from Add-On risk and its own structural SL.
-                double volume = Symbol.VolumeForFixedRisk(
-                    addOnRiskAmount,
-                    stopDistancePips,
-                    RoundingMode.Down);
-
-                volume = Symbol.NormalizeVolumeInUnits(
-                    volume,
-                    RoundingMode.Down);
-
-                if (volume < Symbol.VolumeInUnitsMin)
-                {
-                    Print(
-                        "ADD-ON REJECTED | Risk-based volume below broker minimum. Parent={0} | RiskAmount={1:F2} | StopPips={2:F1} | Volume={3}",
-                        parent.Id,
-                        addOnRiskAmount,
-                        stopDistancePips,
-                        volume);
-
-                    continue;
-                }
-
-                if (volume > Symbol.VolumeInUnitsMax)
-                {
-                    volume = Symbol.NormalizeVolumeInUnits(
-                        Symbol.VolumeInUnitsMax,
-                        RoundingMode.Down);
-                }
-
-                // Calculate current downside risk of all bot positions.
-                double currentTotalRisk = 0;
-                bool invalidExistingRisk = false;
-
-                var botPositions = Positions
-                    .Where(p =>
-                        p.SymbolName == SymbolName &&
-                        IsBotPositionLabel(p.Label))
-                    .ToArray();
-
-                foreach (var position in botPositions)
-                {
-                    if (!position.StopLoss.HasValue)
-                    {
-                        invalidExistingRisk = true;
-                        break;
-                    }
-
-                    double distancePips;
-
-                    if (position.TradeType == TradeType.Buy)
-                    {
-                        distancePips = Math.Max(
-                            0,
-                            position.EntryPrice - position.StopLoss.Value
-                        ) / Symbol.PipSize;
-                    }
-                    else
-                    {
-                        distancePips = Math.Max(
-                            0,
-                            position.StopLoss.Value - position.EntryPrice
-                        ) / Symbol.PipSize;
-                    }
-
-                    if (distancePips > 0)
-                    {
-                        currentTotalRisk += Symbol.AmountRisked(
-                            position.VolumeInUnits,
-                            distancePips);
-                    }
-                }
-
-                if (invalidExistingRisk)
-                {
-                    Print("ADD-ON REJECTED | Existing position has no Stop Loss.");
-                    continue;
-                }
-
-                // Calculate the actual risk of the proposed Add-On.
-                double proposedRisk = Symbol.AmountRisked(
-                    volume,
-                    stopDistancePips);
-
-                // Combined limit = Main Risk + Add-On Risk.
-                double maximumCombinedRisk =
-                    Account.Equity * (RiskPercent + AddOnRiskPercent) / 100.0;
-
-                if (currentTotalRisk + proposedRisk > maximumCombinedRisk)
-                {
-                    Print(
-                        "ADD-ON REJECTED | Combined risk limit exceeded. Current={0:F2}, AddOn={1:F2}, Combined={2:F2}, Limit={3:F2}",
-                        currentTotalRisk,
-                        proposedRisk,
-                        currentTotalRisk + proposedRisk,
-                        maximumCombinedRisk);
-
-                    continue;
-                }
-
-                Print(
-                    "ADD-ON RISK SIZING | Parent={0} | AddOnRisk={1:F2}% | Volume={2} | SL distance={3:F1} pips | CombinedLimit={4:F2}",
-                    parent.Id,
-                    AddOnRiskPercent,
-                    volume,
-                    stopDistancePips,
-                    maximumCombinedRisk);
-
-                var result = ExecuteMarketOrder(
-                    parent.TradeType,
-                    SymbolName,
-                    volume,
-                    addOnLabel,
-                    stopDistancePips,
-                    null);
-
-                if (!result.IsSuccessful || result.Position == null)
-                {
-                    Print(
-                        "ADD-ON FAILED | Parent={0} | Error={1}",
-                        parent.Id,
-                        result.Error);
-
-                    continue;
-                }
-
-                Position addOnPosition = result.Position;
-
-                var addOnStopResult = ModifyPosition(
-                    addOnPosition,
-                    commonStopLoss,
-                    null,
-                    ProtectionType.Absolute);
-
-                if (!addOnStopResult.IsSuccessful)
-                {
-                    Print(
-                        "ADD-ON SAFETY FAILURE | Could not set SL. Closing Add-On. Parent={0} | AddOn={1} | Error={2}",
-                        parent.Id,
-                        addOnPosition.Id,
-                        addOnStopResult.Error);
-
-                    ClosePosition(addOnPosition);
-                    continue;
-                }
-                // ============================================================
-// ADD-ON: POST-FILL ACTUAL RISK VALIDATION
-// ============================================================
-
-// Calculate actual stop distance using the real execution price.
-double actualStopDistancePips;
-
-if (addOnPosition.TradeType == TradeType.Buy)
-{
-    actualStopDistancePips =
-        (addOnPosition.EntryPrice - commonStopLoss) / Symbol.PipSize;
+	// Checks only open positions belonging to this cBot.
+	private bool HasOpenPosition()
+	{
+    return Positions.Any(position =>
+        position.SymbolName == SymbolName &&
+        position.Label == BotLabel);
 }
-else
-{
-    actualStopDistancePips =
-        (commonStopLoss - addOnPosition.EntryPrice) / Symbol.PipSize;
-}
-
-// Safety check: SL must remain on the correct side of actual entry.
-if (actualStopDistancePips <= 0)
-{
-    Print(
-        "ADD-ON SAFETY CLOSE | Invalid actual SL position. Parent={0} | AddOn={1} | Entry={2} | SL={3}",
-        parent.Id,
-        addOnPosition.Id,
-        addOnPosition.EntryPrice,
-        commonStopLoss);
-
-    var closeResult = ClosePosition(addOnPosition);
-
-    if (!closeResult.IsSuccessful)
-    {
-        Print(
-            "ADD-ON CRITICAL WARNING | Could not close invalid Add-On. Position={0} | Error={1}",
-            addOnPosition.Id,
-            closeResult.Error);
-    }
-
-    continue;
-}
-
-// Calculate actual monetary risk of the Add-On.
-double actualAddOnRisk = Symbol.AmountRisked(
-    addOnPosition.VolumeInUnits,
-    actualStopDistancePips);
-
-// Recalculate the risk of all other open bot positions.
-// Exclude the newly opened Add-On to avoid double counting.
-double actualExistingRisk = 0;
-bool invalidExistingRiskAfterFill = false;
-
-var positionsAfterFill = Positions
-    .Where(p =>
-        p.SymbolName == SymbolName &&
-        IsBotPositionLabel(p.Label) &&
-        p.Id != addOnPosition.Id)
-    .ToArray();
-
-foreach (var position in positionsAfterFill)
-{
-    if (!position.StopLoss.HasValue)
-    {
-        invalidExistingRiskAfterFill = true;
-        break;
-    }
-
-    double distancePips;
-
-    if (position.TradeType == TradeType.Buy)
-    {
-        distancePips = Math.Max(
-            0,
-            position.EntryPrice - position.StopLoss.Value
-        ) / Symbol.PipSize;
-    }
-    else
-    {
-        distancePips = Math.Max(
-            0,
-            position.StopLoss.Value - position.EntryPrice
-        ) / Symbol.PipSize;
-    }
-
-    if (distancePips > 0)
-    {
-        actualExistingRisk += Symbol.AmountRisked(
-            position.VolumeInUnits,
-            distancePips);
-    }
-}
-
-// Recalculate the combined risk limit.
-double actualMaximumCombinedRisk =
-    Account.Equity * (RiskPercent + AddOnRiskPercent) / 100.0;
-
-double actualCombinedRisk =
-    actualExistingRisk + actualAddOnRisk;
-
-// Reject the Add-On if existing positions have invalid protection.
-if (invalidExistingRiskAfterFill)
-{
-    Print(
-        "ADD-ON SAFETY CLOSE | Existing position has no SL after execution. Parent={0} | AddOn={1}",
-        parent.Id,
-        addOnPosition.Id);
-
-    var closeResult = ClosePosition(addOnPosition);
-
-    if (!closeResult.IsSuccessful)
-    {
-        Print(
-            "ADD-ON CRITICAL WARNING | Could not close Add-On. Position={0} | Error={1}",
-            addOnPosition.Id,
-            closeResult.Error);
-    }
-
-    continue;
-}
-
-// Final combined risk validation.
-if (actualCombinedRisk > actualMaximumCombinedRisk)
-{
-    Print(
-        "ADD-ON SAFETY CLOSE | Actual combined risk exceeded limit. Parent={0} | AddOn={1} | ExistingRisk={2:F2} | ActualAddOnRisk={3:F2} | CombinedRisk={4:F2} | MaximumRisk={5:F2}",
-        parent.Id,
-        addOnPosition.Id,
-        actualExistingRisk,
-        actualAddOnRisk,
-        actualCombinedRisk,
-        actualMaximumCombinedRisk);
-
-    var closeResult = ClosePosition(addOnPosition);
-
-    if (!closeResult.IsSuccessful)
-    {
-        Print(
-            "ADD-ON CRITICAL WARNING | Could not close excessive-risk Add-On. Position={0} | Error={1}",
-            addOnPosition.Id,
-            closeResult.Error);
-    }
-
-    continue;
-}
-
-Print(
-    "ADD-ON ACTUAL RISK VERIFIED | Parent={0} | AddOn={1} | ActualRisk={2:F2} | ExistingRisk={3:F2} | CombinedRisk={4:F2} | MaximumRisk={5:F2}",
-    parent.Id,
-    addOnPosition.Id,
-    actualAddOnRisk,
-    actualExistingRisk,
-    actualCombinedRisk,
-    actualMaximumCombinedRisk);
-
-                _positionExpectedStopLoss[addOnPosition.Id] = commonStopLoss;
-
-                _addOnParentsUsed.Add(parent.Id);
-                SaveAddOnParentsUsed();
-
-                Print(
-                    "ADD-ON OPENED | Parent={0} | AddOn={1} | Volume={2} | SL={3} | Breakout={4}",
-                    parent.Id,
-                    addOnPosition.Id,
-                    volume,
-                    commonStopLoss,
-                    breakoutLevel);
-            }
-        }
-
-        // ============================================================
-        // POSITION ADD-ON: BREAKOUT DETECTION
-        // ============================================================
-
-        private bool TryGetAddOnBreakout(
-            Position parent,
-            int lastClosedIndex,
-            out double breakoutLevel,
-            out int pullbackIndex)
-        {
-            breakoutLevel = double.NaN;
-            pullbackIndex = -1;
-
-            if (lastClosedIndex < 2 || AddOnSwingStrength < 1)
-                return false;
-
-            int parentEntryIndex = -1;
-
-            // Find the candle corresponding to the parent position entry time.
-            for (int i = 0; i <= lastClosedIndex; i++)
-            {
-                if (Bars.OpenTimes[i] <= parent.EntryTime)
-                    parentEntryIndex = i;
-                else
-                    break;
-            }
-
-            if (parentEntryIndex < 0)
-                return false;
-
-            int firstIndex = Math.Max(
-                parentEntryIndex + 1,
-                lastClosedIndex - AddOnLookback);
-
-            int lastConfirmedPivot =
-                lastClosedIndex - AddOnSwingStrength;
-
-            if (lastConfirmedPivot <= firstIndex)
-                return false;
-
-            int lastHighIndex = -1;
-            int lastLowIndex = -1;
-
-            // Find the latest chronological High -> Low or Low -> High structure.
-            for (int i = firstIndex; i <= lastConfirmedPivot; i++)
-            {
-                if (parent.TradeType == TradeType.Buy)
-                {
-                    if (IsPivotHigh(Bars, i, AddOnSwingStrength))
-                    {
-                        lastHighIndex = i;
-                        lastLowIndex = -1;
-                    }
-                    else if (
-                        lastHighIndex >= 0 &&
-                        IsPivotLow(Bars, i, AddOnSwingStrength))
-                    {
-                        lastLowIndex = i;
-                    }
-                }
-                else if (parent.TradeType == TradeType.Sell)
-                {
-                    if (IsPivotLow(Bars, i, AddOnSwingStrength))
-                    {
-                        lastLowIndex = i;
-                        lastHighIndex = -1;
-                    }
-                    else if (
-                        lastLowIndex >= 0 &&
-                        IsPivotHigh(Bars, i, AddOnSwingStrength))
-                    {
-                        lastHighIndex = i;
-                    }
-                }
-            }
-
-            // BUY:
-            // A local high forms, price pulls back,
-            // then closes above the local high.
-            if (parent.TradeType == TradeType.Buy)
-            {
-                if (lastHighIndex < 0 || lastLowIndex <= lastHighIndex)
-                    return false;
-
-                double level = Bars.HighPrices[lastHighIndex];
-
-                double breakoutThreshold =
-                    level + AddOnBreakoutBufferPips * Symbol.PipSize;
-
-                double currentClose = Bars.ClosePrices[lastClosedIndex];
-
-                // The breakout must still be valid on the latest closed candle.
-                if (currentClose <= breakoutThreshold)
-                    return false;
-
-                // Search all closed candles after the confirmed pullback.
-                // Do not miss a breakout that happened before pivot confirmation.
-                bool breakoutFound = false;
-
-                for (int i = lastLowIndex + 1; i <= lastClosedIndex; i++)
-                {
-                    double candleClose = Bars.ClosePrices[i];
-
-                    if (candleClose > breakoutThreshold)
-                    {
-                        breakoutFound = true;
-                        break;
-                    }
-                }
-
-                if (!breakoutFound)
-                    return false;
-
-                breakoutLevel = level;
-                pullbackIndex = lastLowIndex;
-
-                return true;
-            }
-
-            // SELL:
-            // A local low forms, price bounces,
-            // then closes below the local low.
-            if (parent.TradeType == TradeType.Sell)
-            {
-                if (lastLowIndex < 0 || lastHighIndex <= lastLowIndex)
-                    return false;
-
-                double level = Bars.LowPrices[lastLowIndex];
-
-                double breakoutThreshold =
-                    level - AddOnBreakoutBufferPips * Symbol.PipSize;
-
-                double currentClose = Bars.ClosePrices[lastClosedIndex];
-
-                if (currentClose >= breakoutThreshold)
-                    return false;
-
-                // Search all closed candles after the confirmed pullback.
-                bool breakoutFound = false;
-
-                for (int i = lastHighIndex + 1; i <= lastClosedIndex; i++)
-                {
-                    double candleClose = Bars.ClosePrices[i];
-
-                    if (candleClose < breakoutThreshold)
-                    {
-                        breakoutFound = true;
-                        break;
-                    }
-                }
-
-                if (!breakoutFound)
-                    return false;
-
-                breakoutLevel = level;
-                pullbackIndex = lastHighIndex;
-
-                return true;
-            }
-
-            return false;
-        }
-
-        // Checks only open positions belonging to this cBot.
-        private bool HasOpenPosition()
-        {
-            return Positions.Any(position =>
-                position.SymbolName == SymbolName &&
-                IsBotPositionLabel(position.Label));
-        }
 
         // EXPOSURE
         private bool HasExposure()
         {
             bool hasPosition = Positions.Any(position =>
                 position.SymbolName == SymbolName &&
-                IsBotPositionLabel(position.Label));
+                position.Label == BotLabel);
 
             bool hasPending = PendingOrders.Any(order =>
                 order.SymbolName == SymbolName &&
@@ -4433,7 +3574,7 @@ Print(
         private void CancelOtherPendingOrdersWhenPositionIsOpen()
         {
             bool hasPosition = Positions.Any(position =>
-                position.SymbolName == SymbolName && IsBotPositionLabel(position.Label));
+                position.SymbolName == SymbolName && position.Label == BotLabel);
             if (!hasPosition)
                 return;
 
@@ -4459,7 +3600,7 @@ Print(
             var positions = Positions
                 .Where(position =>
                     position.SymbolName == SymbolName &&
-                    IsBotPositionLabel(position.Label))
+                    position.Label == BotLabel)
                 .ToArray();
 
             var activeIds = new HashSet<int>(
@@ -4472,65 +3613,14 @@ Print(
             foreach (int id in staleIds)
                 _positionStates.Remove(id);
 
-            // Manage parent positions and add-on positions independently.
             foreach (var position in positions)
-            {
                 ManageSinglePosition(position);
-            }
-
-            // Keep orphan protection, but do not copy the parent's Stop Loss.
-            SyncAddOnStopsWithParent(positions);
 
             bool hasMatchingPendingOrder = PendingOrders.Any(order =>
-                order.SymbolName == SymbolName &&
-                order.Label == BotLabel);
+                order.SymbolName == SymbolName && order.Label == BotLabel);
 
             if (positions.Length == 0 && !hasMatchingPendingOrder)
                 _positionExpectedStopLoss.Clear();
-        }
-
-        private void SyncAddOnStopsWithParent(Position[] positions)
-        {
-            string prefix = BotLabel + "_ADDON_";
-
-            var addOnPositions = positions
-                .Where(p =>
-                    p.Label != null &&
-                    p.Label.StartsWith(prefix, StringComparison.Ordinal))
-                .ToArray();
-
-            foreach (var addOn in addOnPositions)
-            {
-                string parentIdText =
-                    addOn.Label.Substring(prefix.Length);
-
-                int parentId;
-
-                if (!int.TryParse(parentIdText, out parentId))
-                {
-                    Print(
-                        "ADD-ON ERROR | Invalid parent ID. Closing Add-On {0}",
-                        addOn.Id);
-
-                    ClosePosition(addOn);
-                    continue;
-                }
-
-                var parent = positions.FirstOrDefault(p =>
-                    p.Id == parentId &&
-                    p.Label == BotLabel);
-
-                // Close Add-On if its parent no longer exists.
-                if (parent == null)
-                {
-                    Print(
-                        "ADD-ON ORPHANED | Parent {0} not found. Closing Add-On {1}",
-                        parentId,
-                        addOn.Id);
-
-                    ClosePosition(addOn);
-                }
-            }
         }
 
         private void ManageSinglePosition(Position position)
@@ -4581,21 +3671,21 @@ Print(
                 TryMoveToBreakEven(position, state);
             }
 
-            if (EnableSwingTrailing)
-            {
-                if (state != null &&
-                    !state.SwingTrailingStarted &&
-                    currentRR >= TrailingStartAtRR)
-                {
-                    state.SwingTrailingStarted = true;
+           if (EnableSwingTrailing)
+{
+    if (state != null &&
+        !state.SwingTrailingStarted &&
+        currentRR >= TrailingStartAtRR)
+    {
+        state.SwingTrailingStarted = true;
 
-                    Print("SWING TRAILING ACTIVATED | Position={0} | RR={1:F2}",
-                        position.Id, currentRR);
-                }
+        Print("SWING TRAILING ACTIVATED | Position={0} | RR={1:F2}",
+            position.Id, currentRR);
+    }
 
-                if (state != null && state.SwingTrailingStarted)
-                    TrySwingTrailing(position);
-            }
+    if (state != null && state.SwingTrailingStarted)
+        TrySwingTrailing(position);
+}
         }
 
         // BREAK EVEN
@@ -4674,169 +3764,173 @@ Print(
         }
 
         // SWING TRAILING STOP
-        private void TrySwingTrailing(Position position)
+        
+private void TrySwingTrailing(Position position)
+{
+    int strength = TrailingSwingStrength;
+
+    int lastClosed = Bars.Count - 2;
+    int lastConfirmedPivot = lastClosed - strength;
+
+    if (lastConfirmedPivot < strength)
+        return;
+
+    int firstPivot = Math.Max(
+        strength,
+        lastConfirmedPivot - TrailingSwingLookback + 1);
+
+    // Определяем свечу входа в позицию.
+    int entryBarIndex = -1;
+
+    for (int i = Bars.Count - 1; i >= 0; i--)
+    {
+        if (Bars.OpenTimes[i] <= position.EntryTime)
         {
-            int strength = TrailingSwingStrength;
-
-            int lastClosed = Bars.Count - 2;
-            int lastConfirmedPivot = lastClosed - strength;
-
-            if (lastConfirmedPivot < strength)
-                return;
-
-            int firstPivot = Math.Max(
-                strength,
-                lastConfirmedPivot - TrailingSwingLookback + 1);
-
-            // Определяем свечу входа в позицию.
-            int entryBarIndex = -1;
-
-            for (int i = Bars.Count - 1; i >= 0; i--)
-            {
-                if (Bars.OpenTimes[i] <= position.EntryTime)
-                {
-                    entryBarIndex = i;
-                    break;
-                }
-            }
-
-            if (entryBarIndex < 0)
-                return;
-
-            double candidateStop = double.NaN;
-            int selectedPivotIndex = -1;
-
-            // Ищем последний подтвержденный свинг после входа.
-            for (int i = lastConfirmedPivot; i >= firstPivot; i--)
-            {
-                if (i <= entryBarIndex)
-                    break;
-
-                if (position.TradeType == TradeType.Buy)
-                {
-                    if (IsPivotLow(Bars, i, strength))
-                    {
-                        candidateStop = Bars.LowPrices[i]
-                            - TrailingBufferPips * Symbol.PipSize;
-
-                        selectedPivotIndex = i;
-                        break;
-                    }
-                }
-                else
-                {
-                    if (IsPivotHigh(Bars, i, strength))
-                    {
-                        candidateStop = Bars.HighPrices[i]
-                            + TrailingBufferPips * Symbol.PipSize;
-
-                        selectedPivotIndex = i;
-                        break;
-                    }
-                }
-            }
-
-            if (selectedPivotIndex < 0)
-                return;
-
-            candidateStop = NormalizePriceToTick(candidateStop);
-
-            double currentPrice = position.TradeType == TradeType.Buy
-                ? Symbol.Bid
-                : Symbol.Ask;
-
-            // BUY: стоп только повышается.
-            if (position.TradeType == TradeType.Buy)
-            {
-                if (candidateStop >= currentPrice - Symbol.TickSize)
-                    return;
-
-                if (position.StopLoss.HasValue &&
-                    candidateStop <= position.StopLoss.Value)
-                    return;
-            }
-            // SELL: стоп только понижается.
-            else
-            {
-                if (candidateStop <= currentPrice + Symbol.TickSize)
-                    return;
-
-                if (position.StopLoss.HasValue &&
-                    candidateStop >= position.StopLoss.Value)
-                    return;
-            }
-
-            var result = ModifyPosition(
-                position,
-                candidateStop,
-                position.TakeProfit,
-                ProtectionType.Absolute);
-
-            if (!result.IsSuccessful)
-            {
-                Print(
-                    "STRUCTURAL TRAILING FAILED | Position: {0} | Pivot: {1} | SL: {2} | Error: {3}",
-                    position.Id,
-                    Bars.OpenTimes[selectedPivotIndex],
-                    candidateStop,
-                    result.Error);
-
-                return;
-            }
-
-            _trailingStopCount++;
-
-            DrawStopManagementVisualization(
-                position,
-                candidateStop,
-                "TRAILING_SL",
-                Color.Orange);
-
-            Print("STRUCTURAL SWING TRAILING UPDATED | Position: {0} | Direction: {1} | Pivot: {2} | SL: {3} | Strength: {4}",
-                position.Id,
-                position.TradeType,
-                Bars.OpenTimes[selectedPivotIndex],
-                candidateStop,
-                strength);
+            entryBarIndex = i;
+            break;
         }
+    }
 
-        private void DrawStopManagementVisualization(
-            Position position,
-            double stopPrice,
-            string stage,
-            Color color)
+    if (entryBarIndex < 0)
+        return;
+
+    double candidateStop = double.NaN;
+    int selectedPivotIndex = -1;
+
+    // Ищем последний подтвержденный свинг после входа.
+    for (int i = lastConfirmedPivot; i >= firstPivot; i--)
+    {
+        if (i <= entryBarIndex)
+            break;
+
+        if (position.TradeType == TradeType.Buy)
         {
-            if (!EnableChartVisualization)
-                return;
+            if (IsPivotLow(Bars, i, strength))
+            {
+                candidateStop = Bars.LowPrices[i]
+                    - TrailingBufferPips * Symbol.PipSize;
 
-            DateTime start = Server.Time;
-            DateTime end = start.AddMinutes(5 * 10);
-
-            string name = VisualizationPrefix + BotLabel + "_" +
-                stage + "_POSITION_" + position.Id;
-
-            var line = Chart.DrawTrendLine(
-                name,
-                start,
-                stopPrice,
-                end,
-                stopPrice,
-                color);
-
-            line.Thickness = 1;
-            line.LineStyle = LineStyle.Dots;
-            line.IsInteractive = false;
-
-            var label = Chart.DrawText(
-                name + "_LABEL",
-                (stage == "BREAK_EVEN" ? "BE " : "TRAIL SL ") +
-                    stopPrice.ToString("F" + Symbol.Digits),
-                start,
-                stopPrice,
-                color);
-
-            label.IsInteractive = false;
+                selectedPivotIndex = i;
+                break;
+            }
         }
+        else
+        {
+            if (IsPivotHigh(Bars, i, strength))
+            {
+                candidateStop = Bars.HighPrices[i]
+                    + TrailingBufferPips * Symbol.PipSize;
+
+                selectedPivotIndex = i;
+                break;
+            }
+        }
+    }
+
+    if (selectedPivotIndex < 0)
+        return;
+
+    candidateStop = NormalizePriceToTick(candidateStop);
+
+    double currentPrice = position.TradeType == TradeType.Buy
+        ? Symbol.Bid
+        : Symbol.Ask;
+
+    // BUY: стоп только повышается.
+    if (position.TradeType == TradeType.Buy)
+    {
+        if (candidateStop >= currentPrice - Symbol.TickSize)
+            return;
+
+        if (position.StopLoss.HasValue &&
+            candidateStop <= position.StopLoss.Value)
+            return;
+    }
+    // SELL: стоп только понижается.
+    else
+    {
+        if (candidateStop <= currentPrice + Symbol.TickSize)
+            return;
+
+        if (position.StopLoss.HasValue &&
+            candidateStop >= position.StopLoss.Value)
+            return;
+    }
+
+    var result = ModifyPosition(
+        position,
+        candidateStop,
+        position.TakeProfit,
+        ProtectionType.Absolute);
+
+    if (!result.IsSuccessful)
+    {
+        Print(
+            "STRUCTURAL TRAILING FAILED | Position: {0} | Pivot: {1} | SL: {2} | Error: {3}",
+            position.Id,
+            Bars.OpenTimes[selectedPivotIndex],
+            candidateStop,
+            result.Error);
+
+        return;
+    }
+
+    _trailingStopCount++;
+
+    DrawStopManagementVisualization(
+        position,
+        candidateStop,
+        "TRAILING_SL",
+        Color.Orange);
+
+    Print("STRUCTURAL SWING TRAILING UPDATED | Position: {0} | Direction: {1} | Pivot: {2} | SL: {3} | Strength: {4}",
+        position.Id,
+        position.TradeType,
+        Bars.OpenTimes[selectedPivotIndex],
+        candidateStop,
+        strength);
+}
+
+
+private void DrawStopManagementVisualization(
+    Position position,
+    double stopPrice,
+    string stage,
+    Color color)
+{
+    if (!EnableChartVisualization)
+        return;
+
+    DateTime start = Server.Time;
+    DateTime end = start.AddMinutes(5 * 10);
+
+    string name = VisualizationPrefix + BotLabel + "_" +
+        stage + "_POSITION_" + position.Id;
+
+    var line = Chart.DrawTrendLine(
+        name,
+        start,
+        stopPrice,
+        end,
+        stopPrice,
+        color);
+
+    line.Thickness = 1;
+    line.LineStyle = LineStyle.Dots;
+    line.IsInteractive = false;
+
+    var label = Chart.DrawText(
+        name + "_LABEL",
+        (stage == "BREAK_EVEN" ? "BE " : "TRAIL SL ") +
+            stopPrice.ToString("F" + Symbol.Digits),
+        start,
+        stopPrice,
+        color);
+
+    label.IsInteractive = false;
+}
+
+
 
         // SPREAD PROTECTION
         private double GetCurrentSpreadPips()
@@ -4937,7 +4031,7 @@ Print(
             var positions = Positions
                 .Where(position =>
                     position.SymbolName == SymbolName &&
-                    IsBotPositionLabel(position.Label))
+                    position.Label == BotLabel)
                 .ToArray();
 
             foreach (var position in positions)
