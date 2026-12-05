@@ -1087,6 +1087,57 @@ namespace cAlgo.Robots
             mssText.IsInteractive = false;
         }
 
+        private void DrawImpulseProgress(SetupContext context, int currentIndex)
+        {
+            if (!EnableChartVisualization ||
+                context == null ||
+                !context.ImpulseStarted ||
+                context.ImpulseStartIndex < 0 ||
+                currentIndex < 0 ||
+                currentIndex >= Bars.Count ||
+                context.SweepCandleTime == DateTime.MinValue)
+                return;
+
+            if (context.ImpulseHigh <= context.ImpulseLow)
+                return;
+
+            DateTime startTime = Bars.OpenTimes[context.ImpulseStartIndex];
+            DateTime endTime = Bars.OpenTimes[currentIndex].AddMinutes(40);
+
+            string name = GetVisualizationObjectName(
+                "IMPULSE_PROGRESS_" + context.SetupId,
+                context.SweepCandleTime);
+
+            Color color = context.Direction == 1
+                ? Color.DodgerBlue
+                : Color.Magenta;
+
+            var rectangle = Chart.DrawRectangle(
+                name,
+                startTime,
+                context.ImpulseHigh,
+                endTime,
+                context.ImpulseLow,
+                color);
+
+            rectangle.IsFilled = true;
+            rectangle.Color = Color.FromArgb(25, color);
+            rectangle.Thickness = 1;
+            rectangle.IsInteractive = false;
+
+            var structure = Chart.DrawTrendLine(
+                name + "_STRUCTURE",
+                startTime,
+                context.BrokenStructureLevel,
+                endTime,
+                context.BrokenStructureLevel,
+                Color.Gold);
+
+            structure.Thickness = 1;
+            structure.LineStyle = LineStyle.Dots;
+            structure.IsInteractive = false;
+        }
+
         private void DrawConfirmedImpulse(
             SetupContext context,
             int currentIndex,
@@ -1168,6 +1219,7 @@ namespace cAlgo.Robots
 
             Chart.RemoveObject(name);
             Chart.RemoveObject(name + "_STRUCTURE");
+            Chart.RemoveObject(name + "_LABEL");
         }
 
         private void DrawOrderBlockVisualization(
@@ -2794,6 +2846,8 @@ namespace cAlgo.Robots
                 Print("IMPULSE STARTED | Setup {0} | Structure {1}",
                     context.SetupId, structureLevel);
 
+                DrawImpulseProgress(context, index);
+
                 return false;
             }
 
@@ -2812,16 +2866,6 @@ namespace cAlgo.Robots
 
             if (context.Direction == 1)
             {
-                if (low <= context.ImpulseStartPrice)
-                {
-                    Print("BUY IMPULSE INVALIDATED: Origin broken.");
-
-                    ClearImpulseVisualization(context);
-                    context.ImpulseStarted = false;
-
-                    return false;
-                }
-
                 if (high > context.ImpulseHigh)
                     context.ImpulseHigh = high;
 
@@ -2845,16 +2889,6 @@ namespace cAlgo.Robots
             }
             else
             {
-                if (high >= context.ImpulseStartPrice)
-                {
-                    Print("SELL IMPULSE INVALIDATED: Origin broken.");
-
-                    ClearImpulseVisualization(context);
-                    context.ImpulseStarted = false;
-
-                    return false;
-                }
-
                 if (low < context.ImpulseLow)
                     context.ImpulseLow = low;
 
@@ -2877,6 +2911,8 @@ namespace cAlgo.Robots
                 }
             }
 
+            DrawImpulseProgress(context, index);
+
             // STEP 3: Confirm structure break by candle CLOSE.
             bool structureBroken = context.Direction == 1
                 ? close > context.BrokenStructureLevel
@@ -2885,7 +2921,7 @@ namespace cAlgo.Robots
             if (!structureBroken)
                 return false;
 
-            // STEP 4: Check complete impulse size against ATR.
+            // STEP 4: Freeze impulse range at the first BOS.
             double range = context.ImpulseHigh - context.ImpulseLow;
 
             double atrPips;
@@ -2895,7 +2931,14 @@ namespace cAlgo.Robots
                     DisplacementAtrTimeframe,
                     DisplacementAtrPeriod,
                     out atrPips))
+            {
+                Print("IMPULSE REJECTED: Invalid range or ATR unavailable.");
+
+                ClearImpulseVisualization(context);
+                context.ImpulseStarted = false;
+
                 return false;
+            }
 
             double minimumImpulseSize =
                 atrPips *
@@ -2904,7 +2947,11 @@ namespace cAlgo.Robots
 
             if (range < minimumImpulseSize)
             {
-                Print("STRUCTURE BROKEN BUT IMPULSE TOO SMALL.");
+                Print("IMPULSE REJECTED: Structure broken, but impulse too small.");
+
+                ClearImpulseVisualization(context);
+                context.ImpulseStarted = false;
+
                 return false;
             }
 
@@ -2919,10 +2966,24 @@ namespace cAlgo.Robots
             entryPrice = NormalizePriceToTick(entryPrice);
 
             if (context.Direction == 1 && entryPrice >= Symbol.Ask)
+            {
+                Print("IMPULSE REJECTED: BUY retracement entry already passed.");
+
+                ClearImpulseVisualization(context);
+                context.ImpulseStarted = false;
+
                 return false;
+            }
 
             if (context.Direction == -1 && entryPrice <= Symbol.Bid)
+            {
+                Print("IMPULSE REJECTED: SELL retracement entry already passed.");
+
+                ClearImpulseVisualization(context);
+                context.ImpulseStarted = false;
+
                 return false;
+            }
 
             DrawConfirmedImpulse(context, index, entryPrice);
 
