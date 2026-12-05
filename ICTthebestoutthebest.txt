@@ -351,6 +351,7 @@ namespace cAlgo.Robots
 
             // IMPULSE ACCUMULATION
             public bool ImpulseStarted;
+            public bool ImpulseBosProcessed;
             public int ImpulseStartIndex = -1;
             public int ImpulseLastIndex = -1;
             public int ImpulseBarsCount;
@@ -2748,6 +2749,9 @@ namespace cAlgo.Robots
                 index >= Bars.Count)
                 return false;
 
+            if (context.ImpulseBosProcessed)
+                return false;
+
             // Process each closed M5 candle only once.
             if (context.ImpulseLastIndex == index)
                 return false;
@@ -2921,6 +2925,9 @@ namespace cAlgo.Robots
             if (!structureBroken)
                 return false;
 
+            // First BOS is final for this setup.
+            context.ImpulseBosProcessed = true;
+
             // STEP 4: Freeze impulse range at the first BOS.
             double range = context.ImpulseHigh - context.ImpulseLow;
 
@@ -2985,6 +2992,7 @@ namespace cAlgo.Robots
                 return false;
             }
 
+            ClearImpulseVisualization(context);
             DrawConfirmedImpulse(context, index, entryPrice);
 
             Print("M5 IMPULSE + STRUCTURE BREAK CONFIRMED");
