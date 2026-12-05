@@ -205,30 +205,27 @@ namespace cAlgo.Robots
         [Parameter("PD Range Lookback (H4)", DefaultValue = 100, MinValue = 20)]
         public int PdRangeLookback { get; set; }
 
-        // 8. M5 MSS / DISPLACEMENT
-        [Parameter("LTF Structure Lookback", DefaultValue = 48, MinValue = 10)]
-        public int LtfLookback { get; set; }
-
-        [Parameter("Internal Swing Strength", DefaultValue = 2, MinValue = 1)]
-        public int InternalSwingStrength { get; set; }
-
-        [Parameter("Displacement Multiplier", DefaultValue = 1.2, MinValue = 0.1)]
-        public double DisplacementMultiplier { get; set; }
-
-        [Parameter("Average Body Period", DefaultValue = 14, MinValue = 2)]
+        // 8. M5 DISPLACEMENT IMPULSE ENTRY
+        [Parameter("Impulse Average Body Period", DefaultValue = 14, MinValue = 2)]
         public int AverageBodyPeriod { get; set; }
 
-        [Parameter("Displacement ATR Timeframe", DefaultValue = AtrTimeframeChoice.M5)]
+        [Parameter("Impulse Body Multiplier", DefaultValue = 1.2, MinValue = 0.1)]
+        public double DisplacementMultiplier { get; set; }
+
+        [Parameter("Impulse ATR Timeframe", DefaultValue = AtrTimeframeChoice.M5)]
         public AtrTimeframeChoice DisplacementAtrTimeframe { get; set; }
 
-        [Parameter("Displacement ATR Period", DefaultValue = 14, MinValue = 2, MaxValue = 200)]
+        [Parameter("Impulse ATR Period", DefaultValue = 14, MinValue = 2, MaxValue = 200)]
         public int DisplacementAtrPeriod { get; set; }
 
-        [Parameter("Displacement ATR Multiplier", DefaultValue = 0.6, MinValue = 0.05, MaxValue = 10)]
+        [Parameter("Minimum Impulse ATR Multiplier", DefaultValue = 1.0, MinValue = 0.1, MaxValue = 10)]
         public double DisplacementAtrMultiplier { get; set; }
 
-        [Parameter("MSS Break Buffer ATR Multiplier", DefaultValue = 0.05, MinValue = 0.0, MaxValue = 1.0)]
-        public double MssBreakBufferAtrMultiplier { get; set; }
+        [Parameter("Impulse Close Position (%)", DefaultValue = 80, MinValue = 50, MaxValue = 100)]
+        public double ImpulseClosePositionPercent { get; set; }
+
+        [Parameter("Impulse Entry Retracement (%)", DefaultValue = 50, MinValue = 1, MaxValue = 99)]
+        public double ImpulseEntryPercent { get; set; }
 
         // 9. ORDER BLOCK
         [Parameter("OB Lookback", DefaultValue = 12, MinValue = 1)]
@@ -324,7 +321,13 @@ namespace cAlgo.Robots
 
         // Each Sweep has its own independent lifecycle. Legacy
         // working fields below are loaded from one context at a time.
-        private enum SetupStage { WaitingForMss, PendingOrderPlaced, Expired, Invalidated }
+        private enum SetupStage
+        {
+            WaitingForDisplacement,
+            PendingOrderPlaced,
+            Expired,
+            Invalidated
+        }
 
         private sealed class SetupContext
         {
@@ -339,7 +342,7 @@ namespace cAlgo.Robots
             public LiquiditySource SweepSource = LiquiditySource.None;
             public int CreatedLtfIndex = -1;
             public int ExpiryLtfIndex = -1;
-            public SetupStage Stage = SetupStage.WaitingForMss;
+            public SetupStage Stage = SetupStage.WaitingForDisplacement;
         }
 
         private sealed class PendingOrderState
@@ -414,8 +417,8 @@ namespace cAlgo.Robots
         private int _ordersPlaced;
         private int _ordersFailed;
 
-	private int _pendingOrdersReplaced;
-	private int _pendingReplacementFailures;
+        private int _pendingOrdersReplaced;
+        private int _pendingReplacementFailures;
 
         private int _liquidityTargetCount;
         private int _fallbackTargetCount;
@@ -539,8 +542,8 @@ namespace cAlgo.Robots
             Print("Mitigated OB rejected: {0}", _mitigatedObRejected);
             Print("Orders placed: {0}", _ordersPlaced);
             Print("Orders failed: {0}", _ordersFailed);
-Print("Pending orders replaced: {0}", _pendingOrdersReplaced);
-Print("Pending replacement failures: {0}", _pendingReplacementFailures);
+            Print("Pending orders replaced: {0}", _pendingOrdersReplaced);
+            Print("Pending replacement failures: {0}", _pendingReplacementFailures);
             Print("----------------------------------------");
             Print("Liquidity targets selected: {0}", _liquidityTargetCount);
             Print("Fallback RR targets: {0}", _fallbackTargetCount);
@@ -703,7 +706,7 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
             if (_htf.Count < HtfLookback + SwingStrength + 3 ||
                 _h1.Count < H1StructureLookback + H1SwingStrength + 3 ||
                 _h4.Count < Math.Max(H4StructureLookback, PdRangeLookback) + H4SwingStrength + 3 ||
-                Bars.Count < LtfLookback + AverageBodyPeriod + 3)
+                Bars.Count < AverageBodyPeriod + 3)
                 return;
 
             int ltfIndex = Bars.Count - 2;
@@ -779,38 +782,43 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
                     ResetSetup();
                     removeContext = true;
                 }
-                else if (ltfIndex > context.SweepLtfIndex &&
-                         CheckDisplacementAndMSS(ltfIndex, context.Direction))
+                else if (ltfIndex > context.SweepLtfIndex)
                 {
-                    _mssConfirmed++;
-                    Print("MSS + DISPLACEMENT CONFIRMED | Setup ID: {0} | Direction: {1} | Source: {2}",
-                        context.SetupId, context.Direction == 1 ? "BUY" : "SELL",
-                        context.SweepSource);
+                    double impulseStart;
+                    double impulseEnd;
+                    double entryPrice;
 
-                    if (!IsDirectionAllowedByBias(context.Direction))
+                    if (CheckDisplacementImpulse(
+                        ltfIndex,
+                        context.Direction,
+                        out impulseStart,
+                        out impulseEnd,
+                        out entryPrice))
                     {
-                        _biasRevalidatedRejected++;
-                        Print("SETUP REJECTED AFTER MSS | ID: {0} | Bias no longer supports direction.",
+                        Print("DISPLACEMENT ENTRY CONFIRMED | Setup ID: {0}",
                             context.SetupId);
-                        ResetSetup();
-                        removeContext = true;
-                    }
-                    else
-                    {
-                        int obIndex = FindOrderBlock(ltfIndex, context.Direction);
-                        if (obIndex < 0)
+
+                        if (!IsDirectionAllowedByBias(context.Direction))
                         {
-                            _obRejected++;
-                            Print("SETUP REJECTED | ID: {0} | No valid Order Block.", context.SetupId);
+                            _biasRevalidatedRejected++;
+
+                            Print("SETUP REJECTED AFTER DISPLACEMENT: Bias no longer supports direction.");
+
                             ResetSetup();
                             removeContext = true;
                         }
                         else
                         {
                             _lastPlacedPendingOrderId = -1;
-                            PlaceObOrder(obIndex, context.Direction);
+
+                            PlaceDisplacementOrder(
+                                ltfIndex,
+                                context.Direction,
+                                entryPrice);
+
                             if (_lastPlacedPendingOrderId >= 0)
                                 context.Stage = SetupStage.PendingOrderPlaced;
+
                             removeContext = true;
                         }
                     }
@@ -844,7 +852,7 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
                 SweepSource = _sweepSource,
                 CreatedLtfIndex = Bars.Count - 2,
                 ExpiryLtfIndex = _sweepLtfIndex + SetupExpiryBars,
-                Stage = SetupStage.WaitingForMss
+                Stage = SetupStage.WaitingForDisplacement
             };
         }
 
@@ -1174,8 +1182,8 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
             Print("Mitigated OB rejected: {0}", _mitigatedObRejected);
             Print("Orders placed: {0}", _ordersPlaced);
             Print("Orders failed: {0}", _ordersFailed);
-	Print("Pending orders replaced: {0}", _pendingOrdersReplaced);
-	Print("Pending replacement failures: {0}", _pendingReplacementFailures);
+            Print("Pending orders replaced: {0}", _pendingOrdersReplaced);
+            Print("Pending replacement failures: {0}", _pendingReplacementFailures);
 
             Print("Liquidity targets: {0}", _liquidityTargetCount);
             Print("Fallback RR targets: {0}", _fallbackTargetCount);
@@ -1403,16 +1411,16 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
         }
 
         // LIQUIDITY LEVELS
-       private struct LiquidityLevel
-{
-    public double Price;
-    public LiquiditySource Source;
-    public bool Valid;
-    public int PivotIndex;
+        private struct LiquidityLevel
+        {
+            public double Price;
+            public LiquiditySource Source;
+            public bool Valid;
+            public int PivotIndex;
 
-    // First M15 candle from which this liquidity level was valid.
-    public int ValidFromIndex;
-}
+            // First M15 candle from which this liquidity level was valid.
+            public int ValidFromIndex;
+        }
 
         private bool GetPreviousDayLevels(int htfIndex, out double pdh, out double pdl)
         {
@@ -1548,44 +1556,44 @@ Print("Pending replacement failures: {0}", _pendingReplacementFailures);
             return true;
         }
 
-	// Returns the first candle from which the confirmed Equal High level
-// became available for trading.
-private bool FindEqualHighs(
-    int htfIndex,
-    out double level,
-    out int validFromIndex)
-{
-    validFromIndex = -1;
-
-    if (!FindEqualHighs(htfIndex, out level))
-        return false;
-
-    int lastPivot = htfIndex - SwingStrength - 1;
-    int firstPivot = Math.Max(0, lastPivot - EqualLookback);
-
-    double tolerance = EqualTolerancePips * Symbol.PipSize;
-
-    int newestMatchingPivot = -1;
-
-    for (int i = lastPivot; i >= firstPivot; i--)
-    {
-        if (!IsPivotHigh(_htf, i, SwingStrength))
-            continue;
-
-        if (Math.Abs(_htf.HighPrices[i] - level) <= tolerance)
+        // Returns the first candle from which the confirmed Equal High level
+        // became available for trading.
+        private bool FindEqualHighs(
+            int htfIndex,
+            out double level,
+            out int validFromIndex)
         {
-            newestMatchingPivot = i;
-            break;
+            validFromIndex = -1;
+
+            if (!FindEqualHighs(htfIndex, out level))
+                return false;
+
+            int lastPivot = htfIndex - SwingStrength - 1;
+            int firstPivot = Math.Max(0, lastPivot - EqualLookback);
+
+            double tolerance = EqualTolerancePips * Symbol.PipSize;
+
+            int newestMatchingPivot = -1;
+
+            for (int i = lastPivot; i >= firstPivot; i--)
+            {
+                if (!IsPivotHigh(_htf, i, SwingStrength))
+                    continue;
+
+                if (Math.Abs(_htf.HighPrices[i] - level) <= tolerance)
+                {
+                    newestMatchingPivot = i;
+                    break;
+                }
+            }
+
+            if (newestMatchingPivot < 0)
+                return false;
+
+            validFromIndex = newestMatchingPivot + SwingStrength + 1;
+
+            return true;
         }
-    }
-
-    if (newestMatchingPivot < 0)
-        return false;
-
-    validFromIndex = newestMatchingPivot + SwingStrength + 1;
-
-    return true;
-}
 
         private bool FindEqualLows(int htfIndex, out double level)
         {
@@ -1640,44 +1648,44 @@ private bool FindEqualHighs(
             return true;
         }
 
-	// Returns the first candle from which the confirmed Equal Low level
-// became available for trading.
-private bool FindEqualLows(
-    int htfIndex,
-    out double level,
-    out int validFromIndex)
-{
-    validFromIndex = -1;
-
-    if (!FindEqualLows(htfIndex, out level))
-        return false;
-
-    int lastPivot = htfIndex - SwingStrength - 1;
-    int firstPivot = Math.Max(0, lastPivot - EqualLookback);
-
-    double tolerance = EqualTolerancePips * Symbol.PipSize;
-
-    int newestMatchingPivot = -1;
-
-    for (int i = lastPivot; i >= firstPivot; i--)
-    {
-        if (!IsPivotLow(_htf, i, SwingStrength))
-            continue;
-
-        if (Math.Abs(_htf.LowPrices[i] - level) <= tolerance)
+        // Returns the first candle from which the confirmed Equal Low level
+        // became available for trading.
+        private bool FindEqualLows(
+            int htfIndex,
+            out double level,
+            out int validFromIndex)
         {
-            newestMatchingPivot = i;
-            break;
+            validFromIndex = -1;
+
+            if (!FindEqualLows(htfIndex, out level))
+                return false;
+
+            int lastPivot = htfIndex - SwingStrength - 1;
+            int firstPivot = Math.Max(0, lastPivot - EqualLookback);
+
+            double tolerance = EqualTolerancePips * Symbol.PipSize;
+
+            int newestMatchingPivot = -1;
+
+            for (int i = lastPivot; i >= firstPivot; i--)
+            {
+                if (!IsPivotLow(_htf, i, SwingStrength))
+                    continue;
+
+                if (Math.Abs(_htf.LowPrices[i] - level) <= tolerance)
+                {
+                    newestMatchingPivot = i;
+                    break;
+                }
+            }
+
+            if (newestMatchingPivot < 0)
+                return false;
+
+            validFromIndex = newestMatchingPivot + SwingStrength + 1;
+
+            return true;
         }
-    }
-
-    if (newestMatchingPivot < 0)
-        return false;
-
-    validFromIndex = newestMatchingPivot + SwingStrength + 1;
-
-    return true;
-}
 
         // PIVOT HELPERS
         private bool IsPivotHigh(Bars bars, int index, int strength)
@@ -1953,28 +1961,6 @@ private bool FindEqualLows(
             return true;
         }
 
-        private int FindInternalSwingHigh(Bars bars, int from, int to)
-        {
-            for (int i = to; i >= from; i--)
-            {
-                if (IsInternalSwingHigh(bars, i, InternalSwingStrength))
-                    return i;
-            }
-
-            return -1;
-        }
-
-        private int FindInternalSwingLow(Bars bars, int from, int to)
-        {
-            for (int i = to; i >= from; i--)
-            {
-                if (IsInternalSwingLow(bars, i, InternalSwingStrength))
-                    return i;
-            }
-
-            return -1;
-        }
-
         // Build a stable identity for a liquidity pool. Major swings use the pivot
         // timestamp; PDH/PDL, Asian and equal levels are eligible again on a new UTC day.
         private string GetLiquidityLevelKey(LiquidityLevel level, DateTime sweepTime)
@@ -1995,45 +1981,45 @@ private bool FindEqualLows(
         {
             return _usedLiquidityLevels.Contains(GetLiquidityLevelKey(level, sweepTime));
         }
-	
-	// Checks whether this liquidity level was breached by an earlier
-// CLOSED M15 candle after the level became valid.
-//
-// Bullish liquidity: a previous Low strictly below the level consumes it.
-// Bearish liquidity: a previous High strictly above the level consumes it.
-//
-// The current candidate sweep candle is deliberately excluded.
-private bool WasLiquidityLevelPreviouslyBreached(
-    LiquidityLevel level,
-    int htfIndex,
-    bool bullish)
-{
-    if (_htf == null)
-        return false;
 
-    if (level.ValidFromIndex < 0 ||
-        level.ValidFromIndex >= htfIndex)
-        return false;
-
-    if (htfIndex >= _htf.Count)
-        return false;
-
-    for (int i = level.ValidFromIndex; i < htfIndex; i++)
-    {
-        if (bullish)
+        // Checks whether this liquidity level was breached by an earlier
+        // CLOSED M15 candle after the level became valid.
+        //
+        // Bullish liquidity: a previous Low strictly below the level consumes it.
+        // Bearish liquidity: a previous High strictly above the level consumes it.
+        //
+        // The current candidate sweep candle is deliberately excluded.
+        private bool WasLiquidityLevelPreviouslyBreached(
+            LiquidityLevel level,
+            int htfIndex,
+            bool bullish)
         {
-            if (_htf.LowPrices[i] < level.Price)
-                return true;
-        }
-        else
-        {
-            if (_htf.HighPrices[i] > level.Price)
-                return true;
-        }
-    }
+            if (_htf == null)
+                return false;
 
-    return false;
-}
+            if (level.ValidFromIndex < 0 ||
+                level.ValidFromIndex >= htfIndex)
+                return false;
+
+            if (htfIndex >= _htf.Count)
+                return false;
+
+            for (int i = level.ValidFromIndex; i < htfIndex; i++)
+            {
+                if (bullish)
+                {
+                    if (_htf.LowPrices[i] < level.Price)
+                        return true;
+                }
+                else
+                {
+                    if (_htf.HighPrices[i] > level.Price)
+                        return true;
+                }
+            }
+
+            return false;
+        }
 
         private void MarkLiquidityLevelUsed(LiquidityLevel level, DateTime sweepTime)
         {
@@ -2044,249 +2030,248 @@ private bool WasLiquidityLevelPreviouslyBreached(
         }
 
         // LIQUIDITY LEVEL SELECTION
-       private LiquidityLevel GetNearestLiquidityLevel(int htfIndex, bool bullish)
-{
-    LiquidityLevel best = new LiquidityLevel
-    {
-        Valid = false,
-        Price = double.NaN,
-        Source = LiquiditySource.None,
-        PivotIndex = -1,
-        ValidFromIndex = -1
-    };
-
-    double currentPrice = _htf.ClosePrices[htfIndex];
-    double previousClose = _htf.ClosePrices[htfIndex - 1];
-
-    double sweepExtreme = bullish
-        ? _htf.LowPrices[htfIndex]
-        : _htf.HighPrices[htfIndex];
-
-    double bestDistance = double.MaxValue;
-
-    Action<double, LiquiditySource, int, int> consider =
-        (price, source, pivotIndex, validFromIndex) =>
-    {
-        if (double.IsNaN(price) || double.IsInfinity(price))
-            return;
-
-        // The current M15 candle must satisfy the existing
-        // one-candle sweep and reclaim conditions.
-        bool sweptOnThisCandle = bullish
-            ? previousClose > price &&
-              _htf.LowPrices[htfIndex] < price &&
-              currentPrice > price
-            : previousClose < price &&
-              _htf.HighPrices[htfIndex] > price &&
-              currentPrice < price;
-
-        if (!sweptOnThisCandle)
-            return;
-
-        var candidate = new LiquidityLevel
+        private LiquidityLevel GetNearestLiquidityLevel(int htfIndex, bool bullish)
         {
-            Valid = true,
-            Price = price,
-            Source = source,
-            PivotIndex = pivotIndex,
-            ValidFromIndex = validFromIndex
-        };
-
-        // Reject a level if an earlier closed M15 candle
-        // already breached it after it became valid.
-        if (WasLiquidityLevelPreviouslyBreached(
-            candidate, htfIndex, bullish))
-            return;
-
-        // Preserve the existing protection against repeated sweeps.
-        if (IsLiquidityLevelUsed(
-            candidate, _htf.OpenTimes[htfIndex]))
-            return;
-
-        bool correctSide = bullish
-            ? currentPrice >= price
-            : currentPrice <= price;
-
-        if (!correctSide)
-            return;
-
-        double distance = Math.Abs(sweepExtreme - price);
-
-        if (distance < bestDistance)
-        {
-            bestDistance = distance;
-            best = candidate;
-        }
-    };
-
-    int from = Math.Max(0, htfIndex - HtfLookback);
-    int lastPivot = htfIndex - SwingStrength - 1;
-
-    // MAJOR SWING
-    // MAJOR SWING
-// Check every confirmed major swing, not only the newest one.
-// This allows the selector to skip previously consumed levels
-// and select the next available liquidity pool.
-
-if (bullish)
-{
-    for (int i = lastPivot; i >= from; i--)
-    {
-        if (!IsMajorLow(_htf, i, SwingStrength))
-            continue;
-
-        int validFrom = i + SwingStrength + 1;
-
-        consider(
-            _htf.LowPrices[i],
-            LiquiditySource.MajorSwing,
-            i,
-            validFrom);
-    }
-}
-else
-{
-    for (int i = lastPivot; i >= from; i--)
-    {
-        if (!IsMajorHigh(_htf, i, SwingStrength))
-            continue;
-
-        int validFrom = i + SwingStrength + 1;
-
-        consider(
-            _htf.HighPrices[i],
-            LiquiditySource.MajorSwing,
-            i,
-            validFrom);
-    }
-}
-
-    // PDH / PDL
-    if (UsePdhPdl)
-    {
-        double pdh, pdl;
-
-        if (GetPreviousDayLevels(htfIndex, out pdh, out pdl))
-        {
-            DateTime currentDate = _htf.OpenTimes[htfIndex].Date;
-            int validFrom = -1;
-
-            for (int i = 0; i <= htfIndex; i++)
+            LiquidityLevel best = new LiquidityLevel
             {
-                if (_htf.OpenTimes[i].Date == currentDate)
-                {
-                    validFrom = i;
-                    break;
-                }
-            }
+                Valid = false,
+                Price = double.NaN,
+                Source = LiquiditySource.None,
+                PivotIndex = -1,
+                ValidFromIndex = -1
+            };
 
-            if (validFrom >= 0)
+            double currentPrice = _htf.ClosePrices[htfIndex];
+            double previousClose = _htf.ClosePrices[htfIndex - 1];
+
+            double sweepExtreme = bullish
+                ? _htf.LowPrices[htfIndex]
+                : _htf.HighPrices[htfIndex];
+
+            double bestDistance = double.MaxValue;
+
+            Action<double, LiquiditySource, int, int> consider =
+                (price, source, pivotIndex, validFromIndex) =>
             {
-                if (bullish)
+                if (double.IsNaN(price) || double.IsInfinity(price))
+                    return;
+
+                // The current M15 candle must satisfy the existing
+                // one-candle sweep and reclaim conditions.
+                bool sweptOnThisCandle = bullish
+                    ? previousClose > price &&
+                      _htf.LowPrices[htfIndex] < price &&
+                      currentPrice > price
+                    : previousClose < price &&
+                      _htf.HighPrices[htfIndex] > price &&
+                      currentPrice < price;
+
+                if (!sweptOnThisCandle)
+                    return;
+
+                var candidate = new LiquidityLevel
                 {
-                    consider(
-                        pdl,
-                        LiquiditySource.PDL,
-                        -1,
-                        validFrom);
+                    Valid = true,
+                    Price = price,
+                    Source = source,
+                    PivotIndex = pivotIndex,
+                    ValidFromIndex = validFromIndex
+                };
+
+                // Reject a level if an earlier closed M15 candle
+                // already breached it after it became valid.
+                if (WasLiquidityLevelPreviouslyBreached(
+                    candidate, htfIndex, bullish))
+                    return;
+
+                // Preserve the existing protection against repeated sweeps.
+                if (IsLiquidityLevelUsed(
+                    candidate, _htf.OpenTimes[htfIndex]))
+                    return;
+
+                bool correctSide = bullish
+                    ? currentPrice >= price
+                    : currentPrice <= price;
+
+                if (!correctSide)
+                    return;
+
+                double distance = Math.Abs(sweepExtreme - price);
+
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    best = candidate;
                 }
-                else
+            };
+
+            int from = Math.Max(0, htfIndex - HtfLookback);
+            int lastPivot = htfIndex - SwingStrength - 1;
+
+            // MAJOR SWING
+            // Check every confirmed major swing, not only the newest one.
+            // This allows the selector to skip previously consumed levels
+            // and select the next available liquidity pool.
+
+            if (bullish)
+            {
+                for (int i = lastPivot; i >= from; i--)
                 {
+                    if (!IsMajorLow(_htf, i, SwingStrength))
+                        continue;
+
+                    int validFrom = i + SwingStrength + 1;
+
                     consider(
-                        pdh,
-                        LiquiditySource.PDH,
-                        -1,
+                        _htf.LowPrices[i],
+                        LiquiditySource.MajorSwing,
+                        i,
                         validFrom);
                 }
             }
-        }
-    }
-
-    // ASIAN HIGH / LOW
-    if (UseAsianLevels)
-    {
-        double asianHigh, asianLow;
-
-        if (GetAsianLevels(
-            htfIndex, out asianHigh, out asianLow))
-        {
-            DateTime currentDate = _htf.OpenTimes[htfIndex].Date;
-
-            TimeSpan sessionEnd = new TimeSpan(
-                AsianEndHour,
-                AsianEndMinute,
-                0);
-
-            DateTime endTime = currentDate + sessionEnd;
-            int validFrom = -1;
-
-            for (int i = 0; i <= htfIndex; i++)
+            else
             {
-                if (_htf.OpenTimes[i].Date == currentDate &&
-                    _htf.OpenTimes[i] >= endTime)
+                for (int i = lastPivot; i >= from; i--)
                 {
-                    validFrom = i;
-                    break;
-                }
-            }
+                    if (!IsMajorHigh(_htf, i, SwingStrength))
+                        continue;
 
-            if (validFrom >= 0)
-            {
-                if (bullish)
-                {
+                    int validFrom = i + SwingStrength + 1;
+
                     consider(
-                        asianLow,
-                        LiquiditySource.AsianLow,
-                        -1,
-                        validFrom);
-                }
-                else
-                {
-                    consider(
-                        asianHigh,
-                        LiquiditySource.AsianHigh,
-                        -1,
+                        _htf.HighPrices[i],
+                        LiquiditySource.MajorSwing,
+                        i,
                         validFrom);
                 }
             }
+
+            // PDH / PDL
+            if (UsePdhPdl)
+            {
+                double pdh, pdl;
+
+                if (GetPreviousDayLevels(htfIndex, out pdh, out pdl))
+                {
+                    DateTime currentDate = _htf.OpenTimes[htfIndex].Date;
+                    int validFrom = -1;
+
+                    for (int i = 0; i <= htfIndex; i++)
+                    {
+                        if (_htf.OpenTimes[i].Date == currentDate)
+                        {
+                            validFrom = i;
+                            break;
+                        }
+                    }
+
+                    if (validFrom >= 0)
+                    {
+                        if (bullish)
+                        {
+                            consider(
+                                pdl,
+                                LiquiditySource.PDL,
+                                -1,
+                                validFrom);
+                        }
+                        else
+                        {
+                            consider(
+                                pdh,
+                                LiquiditySource.PDH,
+                                -1,
+                                validFrom);
+                        }
+                    }
+                }
+            }
+
+            // ASIAN HIGH / LOW
+            if (UseAsianLevels)
+            {
+                double asianHigh, asianLow;
+
+                if (GetAsianLevels(
+                    htfIndex, out asianHigh, out asianLow))
+                {
+                    DateTime currentDate = _htf.OpenTimes[htfIndex].Date;
+
+                    TimeSpan sessionEnd = new TimeSpan(
+                        AsianEndHour,
+                        AsianEndMinute,
+                        0);
+
+                    DateTime endTime = currentDate + sessionEnd;
+                    int validFrom = -1;
+
+                    for (int i = 0; i <= htfIndex; i++)
+                    {
+                        if (_htf.OpenTimes[i].Date == currentDate &&
+                            _htf.OpenTimes[i] >= endTime)
+                        {
+                            validFrom = i;
+                            break;
+                        }
+                    }
+
+                    if (validFrom >= 0)
+                    {
+                        if (bullish)
+                        {
+                            consider(
+                                asianLow,
+                                LiquiditySource.AsianLow,
+                                -1,
+                                validFrom);
+                        }
+                        else
+                        {
+                            consider(
+                                asianHigh,
+                                LiquiditySource.AsianHigh,
+                                -1,
+                                validFrom);
+                        }
+                    }
+                }
+            }
+
+            // EQUAL HIGHS / LOWS
+            if (UseEqualLevels)
+            {
+                double equalHigh, equalLow;
+                int equalHighValidFrom, equalLowValidFrom;
+
+                if (bullish &&
+                    FindEqualLows(
+                        htfIndex,
+                        out equalLow,
+                        out equalLowValidFrom))
+                {
+                    consider(
+                        equalLow,
+                        LiquiditySource.EqualLows,
+                        -1,
+                        equalLowValidFrom);
+                }
+
+                if (!bullish &&
+                    FindEqualHighs(
+                        htfIndex,
+                        out equalHigh,
+                        out equalHighValidFrom))
+                {
+                    consider(
+                        equalHigh,
+                        LiquiditySource.EqualHighs,
+                        -1,
+                        equalHighValidFrom);
+                }
+            }
+
+            return best;
         }
-    }
-
-    // EQUAL HIGHS / LOWS
-    if (UseEqualLevels)
-    {
-        double equalHigh, equalLow;
-        int equalHighValidFrom, equalLowValidFrom;
-
-        if (bullish &&
-            FindEqualLows(
-                htfIndex,
-                out equalLow,
-                out equalLowValidFrom))
-        {
-            consider(
-                equalLow,
-                LiquiditySource.EqualLows,
-                -1,
-                equalLowValidFrom);
-        }
-
-        if (!bullish &&
-            FindEqualHighs(
-                htfIndex,
-                out equalHigh,
-                out equalHighValidFrom))
-        {
-            consider(
-                equalHigh,
-                LiquiditySource.EqualHighs,
-                -1,
-                equalHighValidFrom);
-        }
-    }
-
-    return best;
-}
 
         // LIQUIDITY TARGET
         private double GetLiquidityTargetPrice(int direction, double entry, double minimumDistancePips)
@@ -2399,10 +2384,10 @@ else
 
             _lastHtfBarTime = htfTime;
 
-           // Open positions block new setups.
-// Existing pending orders are allowed while searching for a replacement.
-if (HasOpenPosition())
-    return;
+            // Open positions block new setups.
+            // Existing pending orders are allowed while searching for a replacement.
+            if (HasOpenPosition())
+                return;
 
             double candleHigh = _htf.HighPrices[htfIndex];
             double candleLow = _htf.LowPrices[htfIndex];
@@ -2590,104 +2575,191 @@ if (HasOpenPosition())
             return false;
         }
 
-        // DISPLACEMENT + MSS
-        private bool CheckDisplacementAndMSS(int index, int direction)
+        // DISPLACEMENT IMPULSE ENTRY
+        private bool CheckDisplacementImpulse(
+            int index,
+            int direction,
+            out double impulseStart,
+            out double impulseEnd,
+            out double entryPrice)
         {
+            impulseStart = double.NaN;
+            impulseEnd = double.NaN;
+            entryPrice = double.NaN;
+
+            if (_sweepLtfIndex < 0 || index <= _sweepLtfIndex)
+                return false;
+
             int firstAverageIndex = index - AverageBodyPeriod;
 
             if (firstAverageIndex < 0)
                 return false;
 
+            // Calculate average body using candles BEFORE current candle.
             double averageBody = 0;
 
             for (int i = index - 1; i >= firstAverageIndex; i--)
-                averageBody += Math.Abs(Bars.ClosePrices[i] - Bars.OpenPrices[i]);
+            {
+                averageBody += Math.Abs(
+                    Bars.ClosePrices[i] - Bars.OpenPrices[i]);
+            }
 
             averageBody /= AverageBodyPeriod;
-
-            double open = Bars.OpenPrices[index];
-            double close = Bars.ClosePrices[index];
-            double body = Math.Abs(close - open);
 
             if (averageBody <= 0)
                 return false;
 
-            double displacementAtrPips;
+            double open = Bars.OpenPrices[index];
+            double close = Bars.ClosePrices[index];
+            double high = Bars.HighPrices[index];
+            double low = Bars.LowPrices[index];
+
+            double body = Math.Abs(close - open);
+            double candleRange = high - low;
+
+            if (candleRange <= 0)
+                return false;
+
+            double atrPips;
 
             if (!TryGetAtrPips(
                 DisplacementAtrTimeframe,
                 DisplacementAtrPeriod,
-                out displacementAtrPips))
+                out atrPips))
                 return false;
 
-            double minimumDisplacementPrice =
-                displacementAtrPips *
-                DisplacementAtrMultiplier *
-                Symbol.PipSize;
-
-            bool strongBody = body >= averageBody * DisplacementMultiplier;
-            bool minimumSize = body >= minimumDisplacementPrice;
-
-            if (!strongBody || !minimumSize)
+            // Current candle must have a strong directional body.
+            if (body < averageBody * DisplacementMultiplier)
                 return false;
 
-            // Do not allow a pre-sweep swing to act as the MSS structure.
-            // The pivot itself must form after the sweep; its right-side
-            // confirmation candles must already be closed before this candle.
-            int from = Math.Max(_sweepLtfIndex + 1, index - LtfLookback);
-            int lastConfirmedPivot = index - InternalSwingStrength - 1;
-
-            if (_sweepLtfIndex < 0 || from > lastConfirmedPivot)
-                return false;
+            int startIndex = _sweepLtfIndex;
+            double impulseRange;
 
             if (direction == 1)
             {
+                // BUY: current candle must be bullish.
                 if (close <= open)
                     return false;
 
-                int pivotHigh = FindInternalSwingHigh(Bars, from, lastConfirmedPivot);
+                // The current candle must create a new impulse high.
+                int highestIndex = startIndex;
 
-                if (pivotHigh < 0)
+                for (int i = startIndex + 1; i <= index; i++)
+                {
+                    if (Bars.HighPrices[i] > Bars.HighPrices[highestIndex])
+                        highestIndex = i;
+                }
+
+                if (highestIndex != index)
                     return false;
 
-                double structureHigh = Bars.HighPrices[pivotHigh];
-                double breakBuffer = displacementAtrPips * MssBreakBufferAtrMultiplier * Symbol.PipSize;
+                // Find the lowest price after the Sweep.
+                int lowestIndex = startIndex;
 
-                if (close > structureHigh + breakBuffer)
+                for (int i = startIndex + 1; i <= index; i++)
                 {
-                    Print("BULLISH MSS CONFIRMED");
-                    Print("Broken high: {0}", structureHigh);
-                    Print("Displacement: {0:F2} pips", body / Symbol.PipSize);
-                    Print("Average body: {0:F2} pips", averageBody / Symbol.PipSize);
-                    DrawDisplacementAndMssVisualization(index, direction, structureHigh);
-                    return true;
+                    if (Bars.LowPrices[i] < Bars.LowPrices[lowestIndex])
+                        lowestIndex = i;
                 }
+
+                if (lowestIndex >= index)
+                    return false;
+
+                impulseStart = Bars.LowPrices[lowestIndex];
+                impulseEnd = high;
+
+                impulseRange = impulseEnd - impulseStart;
+
+                // Close must be near the top of the current candle.
+                double closePosition = (close - low) / candleRange;
+
+                if (closePosition < ImpulseClosePositionPercent / 100.0)
+                    return false;
             }
             else if (direction == -1)
             {
+                // SELL: current candle must be bearish.
                 if (close >= open)
                     return false;
 
-                int pivotLow = FindInternalSwingLow(Bars, from, lastConfirmedPivot);
+                // The current candle must create a new impulse low.
+                int lowestIndex = startIndex;
 
-                if (pivotLow < 0)
+                for (int i = startIndex + 1; i <= index; i++)
+                {
+                    if (Bars.LowPrices[i] < Bars.LowPrices[lowestIndex])
+                        lowestIndex = i;
+                }
+
+                if (lowestIndex != index)
                     return false;
 
-                double structureLow = Bars.LowPrices[pivotLow];
-                double breakBuffer = displacementAtrPips * MssBreakBufferAtrMultiplier * Symbol.PipSize;
+                // Find the highest price after the Sweep.
+                int highestIndex = startIndex;
 
-                if (close < structureLow - breakBuffer)
+                for (int i = startIndex + 1; i <= index; i++)
                 {
-                    Print("BEARISH MSS CONFIRMED");
-                    Print("Broken low: {0}", structureLow);
-                    Print("Displacement: {0:F2} pips", body / Symbol.PipSize);
-                    Print("Average body: {0:F2} pips", averageBody / Symbol.PipSize);
-                    DrawDisplacementAndMssVisualization(index, direction, structureLow);
-                    return true;
+                    if (Bars.HighPrices[i] > Bars.HighPrices[highestIndex])
+                        highestIndex = i;
                 }
+
+                if (highestIndex >= index)
+                    return false;
+
+                impulseStart = Bars.HighPrices[highestIndex];
+                impulseEnd = low;
+
+                impulseRange = impulseStart - impulseEnd;
+
+                // Close must be near the bottom of the current candle.
+                double closePosition = (high - close) / candleRange;
+
+                if (closePosition < ImpulseClosePositionPercent / 100.0)
+                    return false;
+            }
+            else
+            {
+                return false;
             }
 
-            return false;
+            double minimumImpulseSize =
+                atrPips *
+                DisplacementAtrMultiplier *
+                Symbol.PipSize;
+
+            if (impulseRange < minimumImpulseSize)
+                return false;
+
+            // Calculate entry inside the COMPLETE impulse.
+            entryPrice = direction == 1
+                ? impulseStart + impulseRange * ImpulseEntryPercent / 100.0
+                : impulseStart - impulseRange * ImpulseEntryPercent / 100.0;
+
+            entryPrice = NormalizePriceToTick(entryPrice);
+
+            // A retracement entry must still be ahead of the current market.
+            if (direction == 1 && entryPrice >= Symbol.Ask)
+                return false;
+
+            if (direction == -1 && entryPrice <= Symbol.Bid)
+                return false;
+
+            Print("========================================");
+            Print("DISPLACEMENT IMPULSE CONFIRMED");
+            Print("Direction: {0}", direction == 1 ? "BUY" : "SELL");
+            Print("Impulse start: {0}", impulseStart);
+            Print("Impulse end: {0}", impulseEnd);
+            Print("Impulse size: {0:F2} pips",
+                impulseRange / Symbol.PipSize);
+            Print("Current candle body: {0:F2} pips",
+                body / Symbol.PipSize);
+            Print("Average body: {0:F2} pips",
+                averageBody / Symbol.PipSize);
+            Print("Entry at {0}%: {1}",
+                ImpulseEntryPercent, entryPrice);
+            Print("========================================");
+
+            return true;
         }
 
         // FAIR VALUE GAP
@@ -2869,7 +2941,8 @@ if (HasOpenPosition())
                     out candidateBufferAtr,
                     out candidateBufferPips,
                     out candidateSpread,
-                    out geometryReason))
+                    out geometryReason,
+                    double.NaN))
                 {
                     _obGeometryRejected++;
                     Print("OB GEOMETRY REJECTED | Last opposing candle index: {0} | Reason: {1}",
@@ -2906,7 +2979,8 @@ if (HasOpenPosition())
             out double slBufferAtrPips,
             out double slBufferPips,
             out double spread,
-            out string rejectReason)
+            out string rejectReason,
+            double entryOverride)
         {
             entry = double.NaN;
             stopLoss = double.NaN;
@@ -2923,15 +2997,23 @@ if (HasOpenPosition())
             double obLow = Bars.LowPrices[obIndex];
             double obRange = obHigh - obLow;
 
-            if (obRange <= 0)
+            if (double.IsNaN(entryOverride) && obRange <= 0)
             {
                 rejectReason = "Invalid OB range";
                 return false;
             }
 
-            entry = direction == 1
-                ? obLow + obRange * EntryPercent / 100.0
-                : obHigh - obRange * EntryPercent / 100.0;
+            if (double.IsNaN(entryOverride))
+            {
+                entry = direction == 1
+                    ? obLow + obRange * EntryPercent / 100.0
+                    : obHigh - obRange * EntryPercent / 100.0;
+            }
+            else
+            {
+                entry = entryOverride;
+            }
+
             entry = NormalizePriceToTick(entry);
 
             double stopReference;
@@ -3177,7 +3259,10 @@ if (HasOpenPosition())
         }
 
         // ORDER EXECUTION
-        private void PlaceObOrder(int obIndex, int direction)
+        private void PlaceDisplacementOrder(
+            int impulseEndIndex,
+            int direction,
+            double entryPrice)
         {
             // Final guard: never submit an order against the latest calculated HTF bias.
             if (!IsDirectionAllowedByBias(direction))
@@ -3185,6 +3270,13 @@ if (HasOpenPosition())
                 _biasRevalidatedRejected++;
                 Print("ORDER REJECTED BY FINAL BIAS CHECK: {0}; H4: {1}; H1: {2}; AllowNeutral: {3}.",
                     direction == 1 ? "BUY" : "SELL", _h4Bias, _h1Bias, AllowNeutralBias);
+                ResetSetup();
+                return;
+            }
+
+            if (StopLossMode != StopLossReference.LiquiditySweep)
+            {
+                Print("ORDER REJECTED: Displacement entry requires LiquiditySweep stop mode.");
                 ResetSetup();
                 return;
             }
@@ -3211,11 +3303,11 @@ if (HasOpenPosition())
             }
 
             if (HasOpenPosition())
-{
-    Print("ORDER BLOCKED: Existing open position.");
-    ResetSetup(true);
-    return;
-}
+            {
+                Print("ORDER BLOCKED: Existing open position.");
+                ResetSetup(true);
+                return;
+            }
 
             double entry, stopLoss, stopLossPips;
             double requiredMinimumStopLoss, maximumStopLossPips;
@@ -3223,7 +3315,7 @@ if (HasOpenPosition())
             string geometryReason;
 
             if (!TryBuildOrderGeometry(
-                obIndex, direction,
+                impulseEndIndex, direction,
                 out entry,
                 out stopLoss,
                 out stopLossPips,
@@ -3233,7 +3325,8 @@ if (HasOpenPosition())
                 out slBufferAtrPips,
                 out slBufferPips,
                 out spread,
-                out geometryReason))
+                out geometryReason,
+                entryPrice))
             {
                 Print("ORDER REJECTED: {0}", geometryReason);
                 ResetSetup();
@@ -3243,8 +3336,7 @@ if (HasOpenPosition())
             TradeType tradeType = direction == 1 ? TradeType.Buy : TradeType.Sell;
 
             Print("SL GEOMETRY | Original reference: {0} | Final SL: {1}",
-                StopLossMode == StopLossReference.LiquiditySweep ? _sweepExtreme :
-                (direction == 1 ? Bars.LowPrices[obIndex] : Bars.HighPrices[obIndex]),
+                _sweepExtreme,
                 stopLoss);
             Print("SL DISTANCE | Actual: {0:F2} pips | Applicable minimum: {1:F2} | Maximum ATR cap: {2:F2}",
                 stopLossPips, requiredMinimumStopLoss, maximumStopLossPips);
@@ -3428,16 +3520,15 @@ if (HasOpenPosition())
             }
 
             var result = PlaceLimitOrder(
-    tradeType,
-    SymbolName,
-    volume,
-    entry,
-    BotLabel,
-    stopLoss,
-    takeProfitPrice,
-    ProtectionType.Absolute,
-    expiration);
-               
+                tradeType,
+                SymbolName,
+                volume,
+                entry,
+                BotLabel,
+                stopLoss,
+                takeProfitPrice,
+                ProtectionType.Absolute,
+                expiration);
 
             if (result.IsSuccessful)
             {
@@ -3549,13 +3640,13 @@ if (HasOpenPosition())
             }
         }
 
-	// Checks only open positions belonging to this cBot.
-	private bool HasOpenPosition()
-	{
-    return Positions.Any(position =>
-        position.SymbolName == SymbolName &&
-        position.Label == BotLabel);
-}
+        // Checks only open positions belonging to this cBot.
+        private bool HasOpenPosition()
+        {
+            return Positions.Any(position =>
+                position.SymbolName == SymbolName &&
+                position.Label == BotLabel);
+        }
 
         // EXPOSURE
         private bool HasExposure()
@@ -3671,21 +3762,21 @@ if (HasOpenPosition())
                 TryMoveToBreakEven(position, state);
             }
 
-           if (EnableSwingTrailing)
-{
-    if (state != null &&
-        !state.SwingTrailingStarted &&
-        currentRR >= TrailingStartAtRR)
-    {
-        state.SwingTrailingStarted = true;
+            if (EnableSwingTrailing)
+            {
+                if (state != null &&
+                    !state.SwingTrailingStarted &&
+                    currentRR >= TrailingStartAtRR)
+                {
+                    state.SwingTrailingStarted = true;
 
-        Print("SWING TRAILING ACTIVATED | Position={0} | RR={1:F2}",
-            position.Id, currentRR);
-    }
+                    Print("SWING TRAILING ACTIVATED | Position={0} | RR={1:F2}",
+                        position.Id, currentRR);
+                }
 
-    if (state != null && state.SwingTrailingStarted)
-        TrySwingTrailing(position);
-}
+                if (state != null && state.SwingTrailingStarted)
+                    TrySwingTrailing(position);
+            }
         }
 
         // BREAK EVEN
@@ -3764,173 +3855,169 @@ if (HasOpenPosition())
         }
 
         // SWING TRAILING STOP
-        
-private void TrySwingTrailing(Position position)
-{
-    int strength = TrailingSwingStrength;
-
-    int lastClosed = Bars.Count - 2;
-    int lastConfirmedPivot = lastClosed - strength;
-
-    if (lastConfirmedPivot < strength)
-        return;
-
-    int firstPivot = Math.Max(
-        strength,
-        lastConfirmedPivot - TrailingSwingLookback + 1);
-
-    // Определяем свечу входа в позицию.
-    int entryBarIndex = -1;
-
-    for (int i = Bars.Count - 1; i >= 0; i--)
-    {
-        if (Bars.OpenTimes[i] <= position.EntryTime)
+        private void TrySwingTrailing(Position position)
         {
-            entryBarIndex = i;
-            break;
-        }
-    }
+            int strength = TrailingSwingStrength;
 
-    if (entryBarIndex < 0)
-        return;
+            int lastClosed = Bars.Count - 2;
+            int lastConfirmedPivot = lastClosed - strength;
 
-    double candidateStop = double.NaN;
-    int selectedPivotIndex = -1;
+            if (lastConfirmedPivot < strength)
+                return;
 
-    // Ищем последний подтвержденный свинг после входа.
-    for (int i = lastConfirmedPivot; i >= firstPivot; i--)
-    {
-        if (i <= entryBarIndex)
-            break;
+            int firstPivot = Math.Max(
+                strength,
+                lastConfirmedPivot - TrailingSwingLookback + 1);
 
-        if (position.TradeType == TradeType.Buy)
-        {
-            if (IsPivotLow(Bars, i, strength))
+            // Определяем свечу входа в позицию.
+            int entryBarIndex = -1;
+
+            for (int i = Bars.Count - 1; i >= 0; i--)
             {
-                candidateStop = Bars.LowPrices[i]
-                    - TrailingBufferPips * Symbol.PipSize;
-
-                selectedPivotIndex = i;
-                break;
+                if (Bars.OpenTimes[i] <= position.EntryTime)
+                {
+                    entryBarIndex = i;
+                    break;
+                }
             }
-        }
-        else
-        {
-            if (IsPivotHigh(Bars, i, strength))
+
+            if (entryBarIndex < 0)
+                return;
+
+            double candidateStop = double.NaN;
+            int selectedPivotIndex = -1;
+
+            // Ищем последний подтвержденный свинг после входа.
+            for (int i = lastConfirmedPivot; i >= firstPivot; i--)
             {
-                candidateStop = Bars.HighPrices[i]
-                    + TrailingBufferPips * Symbol.PipSize;
+                if (i <= entryBarIndex)
+                    break;
 
-                selectedPivotIndex = i;
-                break;
+                if (position.TradeType == TradeType.Buy)
+                {
+                    if (IsPivotLow(Bars, i, strength))
+                    {
+                        candidateStop = Bars.LowPrices[i]
+                            - TrailingBufferPips * Symbol.PipSize;
+
+                        selectedPivotIndex = i;
+                        break;
+                    }
+                }
+                else
+                {
+                    if (IsPivotHigh(Bars, i, strength))
+                    {
+                        candidateStop = Bars.HighPrices[i]
+                            + TrailingBufferPips * Symbol.PipSize;
+
+                        selectedPivotIndex = i;
+                        break;
+                    }
+                }
             }
+
+            if (selectedPivotIndex < 0)
+                return;
+
+            candidateStop = NormalizePriceToTick(candidateStop);
+
+            double currentPrice = position.TradeType == TradeType.Buy
+                ? Symbol.Bid
+                : Symbol.Ask;
+
+            // BUY: стоп только повышается.
+            if (position.TradeType == TradeType.Buy)
+            {
+                if (candidateStop >= currentPrice - Symbol.TickSize)
+                    return;
+
+                if (position.StopLoss.HasValue &&
+                    candidateStop <= position.StopLoss.Value)
+                    return;
+            }
+            // SELL: стоп только понижается.
+            else
+            {
+                if (candidateStop <= currentPrice + Symbol.TickSize)
+                    return;
+
+                if (position.StopLoss.HasValue &&
+                    candidateStop >= position.StopLoss.Value)
+                    return;
+            }
+
+            var result = ModifyPosition(
+                position,
+                candidateStop,
+                position.TakeProfit,
+                ProtectionType.Absolute);
+
+            if (!result.IsSuccessful)
+            {
+                Print(
+                    "STRUCTURAL TRAILING FAILED | Position: {0} | Pivot: {1} | SL: {2} | Error: {3}",
+                    position.Id,
+                    Bars.OpenTimes[selectedPivotIndex],
+                    candidateStop,
+                    result.Error);
+
+                return;
+            }
+
+            _trailingStopCount++;
+
+            DrawStopManagementVisualization(
+                position,
+                candidateStop,
+                "TRAILING_SL",
+                Color.Orange);
+
+            Print("STRUCTURAL SWING TRAILING UPDATED | Position: {0} | Direction: {1} | Pivot: {2} | SL: {3} | Strength: {4}",
+                position.Id,
+                position.TradeType,
+                Bars.OpenTimes[selectedPivotIndex],
+                candidateStop,
+                strength);
         }
-    }
 
-    if (selectedPivotIndex < 0)
-        return;
+        private void DrawStopManagementVisualization(
+            Position position,
+            double stopPrice,
+            string stage,
+            Color color)
+        {
+            if (!EnableChartVisualization)
+                return;
 
-    candidateStop = NormalizePriceToTick(candidateStop);
+            DateTime start = Server.Time;
+            DateTime end = start.AddMinutes(5 * 10);
 
-    double currentPrice = position.TradeType == TradeType.Buy
-        ? Symbol.Bid
-        : Symbol.Ask;
+            string name = VisualizationPrefix + BotLabel + "_" +
+                stage + "_POSITION_" + position.Id;
 
-    // BUY: стоп только повышается.
-    if (position.TradeType == TradeType.Buy)
-    {
-        if (candidateStop >= currentPrice - Symbol.TickSize)
-            return;
+            var line = Chart.DrawTrendLine(
+                name,
+                start,
+                stopPrice,
+                end,
+                stopPrice,
+                color);
 
-        if (position.StopLoss.HasValue &&
-            candidateStop <= position.StopLoss.Value)
-            return;
-    }
-    // SELL: стоп только понижается.
-    else
-    {
-        if (candidateStop <= currentPrice + Symbol.TickSize)
-            return;
+            line.Thickness = 1;
+            line.LineStyle = LineStyle.Dots;
+            line.IsInteractive = false;
 
-        if (position.StopLoss.HasValue &&
-            candidateStop >= position.StopLoss.Value)
-            return;
-    }
+            var label = Chart.DrawText(
+                name + "_LABEL",
+                (stage == "BREAK_EVEN" ? "BE " : "TRAIL SL ") +
+                    stopPrice.ToString("F" + Symbol.Digits),
+                start,
+                stopPrice,
+                color);
 
-    var result = ModifyPosition(
-        position,
-        candidateStop,
-        position.TakeProfit,
-        ProtectionType.Absolute);
-
-    if (!result.IsSuccessful)
-    {
-        Print(
-            "STRUCTURAL TRAILING FAILED | Position: {0} | Pivot: {1} | SL: {2} | Error: {3}",
-            position.Id,
-            Bars.OpenTimes[selectedPivotIndex],
-            candidateStop,
-            result.Error);
-
-        return;
-    }
-
-    _trailingStopCount++;
-
-    DrawStopManagementVisualization(
-        position,
-        candidateStop,
-        "TRAILING_SL",
-        Color.Orange);
-
-    Print("STRUCTURAL SWING TRAILING UPDATED | Position: {0} | Direction: {1} | Pivot: {2} | SL: {3} | Strength: {4}",
-        position.Id,
-        position.TradeType,
-        Bars.OpenTimes[selectedPivotIndex],
-        candidateStop,
-        strength);
-}
-
-
-private void DrawStopManagementVisualization(
-    Position position,
-    double stopPrice,
-    string stage,
-    Color color)
-{
-    if (!EnableChartVisualization)
-        return;
-
-    DateTime start = Server.Time;
-    DateTime end = start.AddMinutes(5 * 10);
-
-    string name = VisualizationPrefix + BotLabel + "_" +
-        stage + "_POSITION_" + position.Id;
-
-    var line = Chart.DrawTrendLine(
-        name,
-        start,
-        stopPrice,
-        end,
-        stopPrice,
-        color);
-
-    line.Thickness = 1;
-    line.LineStyle = LineStyle.Dots;
-    line.IsInteractive = false;
-
-    var label = Chart.DrawText(
-        name + "_LABEL",
-        (stage == "BREAK_EVEN" ? "BE " : "TRAIL SL ") +
-            stopPrice.ToString("F" + Symbol.Digits),
-        start,
-        stopPrice,
-        color);
-
-    label.IsInteractive = false;
-}
-
-
+            label.IsInteractive = false;
+        }
 
         // SPREAD PROTECTION
         private double GetCurrentSpreadPips()
