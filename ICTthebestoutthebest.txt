@@ -230,6 +230,9 @@ namespace cAlgo.Robots
         [Parameter("Maximum Impulse Accumulation Bars", DefaultValue = 12, MinValue = 2, MaxValue = 60)]
         public int MaximumImpulseBars { get; set; }
 
+        [Parameter("Minimum Impulse Bars", DefaultValue = 2, MinValue = 2, MaxValue = 10)]
+        public int MinimumImpulseBars { get; set; }
+
         [Parameter("Maximum Impulse Pullback (%)", DefaultValue = 50, MinValue = 5, MaxValue = 90)]
         public double MaximumImpulsePullbackPercent { get; set; }
 
@@ -351,7 +354,8 @@ namespace cAlgo.Robots
 
             // IMPULSE ACCUMULATION
             public bool ImpulseStarted;
-            public bool ImpulseBosProcessed;
+            public bool ImpulseFinished;
+
             public int ImpulseStartIndex = -1;
             public int ImpulseLastIndex = -1;
             public int ImpulseBarsCount;
@@ -359,9 +363,6 @@ namespace cAlgo.Robots
             public double ImpulseStartPrice = double.NaN;
             public double ImpulseHigh = double.NaN;
             public double ImpulseLow = double.NaN;
-
-            public double BrokenStructureLevel = double.NaN;
-            public int StructurePivotIndex = -1;
 
             public SetupStage Stage = SetupStage.WaitingForDisplacement;
         }
@@ -809,21 +810,25 @@ namespace cAlgo.Robots
                     double impulseEnd;
                     double entryPrice;
 
-                    if (CheckDisplacementImpulse(
+                    bool impulseConfirmed = CheckDisplacementImpulse(
                         context,
                         ltfIndex,
                         out impulseStart,
                         out impulseEnd,
-                        out entryPrice))
+                        out entryPrice);
+
+                    if (impulseConfirmed)
                     {
-                        Print("DISPLACEMENT ENTRY CONFIRMED | Setup ID: {0}",
+                        Print(
+                            "DISPLACEMENT ENTRY CONFIRMED | Setup ID: {0}",
                             context.SetupId);
 
                         if (!IsDirectionAllowedByBias(context.Direction))
                         {
                             _biasRevalidatedRejected++;
 
-                            Print("SETUP REJECTED AFTER DISPLACEMENT: Bias no longer supports direction.");
+                            Print(
+                                "SETUP REJECTED AFTER IMPULSE: Bias no longer supports direction.");
 
                             ResetSetup();
                             removeContext = true;
@@ -842,6 +847,20 @@ namespace cAlgo.Robots
 
                             removeContext = true;
                         }
+                    }
+                    else if (context.ImpulseFinished)
+                    {
+                        // The impulse was completed but failed validation.
+                        // Remove this setup instead of waiting until expiration.
+
+                        Print(
+                            "SETUP REMOVED: Completed impulse failed validation. Setup ID: {0}",
+                            context.SetupId);
+
+                        context.Stage = SetupStage.Invalidated;
+
+                        ResetSetup();
+                        removeContext = true;
                     }
                 }
 
@@ -1102,8 +1121,11 @@ namespace cAlgo.Robots
             if (context.ImpulseHigh <= context.ImpulseLow)
                 return;
 
-            DateTime startTime = Bars.OpenTimes[context.ImpulseStartIndex];
-            DateTime endTime = Bars.OpenTimes[currentIndex].AddMinutes(40);
+            DateTime startTime =
+                Bars.OpenTimes[context.ImpulseStartIndex];
+
+            DateTime endTime =
+                Bars.OpenTimes[currentIndex].AddMinutes(40);
 
             string name = GetVisualizationObjectName(
                 "IMPULSE_PROGRESS_" + context.SetupId,
@@ -1125,18 +1147,6 @@ namespace cAlgo.Robots
             rectangle.Color = Color.FromArgb(25, color);
             rectangle.Thickness = 1;
             rectangle.IsInteractive = false;
-
-            var structure = Chart.DrawTrendLine(
-                name + "_STRUCTURE",
-                startTime,
-                context.BrokenStructureLevel,
-                endTime,
-                context.BrokenStructureLevel,
-                Color.Gold);
-
-            structure.Thickness = 1;
-            structure.LineStyle = LineStyle.Dots;
-            structure.IsInteractive = false;
         }
 
         private void DrawConfirmedImpulse(
@@ -1174,18 +1184,6 @@ namespace cAlgo.Robots
             rectangle.Thickness = 2;
             rectangle.IsInteractive = false;
 
-            var bos = Chart.DrawTrendLine(
-                name + "_BOS",
-                startTime,
-                context.BrokenStructureLevel,
-                endTime,
-                context.BrokenStructureLevel,
-                Color.Gold);
-
-            bos.Thickness = 2;
-            bos.LineStyle = LineStyle.Dots;
-            bos.IsInteractive = false;
-
             var entry = Chart.DrawTrendLine(
                 name + "_ENTRY",
                 startTime,
@@ -1199,7 +1197,7 @@ namespace cAlgo.Robots
 
             var label = Chart.DrawText(
                 name + "_LABEL",
-                "M5 BOS | LIMIT " + ImpulseEntryPercent + "%",
+                "FULL IMPULSE | LIMIT " + ImpulseEntryPercent + "%",
                 endTime,
                 entryPrice,
                 Color.LimeGreen);
@@ -1219,7 +1217,6 @@ namespace cAlgo.Robots
                 context.SweepCandleTime);
 
             Chart.RemoveObject(name);
-            Chart.RemoveObject(name + "_STRUCTURE");
             Chart.RemoveObject(name + "_LABEL");
         }
 
@@ -2731,7 +2728,7 @@ namespace cAlgo.Robots
             return false;
         }
 
-        // M5 IMPULSE ACCUMULATION + STRUCTURE BREAK
+        // M5 FULL IMPULSE ACCUMULATION
         private bool CheckDisplacementImpulse(
             SetupContext context,
             int index,
@@ -2749,10 +2746,11 @@ namespace cAlgo.Robots
                 index >= Bars.Count)
                 return false;
 
-            if (context.ImpulseBosProcessed)
+            // Do not process a finished impulse again.
+            if (context.ImpulseFinished)
                 return false;
 
-            // Process each closed M5 candle only once.
+            // Process every closed M5 candle only once.
             if (context.ImpulseLastIndex == index)
                 return false;
 
@@ -2763,13 +2761,13 @@ namespace cAlgo.Robots
             double high = Bars.HighPrices[index];
             double low = Bars.LowPrices[index];
 
-            double candleRange = high - low;
-
-            if (candleRange <= 0)
+            if (high <= low)
                 return false;
 
-            bool impulseJustStarted = false;
-            // STEP 1: Find the first qualifying impulse candle.
+            // =====================================================
+            // STEP 1. FIND THE FIRST QUALIFYING IMPULSE CANDLE
+            // =====================================================
+
             if (!context.ImpulseStarted)
             {
                 int firstAverageIndex = index - AverageBodyPeriod;
@@ -2795,46 +2793,21 @@ namespace cAlgo.Robots
                 if (body < averageBody * DisplacementMultiplier)
                     return false;
 
-                bool bullish = context.Direction == 1 && close > open;
-                bool bearish = context.Direction == -1 && close < open;
+                bool bullish =
+                    context.Direction == 1 && close > open;
+
+                bool bearish =
+                    context.Direction == -1 && close < open;
 
                 double closePosition = context.Direction == 1
-                    ? (close - low) / candleRange
-                    : (high - close) / candleRange;
+                    ? (close - low) / (high - low)
+                    : (high - close) / (high - low);
 
                 if ((!bullish && !bearish) ||
                     closePosition < ImpulseClosePositionPercent / 100.0)
                     return false;
 
-                // Find a pivot confirmed BEFORE the impulse started.
-                int lastEligiblePivot = index - SwingStrength - 1;
-                int firstEligiblePivot = Math.Max(0, lastEligiblePivot - 120);
-
-                int pivotIndex = -1;
-                double structureLevel = double.NaN;
-
-                for (int p = lastEligiblePivot; p >= firstEligiblePivot; p--)
-                {
-                    if (context.Direction == 1 &&
-                        IsPivotHigh(Bars, p, SwingStrength))
-                    {
-                        pivotIndex = p;
-                        structureLevel = Bars.HighPrices[p];
-                        break;
-                    }
-
-                    if (context.Direction == -1 &&
-                        IsPivotLow(Bars, p, SwingStrength))
-                    {
-                        pivotIndex = p;
-                        structureLevel = Bars.LowPrices[p];
-                        break;
-                    }
-                }
-
-                if (pivotIndex < 0)
-                    return false;
-
+                // Start collecting the impulse.
                 context.ImpulseStarted = true;
                 context.ImpulseStartIndex = index;
                 context.ImpulseBarsCount = 1;
@@ -2845,32 +2818,204 @@ namespace cAlgo.Robots
                 context.ImpulseHigh = high;
                 context.ImpulseLow = low;
 
-                context.BrokenStructureLevel = structureLevel;
-                context.StructurePivotIndex = pivotIndex;
-
-                Print("IMPULSE STARTED | Setup {0} | Structure {1}",
-                    context.SetupId, structureLevel);
+                Print(
+                    "IMPULSE STARTED | Setup {0} | Direction: {1}",
+                    context.SetupId,
+                    context.Direction == 1 ? "BUY" : "SELL");
 
                 DrawImpulseProgress(context, index);
 
-                impulseJustStarted = true;
+                // The first candle only starts the impulse.
+                // No order can be placed on this candle.
+                return false;
             }
 
-            // STEP 2: Accumulate subsequent candles.
-            // The first impulse candle is already counted.
-            if (!impulseJustStarted)
-                {
-                    context.ImpulseBarsCount++;
+            // =====================================================
+            // STEP 2. DETECT THE FIRST OPPOSITE CANDLE
+            // =====================================================
 
-                if (context.ImpulseBarsCount > MaximumImpulseBars)
+            bool oppositeCandle =
+                context.Direction == 1
+                    ? close < open
+                    : close > open;
+
+            // =====================================================
+            // STEP 3. FINISH THE IMPULSE
+            // =====================================================
+
+            if (oppositeCandle)
+            {
+                // Freeze the impulse permanently.
+                context.ImpulseFinished = true;
+
+                Print(
+                    "FIRST OPPOSITE CANDLE | Setup {0} | Impulse bars: {1}",
+                    context.SetupId,
+                    context.ImpulseBarsCount);
+
+                // Check minimum number of impulse candles.
+                if (context.ImpulseBarsCount < MinimumImpulseBars)
                 {
-                    Print("IMPULSE INVALIDATED: Maximum bars exceeded.");
+                    Print(
+                        "IMPULSE REJECTED: Not enough impulse candles. Actual: {0}; Required: {1}",
+                        context.ImpulseBarsCount,
+                        MinimumImpulseBars);
 
                     ClearImpulseVisualization(context);
-                    context.ImpulseStarted = false;
-
                     return false;
+                }
+
+                double impulseRange =
+                    context.ImpulseHigh - context.ImpulseLow;
+
+                if (impulseRange <= 0)
+                {
+                    Print("IMPULSE REJECTED: Invalid impulse range.");
+
+                    ClearImpulseVisualization(context);
+                    return false;
+                }
+
+                // Check the first opposite candle's retracement.
+                // Its High/Low are NOT added to the impulse range.
+                double pullback = context.Direction == 1
+                    ? context.ImpulseHigh - low
+                    : high - context.ImpulseLow;
+
+                double pullbackPercent =
+                    pullback / impulseRange * 100.0;
+
+                if (pullbackPercent > MaximumImpulsePullbackPercent)
+                {
+                    Print(
+                        "IMPULSE REJECTED: First opposite candle pullback too deep. Pullback: {0:F2}%",
+                        pullbackPercent);
+
+                    ClearImpulseVisualization(context);
+                    return false;
+                }
+
+                // =================================================
+                // STEP 4. CHECK FULL IMPULSE SIZE AGAINST ATR
+                // =================================================
+
+                double atrPips;
+
+                if (!TryGetAtrPips(
+                    DisplacementAtrTimeframe,
+                    DisplacementAtrPeriod,
+                    out atrPips))
+                {
+                    Print("IMPULSE REJECTED: ATR unavailable.");
+
+                    ClearImpulseVisualization(context);
+                    return false;
+                }
+
+                double minimumImpulseSize =
+                    atrPips *
+                    DisplacementAtrMultiplier *
+                    Symbol.PipSize;
+
+                if (impulseRange < minimumImpulseSize)
+                {
+                    Print(
+                        "IMPULSE REJECTED: Impulse too small. Range: {0:F2}; Minimum: {1:F2}",
+                        impulseRange,
+                        minimumImpulseSize);
+
+                    ClearImpulseVisualization(context);
+                    return false;
+                }
+
+                // =================================================
+                // STEP 5. FREEZE FULL IMPULSE RANGE
+                // =================================================
+
+                impulseStart = context.ImpulseLow;
+                impulseEnd = context.ImpulseHigh;
+
+                // =================================================
+                // STEP 6. CALCULATE RETRACEMENT ENTRY
+                // =================================================
+
+                entryPrice = context.Direction == 1
+                    ? impulseStart +
+                      impulseRange * ImpulseEntryPercent / 100.0
+                    : impulseEnd -
+                      impulseRange * ImpulseEntryPercent / 100.0;
+
+                entryPrice = NormalizePriceToTick(entryPrice);
+
+                // Do not place an order if the entry level has
+                // already been passed by the market.
+                if (context.Direction == 1 &&
+                    entryPrice >= Symbol.Ask)
+                {
+                    Print(
+                        "IMPULSE REJECTED: BUY retracement entry already passed.");
+
+                    ClearImpulseVisualization(context);
+                    return false;
+                }
+
+                if (context.Direction == -1 &&
+                    entryPrice <= Symbol.Bid)
+                {
+                    Print(
+                        "IMPULSE REJECTED: SELL retracement entry already passed.");
+
+                    ClearImpulseVisualization(context);
+                    return false;
+                }
+
+                // =================================================
+                // STEP 7. CONFIRM IMPULSE AND PREPARE ORDER
+                // =================================================
+
+                ClearImpulseVisualization(context);
+
+                DrawConfirmedImpulse(
+                    context,
+                    index,
+                    entryPrice);
+
+                Print("M5 FULL IMPULSE CONFIRMED");
+                Print(
+                    "Direction: {0}",
+                    context.Direction == 1 ? "BUY" : "SELL");
+
+                Print("Impulse bars: {0}", context.ImpulseBarsCount);
+                Print("Impulse start: {0}", impulseStart);
+                Print("Impulse end: {0}", impulseEnd);
+                Print("Impulse range: {0}", impulseRange);
+                Print("First opposite candle pullback: {0:F2}%", pullbackPercent);
+                Print("ATR minimum impulse size: {0}", minimumImpulseSize);
+                Print("Entry: {0}", entryPrice);
+
+                return true;
             }
+
+            // =====================================================
+            // STEP 8. ACCUMULATE CONTINUATION / NEUTRAL CANDLES
+            // =====================================================
+
+            context.ImpulseBarsCount++;
+
+            if (context.ImpulseBarsCount > MaximumImpulseBars)
+            {
+                context.ImpulseFinished = true;
+
+                Print(
+                    "IMPULSE REJECTED: Maximum impulse bars exceeded.");
+
+                ClearImpulseVisualization(context);
+                return false;
+            }
+
+            // BUY: update only the upper impulse extreme.
+            // SELL: update only the lower impulse extreme.
+            // The starting extreme remains anchored to the first candle.
 
             if (context.Direction == 1)
             {
@@ -2887,11 +3032,12 @@ namespace cAlgo.Robots
                     pullback / formedRange * 100.0 >
                     MaximumImpulsePullbackPercent)
                 {
-                    Print("BUY IMPULSE INVALIDATED: Pullback too deep.");
+                    context.ImpulseFinished = true;
+
+                    Print(
+                        "BUY IMPULSE REJECTED: Pullback too deep.");
 
                     ClearImpulseVisualization(context);
-                    context.ImpulseStarted = false;
-
                     return false;
                 }
             }
@@ -2910,106 +3056,20 @@ namespace cAlgo.Robots
                     pullback / formedRange * 100.0 >
                     MaximumImpulsePullbackPercent)
                 {
-                    Print("SELL IMPULSE INVALIDATED: Pullback too deep.");
+                    context.ImpulseFinished = true;
+
+                    Print(
+                        "SELL IMPULSE REJECTED: Pullback too deep.");
 
                     ClearImpulseVisualization(context);
-                    context.ImpulseStarted = false;
-
                     return false;
                 }
-            }
             }
 
             DrawImpulseProgress(context, index);
 
-            // STEP 3: Confirm structure break by candle CLOSE.
-            bool structureBroken = context.Direction == 1
-                ? close > context.BrokenStructureLevel
-                : close < context.BrokenStructureLevel;
-
-            if (!structureBroken)
-                return false;
-
-            // First BOS is final for this setup.
-            context.ImpulseBosProcessed = true;
-
-            // STEP 4: Freeze impulse range at the first BOS.
-            double range = context.ImpulseHigh - context.ImpulseLow;
-
-            double atrPips;
-
-            if (range <= 0 ||
-                !TryGetAtrPips(
-                    DisplacementAtrTimeframe,
-                    DisplacementAtrPeriod,
-                    out atrPips))
-            {
-                Print("IMPULSE REJECTED: Invalid range or ATR unavailable.");
-
-                ClearImpulseVisualization(context);
-                context.ImpulseStarted = false;
-
-                return false;
-            }
-
-            double minimumImpulseSize =
-                atrPips *
-                DisplacementAtrMultiplier *
-                Symbol.PipSize;
-
-            if (range < minimumImpulseSize)
-            {
-                Print("IMPULSE REJECTED: Structure broken, but impulse too small.");
-
-                ClearImpulseVisualization(context);
-                context.ImpulseStarted = false;
-
-                return false;
-            }
-
-            impulseStart = context.ImpulseLow;
-            impulseEnd = context.ImpulseHigh;
-
-            // STEP 5: Calculate retracement entry.
-            entryPrice = context.Direction == 1
-                ? impulseStart + range * ImpulseEntryPercent / 100.0
-                : impulseEnd - range * ImpulseEntryPercent / 100.0;
-
-            entryPrice = NormalizePriceToTick(entryPrice);
-
-            if (context.Direction == 1 && entryPrice >= Symbol.Ask)
-            {
-                Print("IMPULSE REJECTED: BUY retracement entry already passed.");
-
-                ClearImpulseVisualization(context);
-                context.ImpulseStarted = false;
-
-                return false;
-            }
-
-            if (context.Direction == -1 && entryPrice <= Symbol.Bid)
-            {
-                Print("IMPULSE REJECTED: SELL retracement entry already passed.");
-
-                ClearImpulseVisualization(context);
-                context.ImpulseStarted = false;
-
-                return false;
-            }
-
-            ClearImpulseVisualization(context);
-            DrawConfirmedImpulse(context, index, entryPrice);
-
-            Print("M5 IMPULSE + STRUCTURE BREAK CONFIRMED");
-            Print("Direction: {0}",
-                context.Direction == 1 ? "BUY" : "SELL");
-            Print("Impulse start: {0}", impulseStart);
-            Print("Impulse end: {0}", impulseEnd);
-            Print("Broken structure: {0}",
-                context.BrokenStructureLevel);
-            Print("Entry: {0}", entryPrice);
-
-            return true;
+            // Continue waiting for the first opposite candle.
+            return false;
         }
 
         // FAIR VALUE GAP
