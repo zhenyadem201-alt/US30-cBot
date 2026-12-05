@@ -2768,6 +2768,7 @@ namespace cAlgo.Robots
             if (candleRange <= 0)
                 return false;
 
+            bool impulseJustStarted = false;
             // STEP 1: Find the first qualifying impulse candle.
             if (!context.ImpulseStarted)
             {
@@ -2852,20 +2853,23 @@ namespace cAlgo.Robots
 
                 DrawImpulseProgress(context, index);
 
-                return false;
+                impulseJustStarted = true;
             }
 
             // STEP 2: Accumulate subsequent candles.
-            context.ImpulseBarsCount++;
+            // The first impulse candle is already counted.
+            if (!impulseJustStarted)
+                {
+                    context.ImpulseBarsCount++;
 
-            if (context.ImpulseBarsCount > MaximumImpulseBars)
-            {
-                Print("IMPULSE INVALIDATED: Maximum bars exceeded.");
+                if (context.ImpulseBarsCount > MaximumImpulseBars)
+                {
+                    Print("IMPULSE INVALIDATED: Maximum bars exceeded.");
 
-                ClearImpulseVisualization(context);
-                context.ImpulseStarted = false;
+                    ClearImpulseVisualization(context);
+                    context.ImpulseStarted = false;
 
-                return false;
+                    return false;
             }
 
             if (context.Direction == 1)
@@ -2913,6 +2917,7 @@ namespace cAlgo.Robots
 
                     return false;
                 }
+            }
             }
 
             DrawImpulseProgress(context, index);
