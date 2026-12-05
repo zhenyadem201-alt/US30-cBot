@@ -227,6 +227,12 @@ namespace cAlgo.Robots
         [Parameter("Impulse Entry Retracement (%)", DefaultValue = 50, MinValue = 1, MaxValue = 99)]
         public double ImpulseEntryPercent { get; set; }
 
+        [Parameter("Maximum Impulse Accumulation Bars", DefaultValue = 12, MinValue = 2, MaxValue = 60)]
+        public int MaximumImpulseBars { get; set; }
+
+        [Parameter("Maximum Impulse Pullback (%)", DefaultValue = 50, MinValue = 5, MaxValue = 90)]
+        public double MaximumImpulsePullbackPercent { get; set; }
+
         // 9. ORDER BLOCK
         [Parameter("OB Lookback", DefaultValue = 12, MinValue = 1)]
         public int ObLookback { get; set; }
@@ -342,6 +348,20 @@ namespace cAlgo.Robots
             public LiquiditySource SweepSource = LiquiditySource.None;
             public int CreatedLtfIndex = -1;
             public int ExpiryLtfIndex = -1;
+
+            // IMPULSE ACCUMULATION
+            public bool ImpulseStarted;
+            public int ImpulseStartIndex = -1;
+            public int ImpulseLastIndex = -1;
+            public int ImpulseBarsCount;
+
+            public double ImpulseStartPrice = double.NaN;
+            public double ImpulseHigh = double.NaN;
+            public double ImpulseLow = double.NaN;
+
+            public double BrokenStructureLevel = double.NaN;
+            public int StructurePivotIndex = -1;
+
             public SetupStage Stage = SetupStage.WaitingForDisplacement;
         }
 
@@ -789,8 +809,8 @@ namespace cAlgo.Robots
                     double entryPrice;
 
                     if (CheckDisplacementImpulse(
+                        context,
                         ltfIndex,
-                        context.Direction,
                         out impulseStart,
                         out impulseEnd,
                         out entryPrice))
@@ -1065,6 +1085,89 @@ namespace cAlgo.Robots
                 brokenStructureLevel,
                 Color.Gold);
             mssText.IsInteractive = false;
+        }
+
+        private void DrawConfirmedImpulse(
+            SetupContext context,
+            int currentIndex,
+            double entryPrice)
+        {
+            if (!EnableChartVisualization || context == null)
+                return;
+
+            DateTime startTime =
+                Bars.OpenTimes[context.ImpulseStartIndex];
+
+            DateTime endTime =
+                Bars.OpenTimes[currentIndex].AddMinutes(40);
+
+            string name = GetVisualizationObjectName(
+                "IMPULSE_CONFIRMED_" + context.SetupId,
+                context.SweepCandleTime);
+
+            Color color = context.Direction == 1
+                ? Color.DodgerBlue
+                : Color.Magenta;
+
+            var rectangle = Chart.DrawRectangle(
+                name,
+                startTime,
+                context.ImpulseHigh,
+                endTime,
+                context.ImpulseLow,
+                color);
+
+            rectangle.IsFilled = true;
+            rectangle.Color = Color.FromArgb(35, color);
+            rectangle.Thickness = 2;
+            rectangle.IsInteractive = false;
+
+            var bos = Chart.DrawTrendLine(
+                name + "_BOS",
+                startTime,
+                context.BrokenStructureLevel,
+                endTime,
+                context.BrokenStructureLevel,
+                Color.Gold);
+
+            bos.Thickness = 2;
+            bos.LineStyle = LineStyle.Dots;
+            bos.IsInteractive = false;
+
+            var entry = Chart.DrawTrendLine(
+                name + "_ENTRY",
+                startTime,
+                entryPrice,
+                endTime,
+                entryPrice,
+                Color.LimeGreen);
+
+            entry.Thickness = 2;
+            entry.IsInteractive = false;
+
+            var label = Chart.DrawText(
+                name + "_LABEL",
+                "M5 BOS | LIMIT " + ImpulseEntryPercent + "%",
+                endTime,
+                entryPrice,
+                Color.LimeGreen);
+
+            label.IsInteractive = false;
+        }
+
+        private void ClearImpulseVisualization(SetupContext context)
+        {
+            if (!EnableChartVisualization ||
+                context == null ||
+                context.SweepCandleTime == DateTime.MinValue)
+                return;
+
+            string name = GetVisualizationObjectName(
+                "IMPULSE_PROGRESS_" + context.SetupId,
+                context.SweepCandleTime);
+
+            Chart.RemoveObject(name);
+            Chart.RemoveObject(name + "_STRUCTURE");
         }
 
         private void DrawOrderBlockVisualization(
@@ -2575,10 +2678,10 @@ namespace cAlgo.Robots
             return false;
         }
 
-        // DISPLACEMENT IMPULSE ENTRY
+        // M5 IMPULSE ACCUMULATION + STRUCTURE BREAK
         private bool CheckDisplacementImpulse(
+            SetupContext context,
             int index,
-            int direction,
             out double impulseStart,
             out double impulseEnd,
             out double entryPrice)
@@ -2587,177 +2690,250 @@ namespace cAlgo.Robots
             impulseEnd = double.NaN;
             entryPrice = double.NaN;
 
-            if (_sweepLtfIndex < 0 || index <= _sweepLtfIndex)
+            if (context == null ||
+                context.SweepLtfIndex < 0 ||
+                index <= context.SweepLtfIndex ||
+                index >= Bars.Count)
                 return false;
 
-            int firstAverageIndex = index - AverageBodyPeriod;
-
-            if (firstAverageIndex < 0)
+            // Process each closed M5 candle only once.
+            if (context.ImpulseLastIndex == index)
                 return false;
 
-            // Calculate average body using candles BEFORE current candle.
-            double averageBody = 0;
-
-            for (int i = index - 1; i >= firstAverageIndex; i--)
-            {
-                averageBody += Math.Abs(
-                    Bars.ClosePrices[i] - Bars.OpenPrices[i]);
-            }
-
-            averageBody /= AverageBodyPeriod;
-
-            if (averageBody <= 0)
-                return false;
+            context.ImpulseLastIndex = index;
 
             double open = Bars.OpenPrices[index];
             double close = Bars.ClosePrices[index];
             double high = Bars.HighPrices[index];
             double low = Bars.LowPrices[index];
 
-            double body = Math.Abs(close - open);
             double candleRange = high - low;
 
             if (candleRange <= 0)
                 return false;
 
-            double atrPips;
-
-            if (!TryGetAtrPips(
-                DisplacementAtrTimeframe,
-                DisplacementAtrPeriod,
-                out atrPips))
-                return false;
-
-            // Current candle must have a strong directional body.
-            if (body < averageBody * DisplacementMultiplier)
-                return false;
-
-            int startIndex = _sweepLtfIndex;
-            double impulseRange;
-
-            if (direction == 1)
+            // STEP 1: Find the first qualifying impulse candle.
+            if (!context.ImpulseStarted)
             {
-                // BUY: current candle must be bullish.
-                if (close <= open)
+                int firstAverageIndex = index - AverageBodyPeriod;
+
+                if (firstAverageIndex < 0)
                     return false;
 
-                // The current candle must create a new impulse high.
-                int highestIndex = startIndex;
+                double averageBody = 0;
 
-                for (int i = startIndex + 1; i <= index; i++)
+                for (int i = index - 1; i >= firstAverageIndex; i--)
                 {
-                    if (Bars.HighPrices[i] > Bars.HighPrices[highestIndex])
-                        highestIndex = i;
+                    averageBody += Math.Abs(
+                        Bars.ClosePrices[i] - Bars.OpenPrices[i]);
                 }
 
-                if (highestIndex != index)
+                averageBody /= AverageBodyPeriod;
+
+                if (averageBody <= 0)
                     return false;
 
-                // Find the lowest price after the Sweep.
-                int lowestIndex = startIndex;
+                double body = Math.Abs(close - open);
 
-                for (int i = startIndex + 1; i <= index; i++)
+                if (body < averageBody * DisplacementMultiplier)
+                    return false;
+
+                bool bullish = context.Direction == 1 && close > open;
+                bool bearish = context.Direction == -1 && close < open;
+
+                double closePosition = context.Direction == 1
+                    ? (close - low) / candleRange
+                    : (high - close) / candleRange;
+
+                if ((!bullish && !bearish) ||
+                    closePosition < ImpulseClosePositionPercent / 100.0)
+                    return false;
+
+                // Find a pivot confirmed BEFORE the impulse started.
+                int lastEligiblePivot = index - SwingStrength - 1;
+                int firstEligiblePivot = Math.Max(0, lastEligiblePivot - 120);
+
+                int pivotIndex = -1;
+                double structureLevel = double.NaN;
+
+                for (int p = lastEligiblePivot; p >= firstEligiblePivot; p--)
                 {
-                    if (Bars.LowPrices[i] < Bars.LowPrices[lowestIndex])
-                        lowestIndex = i;
+                    if (context.Direction == 1 &&
+                        IsPivotHigh(Bars, p, SwingStrength))
+                    {
+                        pivotIndex = p;
+                        structureLevel = Bars.HighPrices[p];
+                        break;
+                    }
+
+                    if (context.Direction == -1 &&
+                        IsPivotLow(Bars, p, SwingStrength))
+                    {
+                        pivotIndex = p;
+                        structureLevel = Bars.LowPrices[p];
+                        break;
+                    }
                 }
 
-                if (lowestIndex >= index)
+                if (pivotIndex < 0)
                     return false;
 
-                impulseStart = Bars.LowPrices[lowestIndex];
-                impulseEnd = high;
+                context.ImpulseStarted = true;
+                context.ImpulseStartIndex = index;
+                context.ImpulseBarsCount = 1;
 
-                impulseRange = impulseEnd - impulseStart;
+                context.ImpulseStartPrice =
+                    context.Direction == 1 ? low : high;
 
-                // Close must be near the top of the current candle.
-                double closePosition = (close - low) / candleRange;
+                context.ImpulseHigh = high;
+                context.ImpulseLow = low;
 
-                if (closePosition < ImpulseClosePositionPercent / 100.0)
-                    return false;
+                context.BrokenStructureLevel = structureLevel;
+                context.StructurePivotIndex = pivotIndex;
+
+                Print("IMPULSE STARTED | Setup {0} | Structure {1}",
+                    context.SetupId, structureLevel);
+
+                return false;
             }
-            else if (direction == -1)
+
+            // STEP 2: Accumulate subsequent candles.
+            context.ImpulseBarsCount++;
+
+            if (context.ImpulseBarsCount > MaximumImpulseBars)
             {
-                // SELL: current candle must be bearish.
-                if (close >= open)
-                    return false;
+                Print("IMPULSE INVALIDATED: Maximum bars exceeded.");
 
-                // The current candle must create a new impulse low.
-                int lowestIndex = startIndex;
+                ClearImpulseVisualization(context);
+                context.ImpulseStarted = false;
 
-                for (int i = startIndex + 1; i <= index; i++)
+                return false;
+            }
+
+            if (context.Direction == 1)
+            {
+                if (low <= context.ImpulseStartPrice)
                 {
-                    if (Bars.LowPrices[i] < Bars.LowPrices[lowestIndex])
-                        lowestIndex = i;
+                    Print("BUY IMPULSE INVALIDATED: Origin broken.");
+
+                    ClearImpulseVisualization(context);
+                    context.ImpulseStarted = false;
+
+                    return false;
                 }
 
-                if (lowestIndex != index)
-                    return false;
+                if (high > context.ImpulseHigh)
+                    context.ImpulseHigh = high;
 
-                // Find the highest price after the Sweep.
-                int highestIndex = startIndex;
+                double formedRange =
+                    context.ImpulseHigh - context.ImpulseStartPrice;
 
-                for (int i = startIndex + 1; i <= index; i++)
+                double pullback =
+                    context.ImpulseHigh - low;
+
+                if (formedRange <= 0 ||
+                    pullback / formedRange * 100.0 >
+                    MaximumImpulsePullbackPercent)
                 {
-                    if (Bars.HighPrices[i] > Bars.HighPrices[highestIndex])
-                        highestIndex = i;
+                    Print("BUY IMPULSE INVALIDATED: Pullback too deep.");
+
+                    ClearImpulseVisualization(context);
+                    context.ImpulseStarted = false;
+
+                    return false;
                 }
-
-                if (highestIndex >= index)
-                    return false;
-
-                impulseStart = Bars.HighPrices[highestIndex];
-                impulseEnd = low;
-
-                impulseRange = impulseStart - impulseEnd;
-
-                // Close must be near the bottom of the current candle.
-                double closePosition = (high - close) / candleRange;
-
-                if (closePosition < ImpulseClosePositionPercent / 100.0)
-                    return false;
             }
             else
             {
-                return false;
+                if (high >= context.ImpulseStartPrice)
+                {
+                    Print("SELL IMPULSE INVALIDATED: Origin broken.");
+
+                    ClearImpulseVisualization(context);
+                    context.ImpulseStarted = false;
+
+                    return false;
+                }
+
+                if (low < context.ImpulseLow)
+                    context.ImpulseLow = low;
+
+                double formedRange =
+                    context.ImpulseStartPrice - context.ImpulseLow;
+
+                double pullback =
+                    high - context.ImpulseLow;
+
+                if (formedRange <= 0 ||
+                    pullback / formedRange * 100.0 >
+                    MaximumImpulsePullbackPercent)
+                {
+                    Print("SELL IMPULSE INVALIDATED: Pullback too deep.");
+
+                    ClearImpulseVisualization(context);
+                    context.ImpulseStarted = false;
+
+                    return false;
+                }
             }
+
+            // STEP 3: Confirm structure break by candle CLOSE.
+            bool structureBroken = context.Direction == 1
+                ? close > context.BrokenStructureLevel
+                : close < context.BrokenStructureLevel;
+
+            if (!structureBroken)
+                return false;
+
+            // STEP 4: Check complete impulse size against ATR.
+            double range = context.ImpulseHigh - context.ImpulseLow;
+
+            double atrPips;
+
+            if (range <= 0 ||
+                !TryGetAtrPips(
+                    DisplacementAtrTimeframe,
+                    DisplacementAtrPeriod,
+                    out atrPips))
+                return false;
 
             double minimumImpulseSize =
                 atrPips *
                 DisplacementAtrMultiplier *
                 Symbol.PipSize;
 
-            if (impulseRange < minimumImpulseSize)
+            if (range < minimumImpulseSize)
+            {
+                Print("STRUCTURE BROKEN BUT IMPULSE TOO SMALL.");
                 return false;
+            }
 
-            // Calculate entry inside the COMPLETE impulse.
-            entryPrice = direction == 1
-                ? impulseStart + impulseRange * ImpulseEntryPercent / 100.0
-                : impulseStart - impulseRange * ImpulseEntryPercent / 100.0;
+            impulseStart = context.ImpulseLow;
+            impulseEnd = context.ImpulseHigh;
+
+            // STEP 5: Calculate retracement entry.
+            entryPrice = context.Direction == 1
+                ? impulseStart + range * ImpulseEntryPercent / 100.0
+                : impulseEnd - range * ImpulseEntryPercent / 100.0;
 
             entryPrice = NormalizePriceToTick(entryPrice);
 
-            // A retracement entry must still be ahead of the current market.
-            if (direction == 1 && entryPrice >= Symbol.Ask)
+            if (context.Direction == 1 && entryPrice >= Symbol.Ask)
                 return false;
 
-            if (direction == -1 && entryPrice <= Symbol.Bid)
+            if (context.Direction == -1 && entryPrice <= Symbol.Bid)
                 return false;
 
-            Print("========================================");
-            Print("DISPLACEMENT IMPULSE CONFIRMED");
-            Print("Direction: {0}", direction == 1 ? "BUY" : "SELL");
+            DrawConfirmedImpulse(context, index, entryPrice);
+
+            Print("M5 IMPULSE + STRUCTURE BREAK CONFIRMED");
+            Print("Direction: {0}",
+                context.Direction == 1 ? "BUY" : "SELL");
             Print("Impulse start: {0}", impulseStart);
             Print("Impulse end: {0}", impulseEnd);
-            Print("Impulse size: {0:F2} pips",
-                impulseRange / Symbol.PipSize);
-            Print("Current candle body: {0:F2} pips",
-                body / Symbol.PipSize);
-            Print("Average body: {0:F2} pips",
-                averageBody / Symbol.PipSize);
-            Print("Entry at {0}%: {1}",
-                ImpulseEntryPercent, entryPrice);
-            Print("========================================");
+            Print("Broken structure: {0}",
+                context.BrokenStructureLevel);
+            Print("Entry: {0}", entryPrice);
 
             return true;
         }
