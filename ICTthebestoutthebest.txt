@@ -364,6 +364,11 @@ namespace cAlgo.Robots
             public double ImpulseHigh = double.NaN;
             public double ImpulseLow = double.NaN;
 
+            // CONFIRMED IMPULSE WAITING FOR ENTRY
+            public bool ImpulseConfirmed;
+            public int ImpulseEndIndex = -1;
+            public double ImpulseEntryPrice = double.NaN;
+
             public SetupStage Stage = SetupStage.WaitingForDisplacement;
         }
 
@@ -711,20 +716,26 @@ namespace cAlgo.Robots
         {
             if (EnforceEquityProtection())
                 return;
+
             if (IsWeekendProtectionActive())
             {
                 EnforceWeekendProtection();
                 return;
             }
-            if (!IsWithinTradingHours())
-                return;
-            if (IsSpreadTooHigh())
-            {
+
+            // These filters block NEW orders, but do not stop impulse tracking.
+            bool tradingHoursAllowed = IsWithinTradingHours();
+            bool spreadAllowed = !IsSpreadTooHigh();
+
+            if (!spreadAllowed)
                 EnforceSpreadProtection();
-                return;
-            }
+
+            bool canSubmitNewOrder =
+                tradingHoursAllowed && spreadAllowed;
+
             if (_htf == null || _h1 == null || _h4 == null)
                 return;
+
             if (_htf.Count < HtfLookback + SwingStrength + 3 ||
                 _h1.Count < H1StructureLookback + H1SwingStrength + 3 ||
                 _h4.Count < Math.Max(H4StructureLookback, PdRangeLookback) + H4SwingStrength + 3 ||
@@ -735,12 +746,15 @@ namespace cAlgo.Robots
             int htfIndex = _htf.Count - 2;
             int h1Index = _h1.Count - 2;
             int h4Index = _h4.Count - 2;
+
             if (ltfIndex < 0 || htfIndex < 0 || h1Index < 0 || h4Index < 0)
                 return;
 
             DateTime currentLtfTime = Bars.OpenTimes[ltfIndex];
+
             if (currentLtfTime == _lastLtfBarTime)
                 return;
+
             _lastLtfBarTime = currentLtfTime;
             _diagnosticBars++;
 
@@ -753,27 +767,36 @@ namespace cAlgo.Robots
 
             UpdateMarketContext(h1Index, h4Index);
 
-            // Keep both an earlier waiting Sweep and a later independent Sweep.
-            // Contexts + pending orders together may never exceed two.
-            if (CanAcceptAnotherSetup())
+            // Accept new Sweeps only during permitted trading conditions.
+            if (canSubmitNewOrder && CanAcceptAnotherSetup())
             {
                 ClearCurrentSetupFields();
+
                 int acceptedBefore = _sweepsAccepted;
+
                 CheckLiquiditySweep(htfIndex, ltfIndex);
+
                 if (_direction != 0 && _sweepsAccepted > acceptedBefore)
                 {
                     SetupContext context = CaptureCurrentSetup();
+
                     _activeSetups.Add(context);
-                    Print("SETUP CONTEXT CREATED | ID: {0} | Direction: {1} | Active: {2} | Pending: {3}",
-                        context.SetupId, context.Direction == 1 ? "BUY" : "SELL",
-                        _activeSetups.Count, GetMatchingPendingOrders().Length);
+
+                    Print(
+                        "SETUP CONTEXT CREATED | ID: {0} | Direction: {1} | Active: {2} | Pending: {3}",
+                        context.SetupId,
+                        context.Direction == 1 ? "BUY" : "SELL",
+                        _activeSetups.Count,
+                        GetMatchingPendingOrders().Length);
                 }
+
                 ClearCurrentSetupFields();
             }
-            else if (_htf.OpenTimes[htfIndex] != _lastHtfBarTime)
+            else
             {
-                // No retroactive Sweep acceptance after a capacity slot opens.
-                _lastHtfBarTime = _htf.OpenTimes[htfIndex];
+                // Do not accept an old Sweep retroactively when trading resumes.
+                if (_htf.OpenTimes[htfIndex] != _lastHtfBarTime)
+                    _lastHtfBarTime = _htf.OpenTimes[htfIndex];
             }
 
             foreach (SetupContext context in _activeSetups.ToArray())
@@ -785,91 +808,143 @@ namespace cAlgo.Robots
                 }
 
                 LoadSetupContext(context);
+
                 bool removeContext = false;
 
+                // A confirmed impulse is allowed to wait beyond normal Sweep expiry.
+                // It remains valid only while its Sweep extreme and entry remain valid.
                 if (context.SweepLtfIndex < 0 ||
-                    ltfIndex - context.SweepLtfIndex > SetupExpiryBars)
+                    (!context.ImpulseConfirmed &&
+                     ltfIndex - context.SweepLtfIndex > SetupExpiryBars))
                 {
-                    Print("SETUP EXPIRED | ID: {0} | Sweep time: {1:yyyy-MM-dd HH:mm}",
-                        context.SetupId, context.SweepCandleTime);
+                    Print(
+                        "SETUP EXPIRED | ID: {0} | Sweep time: {1:yyyy-MM-dd HH:mm}",
+                        context.SetupId,
+                        context.SweepCandleTime);
+
                     context.Stage = SetupStage.Expired;
                     ResetSetup();
                     removeContext = true;
                 }
                 else if (IsSweepExtremeBreached(ltfIndex))
                 {
-                    Print("SETUP INVALIDATED | ID: {0} | Extreme: {1}",
-                        context.SetupId, context.SweepExtreme);
+                    Print(
+                        "SETUP INVALIDATED | ID: {0} | Extreme: {1}",
+                        context.SetupId,
+                        context.SweepExtreme);
+
                     context.Stage = SetupStage.Invalidated;
                     ResetSetup();
                     removeContext = true;
                 }
-                else if (ltfIndex > context.SweepLtfIndex)
+                else
                 {
-                    double impulseStart;
-                    double impulseEnd;
-                    double entryPrice;
-
-                    bool impulseConfirmed = CheckDisplacementImpulse(
-                        context,
-                        ltfIndex,
-                        out impulseStart,
-                        out impulseEnd,
-                        out entryPrice);
-
-                    if (impulseConfirmed)
+                    // STEP 1: Continue processing the impulse on every closed M5 bar.
+                    if (!context.ImpulseConfirmed &&
+                        ltfIndex > context.SweepLtfIndex)
                     {
-                        Print(
-                            "DISPLACEMENT ENTRY CONFIRMED | Setup ID: {0}",
-                            context.SetupId);
+                        double impulseStart;
+                        double impulseEnd;
+                        double entryPrice;
 
-                        if (!IsDirectionAllowedByBias(context.Direction))
+                        bool impulseConfirmed = CheckDisplacementImpulse(
+                            context,
+                            ltfIndex,
+                            out impulseStart,
+                            out impulseEnd,
+                            out entryPrice);
+
+                        if (impulseConfirmed)
+                        {
+                            // Save the completed impulse.
+                            // These values remain unchanged while waiting.
+                            context.ImpulseConfirmed = true;
+                            context.ImpulseEndIndex = ltfIndex;
+                            context.ImpulseEntryPrice = entryPrice;
+
+                            Print(
+                                "IMPULSE SAVED | Setup ID: {0} | Entry: {1} | Waiting for trading conditions.",
+                                context.SetupId,
+                                context.ImpulseEntryPrice);
+                        }
+                        else if (context.ImpulseFinished)
+                        {
+                            Print(
+                                "SETUP REMOVED: Completed impulse failed validation. Setup ID: {0}",
+                                context.SetupId);
+
+                            context.Stage = SetupStage.Invalidated;
+                            ResetSetup();
+                            removeContext = true;
+                        }
+                    }
+
+                    // STEP 2: Submit the saved entry only when conditions allow.
+                    if (!removeContext &&
+                        context.ImpulseConfirmed &&
+                        canSubmitNewOrder)
+                    {
+                        double savedEntry = context.ImpulseEntryPrice;
+
+                        // Do not enter if the market has already passed the level.
+                        bool entryAlreadyPassed =
+                            context.Direction == 1
+                                ? savedEntry >= Symbol.Ask
+                                : savedEntry <= Symbol.Bid;
+
+                        if (entryAlreadyPassed)
+                        {
+                            Print(
+                                "SAVED IMPULSE CANCELLED: Entry level already passed. Setup ID: {0}",
+                                context.SetupId);
+
+                            context.Stage = SetupStage.Invalidated;
+                            ResetSetup();
+                            removeContext = true;
+                        }
+                        else if (!IsDirectionAllowedByBias(context.Direction))
                         {
                             _biasRevalidatedRejected++;
 
                             Print(
-                                "SETUP REJECTED AFTER IMPULSE: Bias no longer supports direction.");
+                                "SAVED IMPULSE CANCELLED: H4/H1 Bias no longer supports direction. Setup ID: {0}",
+                                context.SetupId);
 
+                            context.Stage = SetupStage.Invalidated;
                             ResetSetup();
                             removeContext = true;
                         }
                         else
                         {
+                            Print(
+                                "SAVED IMPULSE READY | Setup ID: {0} | Entry: {1}",
+                                context.SetupId,
+                                savedEntry);
+
                             _lastPlacedPendingOrderId = -1;
 
                             PlaceDisplacementOrder(
-                                ltfIndex,
+                                context.ImpulseEndIndex,
                                 context.Direction,
-                                entryPrice);
+                                savedEntry);
 
                             if (_lastPlacedPendingOrderId >= 0)
                                 context.Stage = SetupStage.PendingOrderPlaced;
 
+                            // The order was attempted. Do not repeatedly submit it.
                             removeContext = true;
                         }
-                    }
-                    else if (context.ImpulseFinished)
-                    {
-                        // The impulse was completed but failed validation.
-                        // Remove this setup instead of waiting until expiration.
-
-                        Print(
-                            "SETUP REMOVED: Completed impulse failed validation. Setup ID: {0}",
-                            context.SetupId);
-
-                        context.Stage = SetupStage.Invalidated;
-
-                        ResetSetup();
-                        removeContext = true;
                     }
                 }
 
                 if (removeContext)
                 {
                     _activeSetups.Remove(context);
+
                     if (context.Stage != SetupStage.PendingOrderPlaced)
                         ClearSweepVisualization(context.SweepCandleTime);
                 }
+
                 ClearCurrentSetupFields();
             }
 
@@ -3006,17 +3081,13 @@ namespace cAlgo.Robots
             {
                 context.ImpulseFinished = true;
 
-                Print(
-                    "IMPULSE REJECTED: Maximum impulse bars exceeded.");
+                Print("IMPULSE REJECTED: Maximum impulse bars exceeded.");
 
                 ClearImpulseVisualization(context);
                 return false;
             }
 
-            // BUY: update only the upper impulse extreme.
-            // SELL: update only the lower impulse extreme.
-            // The starting extreme remains anchored to the first candle.
-
+            // Update impulse extremes.
             if (context.Direction == 1)
             {
                 if (high > context.ImpulseHigh)
@@ -3025,8 +3096,10 @@ namespace cAlgo.Robots
                 double formedRange =
                     context.ImpulseHigh - context.ImpulseStartPrice;
 
+                // Use candle CLOSE instead of LOW.
+                // A long lower wick alone will not reject the impulse.
                 double pullback =
-                    context.ImpulseHigh - low;
+                    context.ImpulseHigh - close;
 
                 if (formedRange <= 0 ||
                     pullback / formedRange * 100.0 >
@@ -3034,8 +3107,7 @@ namespace cAlgo.Robots
                 {
                     context.ImpulseFinished = true;
 
-                    Print(
-                        "BUY IMPULSE REJECTED: Pullback too deep.");
+                    Print("BUY IMPULSE REJECTED: Closing-price pullback too deep.");
 
                     ClearImpulseVisualization(context);
                     return false;
@@ -3049,8 +3121,10 @@ namespace cAlgo.Robots
                 double formedRange =
                     context.ImpulseStartPrice - context.ImpulseLow;
 
+                // Use candle CLOSE instead of HIGH.
+                // A long upper wick alone will not reject the impulse.
                 double pullback =
-                    high - context.ImpulseLow;
+                    close - context.ImpulseLow;
 
                 if (formedRange <= 0 ||
                     pullback / formedRange * 100.0 >
@@ -3058,8 +3132,7 @@ namespace cAlgo.Robots
                 {
                     context.ImpulseFinished = true;
 
-                    Print(
-                        "SELL IMPULSE REJECTED: Pullback too deep.");
+                    Print("SELL IMPULSE REJECTED: Closing-price pullback too deep.");
 
                     ClearImpulseVisualization(context);
                     return false;
@@ -3603,6 +3676,13 @@ namespace cAlgo.Robots
             if (IsWeekendProtectionActive())
             {
                 EnforceWeekendProtection();
+                return;
+            }
+
+            if (!IsWithinTradingHours())
+            {
+                Print("ORDER REJECTED: Outside allowed trading hours.");
+                ResetSetup();
                 return;
             }
 
