@@ -230,7 +230,7 @@ namespace cAlgo.Robots
         [Parameter("Maximum Impulse Accumulation Bars", DefaultValue = 12, MinValue = 2, MaxValue = 60)]
         public int MaximumImpulseBars { get; set; }
 
-        [Parameter("Minimum Impulse Bars", DefaultValue = 2, MinValue = 2, MaxValue = 10)]
+        [Parameter("Minimum Impulse Bars", DefaultValue = 2, MinValue = 1, MaxValue = 10)]
         public int MinimumImpulseBars { get; set; }
 
         [Parameter("Maximum Impulse Pullback (%)", DefaultValue = 50, MinValue = 5, MaxValue = 90)]
