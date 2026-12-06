@@ -1,0 +1,186 @@
+14/05/2026 00:00:00.000 | Info | CBot instance [US30ICTNEWVERSION, #US30, m5] started.
+14.05.2026 00:00:00.092 | Info | Chart visualization: True
+14.05.2026 00:00:00.092 | Info | ========================================
+14.05.2026 00:00:00.092 | Info | LiquiditySweepMSS ICT BALANCED v2.0 STARTED
+14.05.2026 00:00:00.092 | Info | Symbol: #US30
+14.05.2026 00:00:00.092 | Info | SYMBOL SPECS | PipSize: 1 | TickSize: 0,01 | Digits: 2
+14.05.2026 00:00:00.092 | Info | VOLUME SPECS | LotSize: 1 | MinUnits: 0,01 | MaxUnits: 500 | StepUnits: 0,01
+14.05.2026 00:00:00.092 | Info | Timeframes: H4 / H1 / M15 / M5
+14.05.2026 00:00:00.092 | Info | Risk: 2%
+14.05.2026 00:00:00.092 | Info | Fallback RR: 1:2
+14.05.2026 00:00:00.092 | Info | Equity protection: False
+14.05.2026 00:00:00.092 | Info | Daily equity loss limit: 8%
+14.05.2026 00:00:00.092 | Info | Max drawdown since cBot start: 18%
+14.05.2026 00:00:00.092 | Info | Liquidity Targets: False
+14.05.2026 00:00:00.092 | Info | Break Even: True
+14.05.2026 00:00:00.092 | Info | BE Trigger RR: 1,5
+14.05.2026 00:00:00.092 | Info | Swing Trailing: True
+14.05.2026 00:00:00.092 | Info | H4 Bias: False
+14.05.2026 00:00:00.092 | Info | H1 Bias: False
+14.05.2026 00:00:00.092 | Info | Premium/Discount: True
+14.05.2026 00:00:00.092 | Info | FVG Detection: True
+14.05.2026 00:00:00.092 | Info | FVG Required: False
+14.05.2026 00:00:00.092 | Info | Reject Mitigated OB: False
+14.05.2026 00:00:00.092 | Info | ATR minimum SL reference: H1 | Period: 14 | Multiplier: 0,6 | Enforced in OrderBlock mode only
+14.05.2026 00:00:00.092 | Info | Maximum SL ATR cap: 2,2x ATR | Applied in both stop modes
+14.05.2026 00:00:00.092 | Info | ATR Major Swing: M15 | Period: 14 | Multiplier: 1
+14.05.2026 00:00:00.092 | Info | ATR Displacement: M5 | Period: 14 | Multiplier: 0,5
+14.05.2026 00:00:00.092 | Info | ATR SL Buffer: H1 | Period: 14 | Multiplier: 0,05
+14.05.2026 00:00:00.092 | Info | PDH/PDL: True
+14.05.2026 00:00:00.092 | Info | Asian levels: True
+14.05.2026 00:00:00.092 | Info | Equal levels: True
+14.05.2026 00:00:00.092 | Info | ========================================
+14.05.2026 00:00:00.251 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 49599,42
+14.05.2026 01:00:00.159 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 49599,42
+14.05.2026 02:00:02.620 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 49599,42
+14.05.2026 03:00:00.056 | Info | MARKET CONTEXT | H4: Neutral | H1: Bearish | EQ: 49599,42
+14.05.2026 04:00:00.727 | Info | MARKET CONTEXT | H4: Neutral | H1: Neutral | EQ: 49599,42
+14.05.2026 05:00:00.714 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 06:00:01.139 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 07:00:00.252 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 07:00:00.252 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 07:05:00.562 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 07:10:03.564 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 07:15:00.300 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 07:20:01.936 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 07:25:00.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 07:30:00.167 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 07:35:00.171 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 07:40:03.242 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 07:45:00.180 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 07:45:00.180 | Info | BEARISH MAJOR SWING CANDIDATE | Pivot time: 2026-05-14 06:45 | Pivot high: 49929,44 | Sweep candle: 2026-05-14 07:30
+14.05.2026 07:45:00.180 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 49929,44 | Key: MajorSwing|639143379000000000|49929,44
+14.05.2026 07:45:00.180 | Info | ========================================
+14.05.2026 07:45:00.180 | Info | BEARISH LIQUIDITY SWEEP ACCEPTED
+14.05.2026 07:45:00.180 | Info | Source: MajorSwing
+14.05.2026 07:45:00.180 | Info | Level: 49929,44
+14.05.2026 07:45:00.180 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2026-05-14 06:45 | Pivot price: 49929,44
+14.05.2026 07:45:00.180 | Info | Sweep candle time (M15 UTC): 2026-05-14 07:30
+14.05.2026 07:45:00.180 | Info | Sweep candle Open / High / Low / Close: 49893,44 / 49931,44 / 49893,44 / 49910,44
+14.05.2026 07:45:00.180 | Info | Previous M15 close: 49892,44
+14.05.2026 07:45:00.180 | Info | Sweep extreme used for SL: 49931,44
+14.05.2026 07:45:00.180 | Info | H4 Bias: Neutral
+14.05.2026 07:45:00.180 | Info | H1 Bias: Bullish
+14.05.2026 07:45:00.180 | Info | H4 Range: 49335,92 - 49862,92
+14.05.2026 07:45:00.180 | Info | Equilibrium: 49599,42
+14.05.2026 07:45:00.180 | Info | M15 time: 14.05.2026 7:30:00
+14.05.2026 07:45:00.180 | Info | ========================================
+14.05.2026 07:45:00.180 | Info | SETUP CONTEXT CREATED | ID: 1 | Direction: SELL | Active: 1 | Pending: 0
+14.05.2026 07:50:00.674 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 07:55:00.152 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 08:00:00.009 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 08:00:00.009 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 08:05:00.153 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 08:10:00.659 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 08:15:01.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 08:17:11.622 | Info | SETUP INVALIDATED IMMEDIATELY ON TICK | ID: 1 | Extreme: 49931,44 | Bid: 49931,92
+14.05.2026 08:20:00.829 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 08:25:02.721 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 08:30:00.384 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 08:35:00.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 08:40:00.279 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 08:45:01.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 08:50:02.196 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 08:55:07.428 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 09:00:00.891 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 09:00:00.891 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 09:05:00.070 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 09:10:02.409 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 09:15:00.101 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 09:20:01.049 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 09:25:00.148 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 09:30:00.083 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 09:35:00.097 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 09:40:00.164 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 09:45:00.669 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 09:50:01.472 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 09:55:00.772 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 10:00:00.287 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 10:00:00.287 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 10:05:00.161 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 10:10:00.769 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 10:15:00.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 10:20:00.312 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 10:25:02.365 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 10:30:00.641 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 10:35:04.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 10:40:00.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 10:45:00.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 10:50:00.155 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 10:55:00.330 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 11:00:00.235 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 11:00:00.235 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 11:05:00.518 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 11:10:00.361 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 11:15:01.248 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 11:20:00.194 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 11:25:00.349 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 11:30:00.613 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 11:35:01.000 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 11:40:01.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 11:45:00.171 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 11:50:00.956 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 11:55:01.245 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 12:00:00.915 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 12:00:00.915 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 12:00:00.915 | Info | BEARISH MAJOR SWING CANDIDATE | Pivot time: 2026-05-14 11:00 | Pivot high: 50141,92 | Sweep candle: 2026-05-14 11:45
+14.05.2026 12:00:00.915 | Info | LIQUIDITY LEVEL LOCKED AFTER SWEEP | MajorSwing | Price: 50141,92 | Key: MajorSwing|639143532000000000|50141,92
+14.05.2026 12:00:00.915 | Info | ========================================
+14.05.2026 12:00:00.915 | Info | BEARISH LIQUIDITY SWEEP ACCEPTED
+14.05.2026 12:00:00.915 | Info | Source: MajorSwing
+14.05.2026 12:00:00.915 | Info | Level: 50141,92
+14.05.2026 12:00:00.915 | Info | SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: 2026-05-14 11:00 | Pivot price: 50141,92
+14.05.2026 12:00:00.915 | Info | Sweep candle time (M15 UTC): 2026-05-14 11:45
+14.05.2026 12:00:00.915 | Info | Sweep candle Open / High / Low / Close: 50078,92 / 50142,92 / 50078,92 / 50108,92
+14.05.2026 12:00:00.915 | Info | Previous M15 close: 50077,92
+14.05.2026 12:00:00.915 | Info | Sweep extreme used for SL: 50142,92
+14.05.2026 12:00:00.915 | Info | H4 Bias: Neutral
+14.05.2026 12:00:00.915 | Info | H1 Bias: Bullish
+14.05.2026 12:00:00.915 | Info | H4 Range: 49335,92 - 49862,92
+14.05.2026 12:00:00.915 | Info | Equilibrium: 49599,42
+14.05.2026 12:00:00.915 | Info | M15 time: 14.05.2026 11:45:00
+14.05.2026 12:00:00.915 | Info | ========================================
+14.05.2026 12:00:00.915 | Info | SETUP CONTEXT CREATED | ID: 2 | Direction: SELL | Active: 1 | Pending: 0
+14.05.2026 12:01:40.143 | Info | SETUP INVALIDATED IMMEDIATELY ON TICK | ID: 2 | Extreme: 50142,92 | Bid: 50143,92
+14.05.2026 12:05:00.058 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 12:10:00.494 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 12:15:00.177 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 12:20:00.566 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 12:25:00.080 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 12:30:00.255 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 12:30:03.191 | Info | SPREAD PROTECTION ACTIVATED
+14.05.2026 12:30:03.191 | Info | Spread: 10,90; maximum: 8,00
+14.05.2026 12:30:03.191 | Info | New entries blocked. Open positions are not closed.
+14.05.2026 12:30:05.395 | Info | SPREAD NORMALIZED: 4,90 pips
+14.05.2026 12:35:00.366 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 12:40:01.359 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 12:45:00.001 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 12:50:00.579 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 12:55:00.229 | Info | MARKET CONTEXT | H4: Neutral | H1: Bullish | EQ: 49599,42
+14.05.2026 13:00:00.252 | Info | MARKET CONTEXT | H4: Bullish | H1: Bullish | EQ: 49671,42
+14.05.2026 13:00:00.252 | Info | MARKET CONTEXT | H4: Bullish | H1: Bullish | EQ: 49671,42
+14.05.2026 13:02:08.425 | Info | ========================================
+14.05.2026 13:02:08.425 | Info | ICT BALANCED v2.0 DIAGNOSTICS SUMMARY
+14.05.2026 13:02:08.425 | Info | Sweeps detected: 2
+14.05.2026 13:02:08.425 | Info | Sweeps accepted: 2
+14.05.2026 13:02:08.425 | Info | Bias rejected at sweep: 0
+14.05.2026 13:02:08.425 | Info | Bias rejected after sweep: 0
+14.05.2026 13:02:08.425 | Info | Pending orders cancelled by bias: 0
+14.05.2026 13:02:08.425 | Info | Premium/Discount rejected: 0
+14.05.2026 13:02:08.425 | Info | MSS confirmed: 0
+14.05.2026 13:02:08.425 | Info | FVG detected: 0
+14.05.2026 13:02:08.425 | Info | FVG rejected: 0
+14.05.2026 13:02:08.425 | Info | OB rejected: 0
+14.05.2026 13:02:08.425 | Info | OB geometry rejected: 0
+14.05.2026 13:02:08.425 | Info | Mitigated OB rejected: 0
+14.05.2026 13:02:08.425 | Info | Orders placed: 0
+14.05.2026 13:02:08.425 | Info | Orders failed: 0
+14.05.2026 13:02:08.425 | Info | Pending orders replaced: 0
+14.05.2026 13:02:08.425 | Info | Pending replacement failures: 0
+14.05.2026 13:02:08.425 | Info | ----------------------------------------
+14.05.2026 13:02:08.425 | Info | Liquidity targets selected: 0
+14.05.2026 13:02:08.425 | Info | Fallback RR targets: 0
+14.05.2026 13:02:08.425 | Info | Break-even activations: 0
+14.05.2026 13:02:08.425 | Info | Trailing stop updates: 0
+14.05.2026 13:02:08.425 | Info | ========================================
+14/05/2026 13:02:08.425 | Info | CBot instance [US30ICTNEWVERSION, #US30, m5] stopped by user.
