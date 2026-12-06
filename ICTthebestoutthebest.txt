@@ -338,6 +338,13 @@ namespace cAlgo.Robots
             Invalidated
         }
 
+        private enum OrderPlacementResult
+        {
+            Placed,
+            Retry,
+            Rejected
+        }
+
         private sealed class SetupContext
         {
             public int SetupId;
@@ -599,6 +606,16 @@ namespace cAlgo.Robots
                     Print("SETUP INVALIDATED IMMEDIATELY ON TICK | ID: {0} | Extreme: {1} | Bid: {2}",
                         context.SetupId, context.SweepExtreme, Symbol.Bid);
                     ClearSweepVisualization(context.SweepCandleTime);
+                    _activeSetups.Remove(context);
+                }
+                else if (context.ImpulseConfirmed &&
+                    HasSavedEntryBeenPassed(context, Bars.Count - 2, true))
+                {
+                    Print("SAVED IMPULSE INVALIDATED ON TICK | ID: {0} | Entry: {1} | Ask: {2} | Bid: {3}",
+                        context.SetupId, context.ImpulseEntryPrice, Symbol.Ask, Symbol.Bid);
+                    context.Stage = SetupStage.Invalidated;
+                    ClearSweepVisualization(context.SweepCandleTime);
+                    ClearImpulseVisualization(context);
                     _activeSetups.Remove(context);
                 }
                 ClearCurrentSetupFields();
@@ -886,11 +903,11 @@ namespace cAlgo.Robots
                     {
                         double savedEntry = context.ImpulseEntryPrice;
 
-                        // Do not enter if the market has already passed the level.
-                        bool entryAlreadyPassed =
-                            context.Direction == 1
-                                ? savedEntry >= Symbol.Ask
-                                : savedEntry <= Symbol.Bid;
+                        // Check every closed candle since impulse completion and the live quote.
+                        // A retracement level that was touched while filters were blocking orders
+                        // must never be submitted later as a stale limit order.
+                        bool entryAlreadyPassed = HasSavedEntryBeenPassed(
+                            context, ltfIndex, true);
 
                         if (entryAlreadyPassed)
                         {
@@ -923,16 +940,28 @@ namespace cAlgo.Robots
 
                             _lastPlacedPendingOrderId = -1;
 
-                            PlaceDisplacementOrder(
+                            OrderPlacementResult placementResult = PlaceDisplacementOrder(
                                 context.ImpulseEndIndex,
                                 context.Direction,
                                 savedEntry);
 
-                            if (_lastPlacedPendingOrderId >= 0)
+                            if (placementResult == OrderPlacementResult.Placed)
+                            {
                                 context.Stage = SetupStage.PendingOrderPlaced;
-
-                            // The order was attempted. Do not repeatedly submit it.
-                            removeContext = true;
+                                removeContext = true;
+                            }
+                            else if (placementResult == OrderPlacementResult.Rejected)
+                            {
+                                context.Stage = SetupStage.Invalidated;
+                                removeContext = true;
+                            }
+                            else
+                            {
+                                // Temporary execution block: keep the saved impulse and retry
+                                // on the next closed M5 bar while its entry remains untouched.
+                                Print("ORDER DEFERRED | Setup ID: {0} | Saved entry retained for retry.",
+                                    context.SetupId);
+                            }
                         }
                     }
                 }
@@ -949,6 +978,45 @@ namespace cAlgo.Robots
             }
 
             PrintDiagnosticsIfDue();
+        }
+
+        // Returns true if price has touched/passed the saved retracement entry
+        // at any time after the opposite candle completed the impulse.
+        private bool HasSavedEntryBeenPassed(
+            SetupContext context,
+            int currentClosedIndex,
+            bool includeLiveQuote)
+        {
+            if (context == null || !context.ImpulseConfirmed ||
+                context.ImpulseEndIndex < 0 ||
+                double.IsNaN(context.ImpulseEntryPrice) ||
+                double.IsInfinity(context.ImpulseEntryPrice))
+                return false;
+
+            int start = context.ImpulseEndIndex + 1;
+            int end = Math.Min(currentClosedIndex, Bars.Count - 2);
+
+            for (int i = start; i <= end; i++)
+            {
+                if (context.Direction == 1 &&
+                    Bars.LowPrices[i] <= context.ImpulseEntryPrice)
+                    return true;
+
+                if (context.Direction == -1 &&
+                    Bars.HighPrices[i] >= context.ImpulseEntryPrice)
+                    return true;
+            }
+
+            if (includeLiveQuote)
+            {
+                if (context.Direction == 1 && Symbol.Ask <= context.ImpulseEntryPrice)
+                    return true;
+
+                if (context.Direction == -1 && Symbol.Bid >= context.ImpulseEntryPrice)
+                    return true;
+            }
+
+            return false;
         }
 
         // SETUP CONTEXT HELPERS
@@ -3022,8 +3090,23 @@ namespace cAlgo.Robots
 
                 entryPrice = NormalizePriceToTick(entryPrice);
 
+                // The first opposite candle completes the impulse. Its wick is
+                // excluded from the impulse range, but it still invalidates an
+                // entry level that it has already touched or crossed.
+                bool completionCandlePassedEntry =
+                    context.Direction == 1
+                        ? low <= entryPrice
+                        : high >= entryPrice;
+
+                if (completionCandlePassedEntry)
+                {
+                    Print("IMPULSE REJECTED: Completion candle already touched/passed the retracement entry.");
+                    ClearImpulseVisualization(context);
+                    return false;
+                }
+
                 // Do not place an order if the entry level has
-                // already been passed by the market.
+                // already been passed by the live market quote.
                 if (context.Direction == 1 &&
                     entryPrice >= Symbol.Ask)
                 {
@@ -3642,7 +3725,7 @@ namespace cAlgo.Robots
         }
 
         // ORDER EXECUTION
-        private void PlaceDisplacementOrder(
+        private OrderPlacementResult PlaceDisplacementOrder(
             int impulseEndIndex,
             int direction,
             double entryPrice)
@@ -3654,14 +3737,14 @@ namespace cAlgo.Robots
                 Print("ORDER REJECTED BY FINAL BIAS CHECK: {0}; H4: {1}; H1: {2}; AllowNeutral: {3}.",
                     direction == 1 ? "BUY" : "SELL", _h4Bias, _h1Bias, AllowNeutralBias);
                 ResetSetup();
-                return;
+                return OrderPlacementResult.Rejected;
             }
 
             if (StopLossMode != StopLossReference.LiquiditySweep)
             {
                 Print("ORDER REJECTED: Displacement entry requires LiquiditySweep stop mode.");
                 ResetSetup();
-                return;
+                return OrderPlacementResult.Rejected;
             }
 
             if (RiskPercent <= 0 || RiskPercent > 10.0 || RiskReward <= 0 ||
@@ -3670,33 +3753,32 @@ namespace cAlgo.Robots
             {
                 Print("ORDER REJECTED: RiskPercent must be > 0 and <= 10%; RiskReward must be positive.");
                 ResetSetup();
-                return;
+                return OrderPlacementResult.Rejected;
             }
 
             if (IsWeekendProtectionActive())
             {
                 EnforceWeekendProtection();
-                return;
+                return OrderPlacementResult.Retry;
             }
 
             if (!IsWithinTradingHours())
             {
-                Print("ORDER REJECTED: Outside allowed trading hours.");
-                ResetSetup();
-                return;
+                Print("ORDER DEFERRED: Outside allowed trading hours.");
+                return OrderPlacementResult.Retry;
             }
 
             if (IsSpreadTooHigh())
             {
                 EnforceSpreadProtection();
-                return;
+                return OrderPlacementResult.Retry;
             }
 
             if (HasOpenPosition())
             {
                 Print("ORDER BLOCKED: Existing open position.");
                 ResetSetup(true);
-                return;
+                return OrderPlacementResult.Rejected;
             }
 
             double entry, stopLoss, stopLossPips;
@@ -3720,7 +3802,7 @@ namespace cAlgo.Robots
             {
                 Print("ORDER REJECTED: {0}", geometryReason);
                 ResetSetup();
-                return;
+                return OrderPlacementResult.Rejected;
             }
 
             TradeType tradeType = direction == 1 ? TradeType.Buy : TradeType.Sell;
@@ -3741,7 +3823,7 @@ namespace cAlgo.Robots
             {
                 Print("ORDER REJECTED: Invalid risk distance.");
                 ResetSetup();
-                return;
+                return OrderPlacementResult.Rejected;
             }
 
             double volume = Symbol.VolumeForProportionalRisk(
@@ -3756,7 +3838,7 @@ namespace cAlgo.Robots
             {
                 Print("ORDER REJECTED: Volume below broker minimum.");
                 ResetSetup();
-                return;
+                return OrderPlacementResult.Rejected;
             }
 
             if (volume > Symbol.VolumeInUnitsMax)
@@ -3777,7 +3859,7 @@ namespace cAlgo.Robots
                 Print("Allowed: {0}; estimated: {1}",
                     maxRiskMoney, estimatedRiskMoney);
                 ResetSetup();
-                return;
+                return OrderPlacementResult.Rejected;
             }
 
             // Minimum acceptable target distance: configured RR multiplied by the
@@ -3843,7 +3925,7 @@ namespace cAlgo.Robots
                 Print("ORDER REJECTED: Normalized TP would violate minimum RR. Actual RR: {0:F3}; required: {1:F3}",
                     actualRewardRisk, RiskReward);
                 ResetSetup();
-                return;
+                return OrderPlacementResult.Rejected;
             }
             takeProfitPips = actualTakeProfitPips;
 
@@ -3851,14 +3933,14 @@ namespace cAlgo.Robots
             {
                 Print("ORDER REJECTED: BUY TP must be above entry.");
                 ResetSetup();
-                return;
+                return OrderPlacementResult.Rejected;
             }
 
             if (direction == -1 && takeProfitPrice >= entry)
             {
                 Print("ORDER REJECTED: SELL TP must be below entry.");
                 ResetSetup();
-                return;
+                return OrderPlacementResult.Rejected;
             }
 
             DateTime expiration = Server.Time.AddHours(PendingExpiryHours);
@@ -3905,8 +3987,7 @@ namespace cAlgo.Robots
             {
                 Print("ORDER REJECTED: Maximum pending-order count ({0}) reached.",
                     MaximumPendingOrders);
-                ResetSetup(true);
-                return;
+                return OrderPlacementResult.Retry;
             }
 
             var result = PlaceLimitOrder(
@@ -3936,12 +4017,14 @@ namespace cAlgo.Robots
                     result.PendingOrder.Id, GetMatchingPendingOrders().Length);
                 _retainedSweepVisualizationTimes.Add(_sweepCandleTime);
                 ResetSetup(true);
+                return OrderPlacementResult.Placed;
             }
             else
             {
                 _ordersFailed++;
-                Print("ORDER FAILED: {0}", result.Error);
-                ResetSetup();
+                Print("ORDER FAILED - WILL RETRY WHILE ENTRY REMAINS VALID: {0}", result.Error);
+                ResetSetup(true);
+                return OrderPlacementResult.Retry;
             }
         }
 
