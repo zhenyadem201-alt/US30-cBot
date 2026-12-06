@@ -594,6 +594,8 @@ namespace cAlgo.Robots
             if (IsWeekendProtectionActive())
                 return;
 
+            EnforcePendingOrderExpiry();
+
             if (EnforceEquityProtection())
                 return;
 
@@ -4013,8 +4015,11 @@ namespace cAlgo.Robots
                     ExpectedStopLoss = stopLoss
                 };
                 DrawTradePlanVisualization(entry, stopLoss, takeProfitPrice, tradeType);
-                Print("LIMIT ORDER PLACED | ID: {0} | Pending count: {1}",
-                    result.PendingOrder.Id, GetMatchingPendingOrders().Length);
+                Print(
+                    "LIMIT ORDER PLACED | ID: {0} | Pending count: {1} | Actual expiration: {2}",
+                    result.PendingOrder.Id,
+                    GetMatchingPendingOrders().Length,
+                    result.PendingOrder.ExpirationTime);
                 _retainedSweepVisualizationTimes.Add(_sweepCandleTime);
                 ResetSetup(true);
                 return OrderPlacementResult.Placed;
@@ -4025,6 +4030,68 @@ namespace cAlgo.Robots
                 Print("ORDER FAILED - WILL RETRY WHILE ENTRY REMAINS VALID: {0}", result.Error);
                 ResetSetup(true);
                 return OrderPlacementResult.Retry;
+            }
+        }
+
+        // INDEPENDENT PENDING ORDER EXPIRY CHECK
+        private void EnforcePendingOrderExpiry()
+        {
+            var orders = GetMatchingPendingOrders();
+
+            foreach (var order in orders)
+            {
+                DateTime? expiration = order.ExpirationTime;
+
+                // Все ордера этого робота должны иметь установленное время истечения.
+                if (!expiration.HasValue)
+                {
+                    Print(
+                        "PENDING EXPIRY ERROR | Order {0} has no expiration time. Cancelling for safety.",
+                        order.Id);
+
+                    var missingExpiryResult = CancelPendingOrder(order);
+
+                    if (missingExpiryResult.IsSuccessful)
+                    {
+                        _pendingOrderStates.Remove(order.Id);
+                        Print("PENDING ORDER CANCELLED | ID: {0} | Reason: Missing expiration time.",
+                            order.Id);
+                    }
+                    else
+                    {
+                        Print("PENDING ORDER CANCEL FAILED | ID: {0} | Error: {1}",
+                            order.Id, missingExpiryResult.Error);
+                    }
+
+                    continue;
+                }
+
+                if (Server.Time < expiration.Value)
+                    continue;
+
+                Print(
+                    "PENDING ORDER EXPIRED | ID: {0} | Expiration: {1:yyyy-MM-dd HH:mm:ss} | Server time: {2:yyyy-MM-dd HH:mm:ss}",
+                    order.Id,
+                    expiration.Value,
+                    Server.Time);
+
+                var result = CancelPendingOrder(order);
+
+                if (result.IsSuccessful)
+                {
+                    _pendingOrderStates.Remove(order.Id);
+
+                    Print(
+                        "PENDING ORDER EXPIRED — CANCELLED | ID: {0}",
+                        order.Id);
+                }
+                else
+                {
+                    Print(
+                        "PENDING ORDER CANCEL FAILED | ID: {0} | Error: {1}",
+                        order.Id,
+                        result.Error);
+                }
             }
         }
 
