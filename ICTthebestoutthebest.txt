@@ -2916,7 +2916,8 @@ namespace cAlgo.Robots
             Print("H1 Bias: {0}", _h1Bias);
             Print("H4 Range: {0} - {1}", _dealingRangeLow, _dealingRangeHigh);
             Print("Equilibrium: {0}", _equilibrium);
-            Print("M15 time: {0}", htfTime);
+            Print("{0} time: {1}",
+                LiquiditySearchTimeframe, htfTime);
             Print("========================================");
         }
 
@@ -4040,7 +4041,8 @@ namespace cAlgo.Robots
             Print("PLACING ICT BALANCED v1.5 LIMIT ORDER");
             Print("Liquidity source: {0}", _sweepSource);
             Print("Liquidity level: {0}", _sweepLevel);
-            Print("Sweep candle time (M15 UTC): {0:yyyy-MM-dd HH:mm}", _sweepCandleTime);
+            Print("Sweep candle time ({0} UTC): {1:yyyy-MM-dd HH:mm}",
+                LiquiditySearchTimeframe, _sweepCandleTime);
             Print("Sweep candle High / Low: {0} / {1}", _sweepCandleHigh, _sweepCandleLow);
             Print("Sweep extreme: {0}", _sweepExtreme);
             Print("H4 Bias: {0}; H1 Bias: {1}", _h4Bias, _h1Bias);
