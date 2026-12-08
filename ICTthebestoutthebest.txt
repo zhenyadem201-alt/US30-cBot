@@ -185,7 +185,7 @@ namespace cAlgo.Robots
         [Parameter("Equal Levels Min Touches", DefaultValue = 2, MinValue = 2, MaxValue = 10)]
         public int EqualMinimumTouches { get; set; }
 
-        [Parameter("Equal Levels Lookback (M15)", DefaultValue = 48, MinValue = 10)]
+        [Parameter("Equal Levels Lookback", DefaultValue = 48, MinValue = 10)]
         public int EqualLookback { get; set; }
 
         // 6. H4 / H1 BIAS
@@ -330,6 +330,7 @@ namespace cAlgo.Robots
 
         // INTERNAL STATE
         private Bars _htf;
+        private Bars _m5;
         private Bars _m15;
         private Bars _h1;
         private Bars _h4;
@@ -558,6 +559,7 @@ namespace cAlgo.Robots
 
             _m15 = MarketData.GetBars(TimeFrame.Minute15, SymbolName);
             _htf = MarketData.GetBars(GetLiquidityTimeFrame(), SymbolName);
+            _m5 = MarketData.GetBars(TimeFrame.Minute5, SymbolName);
             _h1 = MarketData.GetBars(TimeFrame.Hour, SymbolName);
             _h4 = MarketData.GetBars(TimeFrame.Hour4, SymbolName);
             _d1 = MarketData.GetBars(TimeFrame.Daily, SymbolName);
@@ -573,7 +575,9 @@ namespace cAlgo.Robots
                 Symbol.PipSize, Symbol.TickSize, Symbol.Digits);
             Print("VOLUME SPECS | LotSize: {0} | MinUnits: {1} | MaxUnits: {2} | StepUnits: {3}",
                 Symbol.LotSize, Symbol.VolumeInUnitsMin, Symbol.VolumeInUnitsMax, Symbol.VolumeInUnitsStep);
-            Print("Timeframes: H4 / H1 / M15 / M5");
+            Print("Liquidity Search Timeframe: {0}", LiquiditySearchTimeframe);
+            Print("Confirmation Timeframe: M5");
+            Print("Bias Timeframes: H4 / H1");
             Print("Risk: {0}%", RiskPercent);
             Print("Fallback RR: 1:{0}", RiskReward);
             Print("Equity protection: {0}", EnableEquityProtection);
@@ -1242,8 +1246,9 @@ namespace cAlgo.Robots
                 _sweepCandleTime == DateTime.MinValue)
                 return;
 
-            // The sweep is detected on M15 bars, while the cBot is attached to M5.
-            DateTime endTime = _sweepCandleTime.AddMinutes(15);
+            // Sweep visualization uses the selected liquidity timeframe.
+            DateTime endTime = _sweepCandleTime.AddMinutes(
+                GetLiquidityTimeframeMinutes());
             Color color = _direction == 1 ? Color.LimeGreen : Color.OrangeRed;
             // Keep the chart label compact: stage name plus liquidity source only.
             // Full numeric sweep data remains available in the cBot log.
@@ -1825,10 +1830,17 @@ namespace cAlgo.Robots
             asianHigh = double.MinValue;
             asianLow = double.MaxValue;
 
+            if (_m5 == null || _htf == null ||
+                htfIndex < 0 || htfIndex >= _htf.Count)
+                return false;
+
             DateTime currentDate = _htf.OpenTimes[htfIndex].Date;
 
-            TimeSpan sessionStart = new TimeSpan(AsianStartHour, AsianStartMinute, 0);
-            TimeSpan sessionEnd = new TimeSpan(AsianEndHour, AsianEndMinute, 0);
+            TimeSpan sessionStart = new TimeSpan(
+                AsianStartHour, AsianStartMinute, 0);
+
+            TimeSpan sessionEnd = new TimeSpan(
+                AsianEndHour, AsianEndMinute, 0);
 
             if (sessionEnd <= sessionStart)
                 return false;
@@ -1836,22 +1848,39 @@ namespace cAlgo.Robots
             DateTime start = currentDate + sessionStart;
             DateTime end = currentDate + sessionEnd;
 
-            if (_htf.OpenTimes[htfIndex].AddMinutes(15) < end)
+            // Wait until the selected liquidity candle has fully covered
+            // the Asian session.
+            DateTime liquidityBarEnd = _htf.OpenTimes[htfIndex]
+                .AddMinutes(GetLiquidityTimeframeMinutes());
+
+            if (liquidityBarEnd < end)
                 return false;
 
             bool found = false;
 
-            for (int i = htfIndex; i >= 0; i--)
+            // Asian range is ALWAYS calculated from M5 candles.
+            for (int i = _m5.Count - 1; i >= 0; i--)
             {
-                DateTime candleTime = _htf.OpenTimes[i];
+                DateTime candleTime = _m5.OpenTimes[i];
+
+                if (candleTime >= liquidityBarEnd)
+                    continue;
 
                 if (candleTime < start)
                     break;
 
-                if (candleTime >= start && candleTime < end)
+                // Include only complete M5 candles fully inside
+                // the configured Asian session.
+                if (candleTime >= start &&
+                    candleTime.AddMinutes(5) <= end &&
+                    candleTime.AddMinutes(5) <= liquidityBarEnd)
                 {
-                    asianHigh = Math.Max(asianHigh, _htf.HighPrices[i]);
-                    asianLow = Math.Min(asianLow, _htf.LowPrices[i]);
+                    asianHigh = Math.Max(
+                        asianHigh, _m5.HighPrices[i]);
+
+                    asianLow = Math.Min(
+                        asianLow, _m5.LowPrices[i]);
+
                     found = true;
                 }
             }
@@ -2876,10 +2905,12 @@ namespace cAlgo.Robots
                 Print("SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: {0:yyyy-MM-dd HH:mm} | Pivot price: {1}",
                     _htf.OpenTimes[selectedPivotIndex], _sweepLevel);
             }
-            Print("Sweep candle time (M15 UTC): {0:yyyy-MM-dd HH:mm}", _sweepCandleTime);
+            Print("Sweep candle time ({0} UTC): {1:yyyy-MM-dd HH:mm}",
+                LiquiditySearchTimeframe, _sweepCandleTime);
             Print("Sweep candle Open / High / Low / Close: {0} / {1} / {2} / {3}",
                 _htf.OpenPrices[htfIndex], _sweepCandleHigh, _sweepCandleLow, candleClose);
-            Print("Previous M15 close: {0}", previousCandleClose);
+            Print("Previous {0} close: {1}",
+                LiquiditySearchTimeframe, previousCandleClose);
             Print("Sweep extreme used for SL: {0}", _sweepExtreme);
             Print("H4 Bias: {0}", _h4Bias);
             Print("H1 Bias: {0}", _h1Bias);
