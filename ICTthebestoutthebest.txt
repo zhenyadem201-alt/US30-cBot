@@ -2850,7 +2850,7 @@ namespace cAlgo.Robots
                 {
                     int majorLastClosed = _majorSwingBars.Count - 2;
                     int majorLastPivot = majorLastClosed - SwingStrength;
-                    int majorFrom = Math.Max(SwingStrength, majorLastPivot - HtfLookback);
+                    int majorFrom = Math.Max(SwingStrength, majorLastPivot - MajorSwingLookback);
                     if (majorLastPivot >= majorFrom)
                     {
                         int swing = FindMajorSwingHigh(_majorSwingBars, majorFrom, majorLastPivot);
@@ -2886,7 +2886,7 @@ namespace cAlgo.Robots
                 {
                     int majorLastClosed = _majorSwingBars.Count - 2;
                     int majorLastPivot = majorLastClosed - SwingStrength;
-                    int majorFrom = Math.Max(SwingStrength, majorLastPivot - HtfLookback);
+                    int majorFrom = Math.Max(SwingStrength, majorLastPivot - MajorSwingLookback);
                     if (majorLastPivot >= majorFrom)
                     {
                         int swing = FindMajorSwingLow(_majorSwingBars, majorFrom, majorLastPivot);
