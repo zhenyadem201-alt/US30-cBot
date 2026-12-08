@@ -159,6 +159,9 @@ namespace cAlgo.Robots
             DefaultValue = 143, MinValue = 20)]
         public int HtfLookback { get; set; }
 
+        [Parameter("Major Swing Lookback", DefaultValue = 300, MinValue = 50, MaxValue = 2000)]
+        public int MajorSwingLookback { get; set; }
+
         // 3. PDH / PDL
         [Parameter("Use PDH / PDL", DefaultValue = true)]
         public bool UsePdhPdl { get; set; }
@@ -2596,7 +2599,7 @@ namespace cAlgo.Robots
             {
                 int lastClosedMajorIndex = _majorSwingBars.Count - 2;
                 int lastConfirmedPivot = lastClosedMajorIndex - SwingStrength;
-                int firstPivot = Math.Max(SwingStrength, lastConfirmedPivot - HtfLookback);
+                int firstPivot = Math.Max(SwingStrength, lastConfirmedPivot - MajorSwingLookback);
 
                 if (lastConfirmedPivot >= firstPivot)
                 {
@@ -4692,7 +4695,11 @@ namespace cAlgo.Robots
             double candidateStop = double.NaN;
             int selectedPivotIndex = -1;
 
-            // Ищем последний подтвержденный свинг после входа.
+            double currentPrice = position.TradeType == TradeType.Buy
+                ? Symbol.Bid
+                : Symbol.Ask;
+
+            // Ищем последний подходящий подтвержденный свинг после входа.
             for (int i = lastConfirmedPivot; i >= firstPivot; i--)
             {
                 if (i <= entryBarIndex)
@@ -4702,9 +4709,18 @@ namespace cAlgo.Robots
                 {
                     if (IsPivotLow(Bars, i, strength))
                     {
-                        candidateStop = Bars.LowPrices[i]
-                            - TrailingBufferPips * Symbol.PipSize;
+                        double rawStop = NormalizePriceToTick(
+                            Bars.LowPrices[i] - TrailingBufferPips * Symbol.PipSize);
 
+                        // BUY: стоп должен быть ниже текущей цены и только повышаться.
+                        if (rawStop >= currentPrice - Symbol.TickSize)
+                            continue;
+
+                        if (position.StopLoss.HasValue &&
+                            rawStop <= position.StopLoss.Value)
+                            continue;
+
+                        candidateStop = rawStop;
                         selectedPivotIndex = i;
                         break;
                     }
@@ -4713,9 +4729,18 @@ namespace cAlgo.Robots
                 {
                     if (IsPivotHigh(Bars, i, strength))
                     {
-                        candidateStop = Bars.HighPrices[i]
-                            + TrailingBufferPips * Symbol.PipSize;
+                        double rawStop = NormalizePriceToTick(
+                            Bars.HighPrices[i] + TrailingBufferPips * Symbol.PipSize);
 
+                        // SELL: стоп должен быть выше текущей цены и только понижаться.
+                        if (rawStop <= currentPrice + Symbol.TickSize)
+                            continue;
+
+                        if (position.StopLoss.HasValue &&
+                            rawStop >= position.StopLoss.Value)
+                            continue;
+
+                        candidateStop = rawStop;
                         selectedPivotIndex = i;
                         break;
                     }
@@ -4724,33 +4749,6 @@ namespace cAlgo.Robots
 
             if (selectedPivotIndex < 0)
                 return;
-
-            candidateStop = NormalizePriceToTick(candidateStop);
-
-            double currentPrice = position.TradeType == TradeType.Buy
-                ? Symbol.Bid
-                : Symbol.Ask;
-
-            // BUY: стоп только повышается.
-            if (position.TradeType == TradeType.Buy)
-            {
-                if (candidateStop >= currentPrice - Symbol.TickSize)
-                    return;
-
-                if (position.StopLoss.HasValue &&
-                    candidateStop <= position.StopLoss.Value)
-                    return;
-            }
-            // SELL: стоп только понижается.
-            else
-            {
-                if (candidateStop <= currentPrice + Symbol.TickSize)
-                    return;
-
-                if (position.StopLoss.HasValue &&
-                    candidateStop >= position.StopLoss.Value)
-                    return;
-            }
 
             var result = ModifyPosition(
                 position,
