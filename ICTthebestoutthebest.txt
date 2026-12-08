@@ -2435,25 +2435,29 @@ namespace cAlgo.Robots
 
             if (level.Source == LiquiditySource.MajorSwing)
             {
-                if (_majorSwingBars == null || level.ValidFromTime == DateTime.MinValue)
+                if (_m5 == null || level.ValidFromTime == DateTime.MinValue)
                     return false;
 
                 DateTime sweepCandleTime = _htf.OpenTimes[htfIndex];
 
-                for (int i = 0; i < _majorSwingBars.Count - 1; i++)
+                // Проверяем все закрытые M5-свечи после подтверждения свинга
+                // и до начала текущей свечи поиска ликвидности.
+                for (int i = 0; i < _m5.Count - 1; i++)
                 {
-                    DateTime barTime = _majorSwingBars.OpenTimes[i];
-                    if (barTime < level.ValidFromTime || barTime >= sweepCandleTime)
+                    DateTime barTime = _m5.OpenTimes[i];
+
+                    if (barTime < level.ValidFromTime ||
+                        barTime >= sweepCandleTime)
                         continue;
 
                     if (bullish)
                     {
-                        if (_majorSwingBars.LowPrices[i] < level.Price)
+                        if (_m5.LowPrices[i] < level.Price)
                             return true;
                     }
                     else
                     {
-                        if (_majorSwingBars.HighPrices[i] > level.Price)
+                        if (_m5.HighPrices[i] > level.Price)
                             return true;
                     }
                 }
@@ -2964,17 +2968,17 @@ namespace cAlgo.Robots
                     bearPivotTime, bearishLevel.Price, htfTime);
             }
 
-            // A bullish sweep must approach the level from above and both the
-            // penetration and reclaim must occur inside this same M15 candle:
-            // previous M15 candle closes above the level, current candle wicks
-            // below it, then closes back above it.
+            // A bullish sweep must approach the level from above.
+            // Penetration and reclaim must occur inside the same completed
+            // Liquidity Search Timeframe candle.
             bool bullishSweep = bullishLevel.Valid &&
                 previousCandleClose > bullishLevel.Price &&
                 candleLow < bullishLevel.Price &&
                 candleClose > bullishLevel.Price;
 
-            // A bearish sweep must approach the level from below and both the
-            // penetration and reclaim must occur inside this same M15 candle:
+            // A bearish sweep must approach the level from below.
+            // Penetration and reclaim must occur inside the same completed
+            // Liquidity Search Timeframe candle.
             bool bearishSweep = bearishLevel.Valid &&
                 previousCandleClose < bearishLevel.Price &&
                 candleHigh > bearishLevel.Price &&
