@@ -2608,7 +2608,11 @@ namespace cAlgo.Robots
                                 continue;
 
                             DateTime pivotTime = _majorSwingBars.OpenTimes[i];
-                            DateTime validFromTime = _majorSwingBars.OpenTimes[confirmBarIndex];
+                            if (confirmBarIndex + 1 >= _majorSwingBars.Count)
+                                continue;
+
+                            DateTime validFromTime =
+                                _majorSwingBars.OpenTimes[confirmBarIndex + 1];
 
                             consider(
                                 _majorSwingBars.LowPrices[i],
@@ -2631,7 +2635,11 @@ namespace cAlgo.Robots
                                 continue;
 
                             DateTime pivotTime = _majorSwingBars.OpenTimes[i];
-                            DateTime validFromTime = _majorSwingBars.OpenTimes[confirmBarIndex];
+                            if (confirmBarIndex + 1 >= _majorSwingBars.Count)
+                                continue;
+
+                            DateTime validFromTime =
+                                _majorSwingBars.OpenTimes[confirmBarIndex + 1];
 
                             consider(
                                 _majorSwingBars.HighPrices[i],
@@ -2927,7 +2935,8 @@ namespace cAlgo.Robots
             double candleClose = _htf.ClosePrices[htfIndex];
             double previousCandleClose = _htf.ClosePrices[htfIndex - 1];
 
-            // Freeze the liquidity candidates for this one completed M15 candle.
+            // Freeze liquidity candidates for this completed
+            // Liquidity Search Timeframe candle.
             // MajorSwing candidates refer to the latest pivot already confirmed
             // before this candle began; no later candle can be used retroactively.
             LiquidityLevel bullishLevel = GetNearestLiquidityLevel(htfIndex, true);
