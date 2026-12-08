@@ -1,7 +1,6 @@
 using System;
 using System.Linq;
 using System.Collections.Generic;
-using System.Globalization;
 using cAlgo.API;
 using cAlgo.API.Internals;
 
@@ -36,6 +35,16 @@ namespace cAlgo.Robots
     {
         M5,
         M15,
+        H1,
+        H4,
+        D1
+    }
+
+    public enum LiquidityTimeframeChoice
+    {
+        M5,
+        M15,
+        M30,
         H1,
         H4,
         D1
@@ -126,6 +135,10 @@ namespace cAlgo.Robots
         public double TrailingBufferPips { get; set; }
 
         // 2. M15 SWING LIQUIDITY
+        [Parameter("Liquidity Search Timeframe",
+            DefaultValue = LiquidityTimeframeChoice.M15)]
+        public LiquidityTimeframeChoice LiquiditySearchTimeframe { get; set; }
+
         [Parameter("Major Swing Strength", DefaultValue = 2, MinValue = 1)]
         public int SwingStrength { get; set; }
 
@@ -138,7 +151,8 @@ namespace cAlgo.Robots
         [Parameter("Major Swing ATR Multiplier", DefaultValue = 0.8, MinValue = 0.05, MaxValue = 10)]
         public double MajorSwingAtrMultiplier { get; set; }
 
-        [Parameter("HTF Lookback", DefaultValue = 143, MinValue = 20)]
+        [Parameter("Liquidity Lookback (Selected TF Bars)",
+            DefaultValue = 143, MinValue = 20)]
         public int HtfLookback { get; set; }
 
         // 3. PDH / PDL
@@ -316,6 +330,7 @@ namespace cAlgo.Robots
 
         // INTERNAL STATE
         private Bars _htf;
+        private Bars _m15;
         private Bars _h1;
         private Bars _h4;
         private Bars _d1;
@@ -470,104 +485,54 @@ namespace cAlgo.Robots
         private readonly Dictionary<int, PositionManagementState>
             _positionStates = new Dictionary<int, PositionManagementState>();
 
-        // Persistent equity guard state.
-        private const LocalStorageScope PersistentScope = LocalStorageScope.Instance;
-        private const string EquityStorageKey = "ICT Equity Guard";
+        // Runtime equity guards. The peak-equity reference is initialized when
+        // this cBot starts; it is intentionally not represented as persistent
+        // storage, so restarting the cBot resets this runtime reference.
         private DateTime _riskDayUtc = DateTime.MinValue;
         private double _dayStartEquity;
         private double _peakEquitySinceStart;
         private bool _dailyEquityLock;
         private bool _maxDrawdownLock;
 
-
-        private void LoadPersistentEquityState()
+        private TimeFrame GetLiquidityTimeFrame()
         {
-            string saved = LocalStorage.GetString(EquityStorageKey, PersistentScope);
-            string[] p = string.IsNullOrEmpty(saved) ? new string[0] : saved.Split('|');
-            DateTime savedDay;
-            double savedDayEquity, savedPeak;
-
-            if (p.Length == 5 &&
-                DateTime.TryParse(p[0], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out savedDay) &&
-                double.TryParse(p[1], NumberStyles.Any, CultureInfo.InvariantCulture, out savedDayEquity) &&
-                double.TryParse(p[2], NumberStyles.Any, CultureInfo.InvariantCulture, out savedPeak))
+            switch (LiquiditySearchTimeframe)
             {
-                _riskDayUtc = savedDay.Date;
-                _dayStartEquity = savedDayEquity;
-                _peakEquitySinceStart = savedPeak;
-                _dailyEquityLock = p[3] == "1";
-                _maxDrawdownLock = p[4] == "1";
+                case LiquidityTimeframeChoice.M5:
+                    return TimeFrame.Minute5;
 
-                if (_riskDayUtc != Server.Time.Date)
-                {
-                    _riskDayUtc = Server.Time.Date;
-                    _dayStartEquity = Account.Equity;
-                    _dailyEquityLock = false;
-                }
-                if (Account.Equity > _peakEquitySinceStart)
-                    _peakEquitySinceStart = Account.Equity;
+                case LiquidityTimeframeChoice.M15:
+                    return TimeFrame.Minute15;
 
-                Print("PERSISTENT EQUITY STATE RESTORED | DayStart={0:F2} | Peak={1:F2} | DailyLock={2} | MaxDDLock={3}",
-                    _dayStartEquity, _peakEquitySinceStart, _dailyEquityLock, _maxDrawdownLock);
+                case LiquidityTimeframeChoice.M30:
+                    return TimeFrame.Minute30;
+
+                case LiquidityTimeframeChoice.H1:
+                    return TimeFrame.Hour;
+
+                case LiquidityTimeframeChoice.H4:
+                    return TimeFrame.Hour4;
+
+                case LiquidityTimeframeChoice.D1:
+                    return TimeFrame.Daily;
+
+                default:
+                    return TimeFrame.Minute15;
             }
-            else
+        }
+
+        private int GetLiquidityTimeframeMinutes()
+        {
+            switch (LiquiditySearchTimeframe)
             {
-                _riskDayUtc = Server.Time.Date;
-                _dayStartEquity = Account.Equity;
-                _peakEquitySinceStart = Account.Equity;
-                _dailyEquityLock = false;
-                _maxDrawdownLock = false;
-                Print("PERSISTENT EQUITY STATE INITIALIZED | Equity={0:F2}", Account.Equity);
+                case LiquidityTimeframeChoice.M5: return 5;
+                case LiquidityTimeframeChoice.M15: return 15;
+                case LiquidityTimeframeChoice.M30: return 30;
+                case LiquidityTimeframeChoice.H1: return 60;
+                case LiquidityTimeframeChoice.H4: return 240;
+                case LiquidityTimeframeChoice.D1: return 1440;
+                default: return 15;
             }
-            SavePersistentEquityState();
-        }
-
-        private void SavePersistentEquityState()
-        {
-            string value = string.Join("|",
-                _riskDayUtc.ToString("O", CultureInfo.InvariantCulture),
-                _dayStartEquity.ToString("R", CultureInfo.InvariantCulture),
-                _peakEquitySinceStart.ToString("R", CultureInfo.InvariantCulture),
-                _dailyEquityLock ? "1" : "0",
-                _maxDrawdownLock ? "1" : "0");
-            LocalStorage.SetString(EquityStorageKey, value, PersistentScope);
-            LocalStorage.Flush(PersistentScope);
-        }
-
-        private string GetPositionStateStorageKey(int id)
-        {
-            return "ICTP" + id.ToString(CultureInfo.InvariantCulture) + "STATE";
-        }
-
-        private void SavePositionManagementState(int id, PositionManagementState state)
-        {
-            if (state == null) return;
-            string value = string.Join("|",
-                state.InitialRiskPips.ToString("R", CultureInfo.InvariantCulture),
-                state.BreakEvenCompleted ? "1" : "0",
-                state.SwingTrailingStarted ? "1" : "0");
-            LocalStorage.SetString(GetPositionStateStorageKey(id), value, PersistentScope);
-            LocalStorage.Flush(PersistentScope);
-        }
-
-        private bool TryLoadPositionManagementState(int id, PositionManagementState state)
-        {
-            string saved = LocalStorage.GetString(GetPositionStateStorageKey(id), PersistentScope);
-            if (string.IsNullOrEmpty(saved)) return false;
-            string[] p = saved.Split('|');
-            double risk;
-            if (p.Length != 3 || !double.TryParse(p[0], NumberStyles.Any, CultureInfo.InvariantCulture, out risk) || risk <= 0)
-                return false;
-            state.InitialRiskPips = risk;
-            state.BreakEvenCompleted = p[1] == "1";
-            state.SwingTrailingStarted = p[2] == "1";
-            return true;
-        }
-
-        private void RemovePositionManagementState(int id)
-        {
-            LocalStorage.Remove(GetPositionStateStorageKey(id), PersistentScope);
-            LocalStorage.Flush(PersistentScope);
         }
 
         // START
@@ -587,9 +552,12 @@ namespace cAlgo.Robots
                 return;
             }
 
-            LoadPersistentEquityState();
+            _riskDayUtc = Server.Time.Date;
+            _dayStartEquity = Account.Equity;
+            _peakEquitySinceStart = Account.Equity;
 
-            _htf = MarketData.GetBars(TimeFrame.Minute15, SymbolName);
+            _m15 = MarketData.GetBars(TimeFrame.Minute15, SymbolName);
+            _htf = MarketData.GetBars(GetLiquidityTimeFrame(), SymbolName);
             _h1 = MarketData.GetBars(TimeFrame.Hour, SymbolName);
             _h4 = MarketData.GetBars(TimeFrame.Hour4, SymbolName);
             _d1 = MarketData.GetBars(TimeFrame.Daily, SymbolName);
@@ -2123,7 +2091,7 @@ namespace cAlgo.Robots
                 case AtrTimeframeChoice.M5:
                     return Bars;
                 case AtrTimeframeChoice.M15:
-                    return _htf;
+                    return _m15;
                 case AtrTimeframeChoice.H1:
                     return _h1;
                 case AtrTimeframeChoice.H4:
@@ -3757,15 +3725,11 @@ namespace cAlgo.Robots
                 _riskDayUtc = todayUtc;
                 _dayStartEquity = Account.Equity;
                 _dailyEquityLock = false;
-                SavePersistentEquityState();
                 Print("EQUITY GUARD: New UTC day. Daily reference equity: {0:F2}", _dayStartEquity);
             }
 
             if (Account.Equity > _peakEquitySinceStart)
-            {
                 _peakEquitySinceStart = Account.Equity;
-                SavePersistentEquityState();
-            }
 
             double dailyLossPercent = _dayStartEquity > 0
                 ? (_dayStartEquity - Account.Equity) / _dayStartEquity * 100.0
@@ -3778,7 +3742,6 @@ namespace cAlgo.Robots
             if (!_dailyEquityLock && dailyLossPercent >= MaxDailyLossPercent)
             {
                 _dailyEquityLock = true;
-                SavePersistentEquityState();
                 Print("RISK LOCK: Maximum daily equity loss reached ({0:F2}% >= {1:F2}%). No new trades until next UTC day.",
                     dailyLossPercent, MaxDailyLossPercent);
             }
@@ -3786,7 +3749,6 @@ namespace cAlgo.Robots
             if (!_maxDrawdownLock && drawdownPercent >= MaxEquityDrawdownPercent)
             {
                 _maxDrawdownLock = true;
-                SavePersistentEquityState();
                 Print("CRITICAL RISK LOCK: Maximum equity drawdown since cBot start reached ({0:F2}% >= {1:F2}%). Stop the cBot and review the account before restarting.",
                     drawdownPercent, MaxEquityDrawdownPercent);
             }
@@ -4338,10 +4300,7 @@ namespace cAlgo.Robots
                 .ToArray();
 
             foreach (int id in staleIds)
-            {
                 _positionStates.Remove(id);
-                RemovePositionManagementState(id);
-            }
 
             foreach (var position in positions)
                 ManageSinglePosition(position);
@@ -4360,9 +4319,8 @@ namespace cAlgo.Robots
             if (!_positionStates.TryGetValue(position.Id, out state))
             {
                 state = new PositionManagementState();
-                bool restored = TryLoadPositionManagementState(position.Id, state);
 
-                if (!restored && position.StopLoss.HasValue)
+                if (position.StopLoss.HasValue)
                 {
                     state.InitialRiskPips = Math.Abs(
                         position.EntryPrice - position.StopLoss.Value
@@ -4378,9 +4336,9 @@ namespace cAlgo.Robots
                 }
 
                 _positionStates[position.Id] = state;
-                SavePositionManagementState(position.Id, state);
-                Print("POSITION REGISTERED | ID: {0} | Initial risk: {1:F2} pips | Restored: {2}",
-                    position.Id, state.InitialRiskPips, restored);
+
+                Print("POSITION REGISTERED | ID: {0} | Initial risk: {1:F2} pips",
+                    position.Id, state.InitialRiskPips);
             }
 
             if (state.InitialRiskPips <= 0)
@@ -4409,7 +4367,6 @@ namespace cAlgo.Robots
                     currentRR >= TrailingStartAtRR)
                 {
                     state.SwingTrailingStarted = true;
-                    SavePositionManagementState(position.Id, state);
 
                     Print("SWING TRAILING ACTIVATED | Position={0} | RR={1:F2}",
                         position.Id, currentRR);
@@ -4483,7 +4440,6 @@ namespace cAlgo.Robots
             }
 
             state.BreakEvenCompleted = true;
-            SavePositionManagementState(position.Id, state);
             _breakEvenCount++;
             DrawStopManagementVisualization(position, newStopLoss, "BREAK_EVEN", Color.Gold);
 
@@ -4496,20 +4452,24 @@ namespace cAlgo.Robots
             Print("========================================");
         }
 
-        // SWING TRAILING STOP with detailed diagnostics.
+        // SWING TRAILING STOP
         private void TrySwingTrailing(Position position)
         {
             int strength = TrailingSwingStrength;
+
             int lastClosed = Bars.Count - 2;
             int lastConfirmedPivot = lastClosed - strength;
-            if (lastConfirmedPivot < strength)
-            {
-                Print("TRAILING SKIP | Position={0} | Not enough closed bars.", position.Id);
-                return;
-            }
 
-            int firstPivot = Math.Max(strength, lastConfirmedPivot - TrailingSwingLookback + 1);
+            if (lastConfirmedPivot < strength)
+                return;
+
+            int firstPivot = Math.Max(
+                strength,
+                lastConfirmedPivot - TrailingSwingLookback + 1);
+
+            // Определяем свечу входа в позицию.
             int entryBarIndex = -1;
+
             for (int i = Bars.Count - 1; i >= 0; i--)
             {
                 if (Bars.OpenTimes[i] <= position.EntryTime)
@@ -4518,86 +4478,105 @@ namespace cAlgo.Robots
                     break;
                 }
             }
+
             if (entryBarIndex < 0)
-            {
-                Print("TRAILING SKIP | Position={0} | Entry bar not found.", position.Id);
                 return;
-            }
 
             double candidateStop = double.NaN;
             int selectedPivotIndex = -1;
+
+            // Ищем последний подтвержденный свинг после входа.
             for (int i = lastConfirmedPivot; i >= firstPivot; i--)
             {
-                if (i <= entryBarIndex) break;
-                if (position.TradeType == TradeType.Buy && IsPivotLow(Bars, i, strength))
-                {
-                    candidateStop = Bars.LowPrices[i] - TrailingBufferPips * Symbol.PipSize;
-                    selectedPivotIndex = i;
+                if (i <= entryBarIndex)
                     break;
+
+                if (position.TradeType == TradeType.Buy)
+                {
+                    if (IsPivotLow(Bars, i, strength))
+                    {
+                        candidateStop = Bars.LowPrices[i]
+                            - TrailingBufferPips * Symbol.PipSize;
+
+                        selectedPivotIndex = i;
+                        break;
+                    }
                 }
-                if (position.TradeType == TradeType.Sell && IsPivotHigh(Bars, i, strength))
+                else
                 {
-                    candidateStop = Bars.HighPrices[i] + TrailingBufferPips * Symbol.PipSize;
-                    selectedPivotIndex = i;
-                    break;
+                    if (IsPivotHigh(Bars, i, strength))
+                    {
+                        candidateStop = Bars.HighPrices[i]
+                            + TrailingBufferPips * Symbol.PipSize;
+
+                        selectedPivotIndex = i;
+                        break;
+                    }
                 }
             }
 
             if (selectedPivotIndex < 0)
-            {
-                Print("TRAILING SKIP | Position={0} | No confirmed post-entry pivot | Search={1}-{2} | EntryBar={3}",
-                    position.Id, firstPivot, lastConfirmedPivot, entryBarIndex);
                 return;
-            }
 
             candidateStop = NormalizePriceToTick(candidateStop);
-            double market = position.TradeType == TradeType.Buy ? Symbol.Bid : Symbol.Ask;
-            double oldSl = position.StopLoss ?? double.NaN;
 
+            double currentPrice = position.TradeType == TradeType.Buy
+                ? Symbol.Bid
+                : Symbol.Ask;
+
+            // BUY: стоп только повышается.
             if (position.TradeType == TradeType.Buy)
             {
-                if (candidateStop >= market - Symbol.TickSize)
-                {
-                    Print("TRAILING SKIP | Position={0} | Candidate too close to/above Bid | Candidate={1} | Bid={2}",
-                        position.Id, candidateStop, market);
+                if (candidateStop >= currentPrice - Symbol.TickSize)
                     return;
-                }
-                if (position.StopLoss.HasValue && candidateStop <= position.StopLoss.Value)
-                {
-                    Print("TRAILING SKIP | Position={0} | Candidate not tighter | Candidate={1} | CurrentSL={2}",
-                        position.Id, candidateStop, oldSl);
+
+                if (position.StopLoss.HasValue &&
+                    candidateStop <= position.StopLoss.Value)
                     return;
-                }
             }
+            // SELL: стоп только понижается.
             else
             {
-                if (candidateStop <= market + Symbol.TickSize)
-                {
-                    Print("TRAILING SKIP | Position={0} | Candidate too close to/below Ask | Candidate={1} | Ask={2}",
-                        position.Id, candidateStop, market);
+                if (candidateStop <= currentPrice + Symbol.TickSize)
                     return;
-                }
-                if (position.StopLoss.HasValue && candidateStop >= position.StopLoss.Value)
-                {
-                    Print("TRAILING SKIP | Position={0} | Candidate not tighter | Candidate={1} | CurrentSL={2}",
-                        position.Id, candidateStop, oldSl);
+
+                if (position.StopLoss.HasValue &&
+                    candidateStop >= position.StopLoss.Value)
                     return;
-                }
             }
 
-            var result = ModifyPosition(position, candidateStop, position.TakeProfit, ProtectionType.Absolute);
+            var result = ModifyPosition(
+                position,
+                candidateStop,
+                position.TakeProfit,
+                ProtectionType.Absolute);
+
             if (!result.IsSuccessful)
             {
-                Print("STRUCTURAL TRAILING FAILED | Position={0} | Pivot={1} | CandidateSL={2} | CurrentSL={3} | Error={4}",
-                    position.Id, Bars.OpenTimes[selectedPivotIndex], candidateStop, oldSl, result.Error);
+                Print(
+                    "STRUCTURAL TRAILING FAILED | Position: {0} | Pivot: {1} | SL: {2} | Error: {3}",
+                    position.Id,
+                    Bars.OpenTimes[selectedPivotIndex],
+                    candidateStop,
+                    result.Error);
+
                 return;
             }
 
             _trailingStopCount++;
-            DrawStopManagementVisualization(position, candidateStop, "TRAILING_SL", Color.Orange);
-            Print("STRUCTURAL SWING TRAILING UPDATED | Position={0} | Direction={1} | Pivot={2} | SL={3} | PreviousSL={4} | Strength={5} | Buffer={6}",
-                position.Id, position.TradeType, Bars.OpenTimes[selectedPivotIndex],
-                candidateStop, oldSl, strength, TrailingBufferPips);
+
+            DrawStopManagementVisualization(
+                position,
+                candidateStop,
+                "TRAILING_SL",
+                Color.Orange);
+
+            Print("STRUCTURAL SWING TRAILING UPDATED | Position: {0} | Direction: {1} | Pivot: {2} | SL: {3} | Strength: {4}",
+                position.Id,
+                position.TradeType,
+                Bars.OpenTimes[selectedPivotIndex],
+                candidateStop,
+                strength);
         }
 
         private void DrawStopManagementVisualization(
