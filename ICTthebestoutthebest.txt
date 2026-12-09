@@ -758,9 +758,10 @@ namespace cAlgo.Robots
                 EnforceSpreadProtection();
                 return;
             }
-            if (_htf == null || _h1 == null || _h4 == null)
+            if (_htf == null || _majorSwingBars == null || _h1 == null || _h4 == null)
                 return;
             if (_htf.Count < HtfLookback + SwingStrength + 3 ||
+                _majorSwingBars.Count < SwingStrength * 2 + 3 ||
                 _h1.Count < H1StructureLookback + H1SwingStrength + 3 ||
                 _h4.Count < Math.Max(H4StructureLookback, PdRangeLookback) + H4SwingStrength + 3 ||
                 Bars.Count < LtfLookback + AverageBodyPeriod + 3)
