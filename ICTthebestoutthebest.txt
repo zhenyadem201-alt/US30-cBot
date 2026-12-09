@@ -634,19 +634,6 @@ namespace cAlgo.Robots
             if (EnforceEquityProtection())
                 return;
 
-            foreach (SetupContext context in _activeSetups.ToArray())
-            {
-                LoadSetupContext(context);
-                if (IsSweepExtremeBreachedByLivePrice())
-                {
-                    Print("SETUP INVALIDATED IMMEDIATELY ON TICK | ID: {0} | Extreme: {1} | Bid: {2}",
-                        context.SetupId, context.SweepExtreme, Symbol.Bid);
-                    ClearSweepVisualization(context.SweepCandleTime);
-                    _activeSetups.Remove(context);
-                }
-                ClearCurrentSetupFields();
-            }
-
             RefreshMarketContextForPendingOrders();
             CancelPendingOrdersAgainstCurrentBias();
 
@@ -2693,22 +2680,6 @@ namespace cAlgo.Robots
             Print("========================================");
         }
 
-        private bool IsSweepExtremeBreachedByLivePrice()
-        {
-            if (_sweepLtfIndex < 0 ||
-                double.IsNaN(_sweepExtreme) ||
-                double.IsInfinity(_sweepExtreme))
-                return false;
-
-            if (_direction == 1)
-                return Symbol.Bid < _sweepExtreme;
-
-            if (_direction == -1)
-                return Symbol.Bid > _sweepExtreme;
-
-            return false;
-        }
-
         private bool IsSweepExtremeBreached(int currentIndex)
         {
             if (_sweepLtfIndex < 0 ||
@@ -2721,10 +2692,12 @@ namespace cAlgo.Robots
 
             for (int i = start; i <= end; i++)
             {
-                if (_direction == 1 && Bars.LowPrices[i] < _sweepExtreme)
+                // BUY: invalidate only after M5 candle closes below sweep low.
+                if (_direction == 1 && Bars.ClosePrices[i] < _sweepExtreme)
                     return true;
 
-                if (_direction == -1 && Bars.HighPrices[i] > _sweepExtreme)
+                // SELL: invalidate only after M5 candle closes above sweep high.
+                if (_direction == -1 && Bars.ClosePrices[i] > _sweepExtreme)
                     return true;
             }
 
