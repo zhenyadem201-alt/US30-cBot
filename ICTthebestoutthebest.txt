@@ -249,6 +249,9 @@ namespace cAlgo.Robots
         [Parameter("MSS Break Buffer ATR Multiplier", DefaultValue = 0.05, MinValue = 0.0, MaxValue = 1.0)]
         public double MssBreakBufferAtrMultiplier { get; set; }
 
+        [Parameter("MSS Minimum Close Position", DefaultValue = 0.70, MinValue = 0.50, MaxValue = 0.95)]
+        public double MssMinimumClosePosition { get; set; }
+
         // 9. ORDER BLOCK
         [Parameter("OB Lookback", DefaultValue = 12, MinValue = 1)]
         public int ObLookback { get; set; }
@@ -2813,6 +2816,23 @@ private bool CheckDisplacementAndMSS(int index, int direction)
         if (close <= open)
             return false;
 
+        // MSS candle quality filter - BUY
+        double candleRange = Bars.HighPrices[index] - Bars.LowPrices[index];
+
+        if (candleRange <= Symbol.TickSize)
+            return false;
+
+        double closePosition =
+            (close - Bars.LowPrices[index]) / candleRange;
+
+        if (closePosition < MssMinimumClosePosition)
+        {
+            Print("BULLISH MSS REJECTED: Weak candle close position. Position: {0:F2}",
+                closePosition);
+
+            return false;
+        }
+
         // Higher low must form after the sweep
         int higherLow = -1;
 
@@ -2883,6 +2903,23 @@ private bool CheckDisplacementAndMSS(int index, int direction)
     {
         if (close >= open)
             return false;
+
+        // MSS candle quality filter - SELL
+        double candleRange = Bars.HighPrices[index] - Bars.LowPrices[index];
+
+        if (candleRange <= Symbol.TickSize)
+            return false;
+
+        double closePosition =
+            (close - Bars.LowPrices[index]) / candleRange;
+
+        if (closePosition > (1.0 - MssMinimumClosePosition))
+        {
+            Print("BEARISH MSS REJECTED: Weak candle close position. Position: {0:F2}",
+                closePosition);
+
+            return false;
+        }
 
         // Lower high must form after the sweep
         int lowerHigh = -1;
