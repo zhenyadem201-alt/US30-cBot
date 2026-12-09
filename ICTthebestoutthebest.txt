@@ -2729,101 +2729,224 @@ namespace cAlgo.Robots
         }
 
         // DISPLACEMENT + MSS (FROM WITHMSS)
-        private bool CheckDisplacementAndMSS(int index, int direction)
-        {
-            int firstAverageIndex = index - AverageBodyPeriod;
+        
+private bool CheckDisplacementAndMSS(int index, int direction)
+{
+    // 1. Basic index validation
+    if (_sweepLtfIndex < 0 ||
+        index <= _sweepLtfIndex ||
+        index >= Bars.Count - 1 ||
+        AverageBodyPeriod <= 0 ||
+        InternalSwingStrength <= 0)
+        return false;
 
-            if (firstAverageIndex < 0)
-                return false;
+    // 2. Calculate average body using previous candles only
+    int firstAverageIndex = index - AverageBodyPeriod;
 
-            double averageBody = 0;
+    if (firstAverageIndex < 0)
+        return false;
 
-            for (int i = index - 1; i >= firstAverageIndex; i--)
-                averageBody += Math.Abs(Bars.ClosePrices[i] - Bars.OpenPrices[i]);
+    double averageBody = 0;
 
-            averageBody /= AverageBodyPeriod;
+    for (int i = index - 1; i >= firstAverageIndex; i--)
+        averageBody += Math.Abs(
+            Bars.ClosePrices[i] - Bars.OpenPrices[i]);
 
-            double open = Bars.OpenPrices[index];
-            double close = Bars.ClosePrices[index];
-            double body = Math.Abs(close - open);
+    averageBody /= AverageBodyPeriod;
 
-            if (averageBody <= 0)
-                return false;
+    if (averageBody <= 0)
+        return false;
 
-            double displacementAtrPips;
+    // 3. Current displacement candle
+    double open = Bars.OpenPrices[index];
+    double close = Bars.ClosePrices[index];
+    double body = Math.Abs(close - open);
 
-            if (!TryGetAtrPips(
-                DisplacementAtrTimeframe,
-                DisplacementAtrPeriod,
-                out displacementAtrPips))
-                return false;
+    // 4. ATR displacement filter
+    double displacementAtrPips;
 
-            double minimumDisplacementPrice =
-                displacementAtrPips *
-                DisplacementAtrMultiplier *
-                Symbol.PipSize;
+    if (!TryGetAtrPips(
+        DisplacementAtrTimeframe,
+        DisplacementAtrPeriod,
+        out displacementAtrPips))
+        return false;
 
-            bool strongBody = body >= averageBody * DisplacementMultiplier;
-            bool minimumSize = body >= minimumDisplacementPrice;
+    double minimumDisplacementPrice =
+        displacementAtrPips *
+        DisplacementAtrMultiplier *
+        Symbol.PipSize;
 
-            if (!strongBody || !minimumSize)
-                return false;
+    bool strongBody =
+        body >= averageBody * DisplacementMultiplier;
 
-            int from = Math.Max(_sweepLtfIndex + 1, index - LtfLookback);
-            int lastConfirmedPivot = index - InternalSwingStrength - 1;
+    bool minimumSize =
+        body >= minimumDisplacementPrice;
 
-            if (_sweepLtfIndex < 0 || from > lastConfirmedPivot)
-                return false;
+    if (!strongBody || !minimumSize)
+        return false;
 
-            if (direction == 1)
-            {
-                if (close <= open)
-                    return false;
+    // 5. Only use pivots confirmed before the signal candle
+    int lastConfirmedPivot =
+        index - InternalSwingStrength - 1;
 
-                int pivotHigh = FindInternalSwingHigh(Bars, from, lastConfirmedPivot);
+    int from = Math.Max(
+        _sweepLtfIndex + 1,
+        index - LtfLookback);
 
-                if (pivotHigh < 0)
-                    return false;
+    if (from > lastConfirmedPivot)
+        return false;
 
-                double structureHigh = Bars.HighPrices[pivotHigh];
-                double breakBuffer = displacementAtrPips * MssBreakBufferAtrMultiplier * Symbol.PipSize;
+    double breakBuffer =
+        displacementAtrPips *
+        MssBreakBufferAtrMultiplier *
+        Symbol.PipSize;
 
-                if (close > structureHigh + breakBuffer)
-                {
-                    Print("BULLISH MSS CONFIRMED");
-                    Print("Broken high: {0}", structureHigh);
-                    Print("Displacement: {0:F2} pips", body / Symbol.PipSize);
-                    Print("Average body: {0:F2} pips", averageBody / Symbol.PipSize);
-                    DrawDisplacementAndMssVisualization(index, direction, structureHigh);
-                    return true;
-                }
-            }
-            else if (direction == -1)
-            {
-                if (close >= open)
-                    return false;
+    double previousClose = Bars.ClosePrices[index - 1];
 
-                int pivotLow = FindInternalSwingLow(Bars, from, lastConfirmedPivot);
-
-                if (pivotLow < 0)
-                    return false;
-
-                double structureLow = Bars.LowPrices[pivotLow];
-                double breakBuffer = displacementAtrPips * MssBreakBufferAtrMultiplier * Symbol.PipSize;
-
-                if (close < structureLow - breakBuffer)
-                {
-                    Print("BEARISH MSS CONFIRMED");
-                    Print("Broken low: {0}", structureLow);
-                    Print("Displacement: {0:F2} pips", body / Symbol.PipSize);
-                    Print("Average body: {0:F2} pips", averageBody / Symbol.PipSize);
-                    DrawDisplacementAndMssVisualization(index, direction, structureLow);
-                    return true;
-                }
-            }
-
+    // =====================================================
+    // BULLISH MSS
+    // Sequence:
+    // Sweep low -> swing high -> higher low -> fresh break
+    // =====================================================
+    if (direction == 1)
+    {
+        if (close <= open)
             return false;
+
+        // Higher low must form after the sweep
+        int higherLow = -1;
+
+        for (int i = lastConfirmedPivot; i >= from; i--)
+        {
+            if (IsInternalSwingLow(
+                Bars, i, InternalSwingStrength))
+            {
+                higherLow = i;
+                break;
+            }
         }
+
+        if (higherLow < 0)
+            return false;
+
+        // Higher low must remain above the sweep extreme
+        if (Bars.LowPrices[higherLow] <= _sweepExtreme)
+            return false;
+
+        // Find the swing high preceding that higher low
+        int structureHighIndex = -1;
+
+        for (int i = higherLow - 1; i >= from; i--)
+        {
+            if (IsInternalSwingHigh(
+                Bars, i, InternalSwingStrength))
+            {
+                structureHighIndex = i;
+                break;
+            }
+        }
+
+        if (structureHighIndex < 0)
+            return false;
+
+        double structureHigh =
+            Bars.HighPrices[structureHighIndex];
+
+        // Require a fresh close through structure
+        if (previousClose > structureHigh + breakBuffer)
+            return false;
+
+        if (close <= structureHigh + breakBuffer)
+            return false;
+
+        Print("BULLISH MSS CONFIRMED");
+        Print("Sweep extreme: {0}", _sweepExtreme);
+        Print("Higher Low: {0}", Bars.LowPrices[higherLow]);
+        Print("Broken structure high: {0}", structureHigh);
+        Print("Displacement: {0:F2} pips",
+            body / Symbol.PipSize);
+        Print("Average body: {0:F2} pips",
+            averageBody / Symbol.PipSize);
+
+        DrawDisplacementAndMssVisualization(
+            index, direction, structureHigh);
+
+        return true;
+    }
+
+    // =====================================================
+    // BEARISH MSS
+    // Sequence:
+    // Sweep high -> swing low -> lower high -> fresh break
+    // =====================================================
+    if (direction == -1)
+    {
+        if (close >= open)
+            return false;
+
+        // Lower high must form after the sweep
+        int lowerHigh = -1;
+
+        for (int i = lastConfirmedPivot; i >= from; i--)
+        {
+            if (IsInternalSwingHigh(
+                Bars, i, InternalSwingStrength))
+            {
+                lowerHigh = i;
+                break;
+            }
+        }
+
+        if (lowerHigh < 0)
+            return false;
+
+        // Lower high must remain below the sweep extreme
+        if (Bars.HighPrices[lowerHigh] >= _sweepExtreme)
+            return false;
+
+        // Find the swing low preceding that lower high
+        int structureLowIndex = -1;
+
+        for (int i = lowerHigh - 1; i >= from; i--)
+        {
+            if (IsInternalSwingLow(
+                Bars, i, InternalSwingStrength))
+            {
+                structureLowIndex = i;
+                break;
+            }
+        }
+
+        if (structureLowIndex < 0)
+            return false;
+
+        double structureLow =
+            Bars.LowPrices[structureLowIndex];
+
+        // Require a fresh close through structure
+        if (previousClose < structureLow - breakBuffer)
+            return false;
+
+        if (close >= structureLow - breakBuffer)
+            return false;
+
+        Print("BEARISH MSS CONFIRMED");
+        Print("Sweep extreme: {0}", _sweepExtreme);
+        Print("Lower High: {0}", Bars.HighPrices[lowerHigh]);
+        Print("Broken structure low: {0}", structureLow);
+        Print("Displacement: {0:F2} pips",
+            body / Symbol.PipSize);
+        Print("Average body: {0:F2} pips",
+            averageBody / Symbol.PipSize);
+
+        DrawDisplacementAndMssVisualization(
+            index, direction, structureLow);
+
+        return true;
+    }
+
+    return false;
+}
 
         // FAIR VALUE GAP
         private bool FindFairValueGap(
