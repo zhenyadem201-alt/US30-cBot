@@ -232,6 +232,9 @@ namespace cAlgo.Robots
         [Parameter("Internal Swing Strength", DefaultValue = 2, MinValue = 1)]
         public int InternalSwingStrength { get; set; }
 
+        [Parameter("Sweep Reclaim Tolerance (Pips)", DefaultValue = 5.0, MinValue = 0.0, MaxValue = 100.0)]
+        public double SweepReclaimTolerancePips { get; set; }
+
         [Parameter("Displacement Multiplier", DefaultValue = 1.2, MinValue = 0.1)]
         public double DisplacementMultiplier { get; set; }
 
@@ -2502,7 +2505,11 @@ namespace cAlgo.Robots
         }
 
         // LIQUIDITY LEVEL SELECTION (FROM NEWVERSION)
-        private LiquidityLevel GetNearestLiquidityLevel(int htfIndex, bool bullish)
+        private LiquidityLevel GetNearestLiquidityLevel(
+            int htfIndex,
+            bool bullish,
+            bool allowTwoCandleReclaim = false,
+            double reclaimTolerance = 0.0)
         {
             LiquidityLevel best = new LiquidityLevel
             {
@@ -2543,13 +2550,30 @@ namespace cAlgo.Robots
                         return;
                 }
 
-                bool sweptOnThisCandle = bullish
-                    ? previousClose > price &&
-                      _htf.LowPrices[htfIndex] < price &&
-                      currentPrice > price
-                    : previousClose < price &&
-                      _htf.HighPrices[htfIndex] > price &&
-                      currentPrice < price;
+                bool sweptOnThisCandle;
+
+                if (!allowTwoCandleReclaim)
+                {
+                    sweptOnThisCandle = bullish
+                        ? previousClose > price &&
+                          _htf.LowPrices[htfIndex] < price &&
+                          currentPrice > price
+                        : previousClose < price &&
+                          _htf.HighPrices[htfIndex] > price &&
+                          currentPrice < price;
+                }
+                else
+                {
+                    sweptOnThisCandle = bullish
+                        ? previousClose > price &&
+                          _htf.LowPrices[htfIndex] < price &&
+                          currentPrice >= price - reclaimTolerance &&
+                          currentPrice <= price
+                        : previousClose < price &&
+                          _htf.HighPrices[htfIndex] > price &&
+                          currentPrice <= price + reclaimTolerance &&
+                          currentPrice >= price;
+                }
 
                 if (!sweptOnThisCandle)
                     return;
@@ -2573,9 +2597,22 @@ namespace cAlgo.Robots
                     candidate, sweepCandleTime))
                     return;
 
-                bool correctSide = bullish
-                    ? currentPrice >= price
-                    : currentPrice <= price;
+                bool correctSide;
+
+                if (!allowTwoCandleReclaim)
+                {
+                    correctSide = bullish
+                        ? currentPrice >= price
+                        : currentPrice <= price;
+                }
+                else
+                {
+                    correctSide = bullish
+                        ? currentPrice <= price &&
+                          currentPrice >= price - reclaimTolerance
+                        : currentPrice >= price &&
+                          currentPrice <= price + reclaimTolerance;
+                }
 
                 if (!correctSide)
                     return;
@@ -2940,6 +2977,15 @@ namespace cAlgo.Robots
                     bearPivotTime, bearishLevel.Price, htfTime);
             }
 
+            double reclaimTolerance =
+                SweepReclaimTolerancePips * Symbol.PipSize;
+
+            // По умолчанию Sweep происходит на текущей свече.
+            int acceptedSweepBarIndex = htfIndex;
+
+            LiquidityLevel acceptedLevel =
+                new LiquidityLevel { Valid = false };
+
             bool bullishSweep = bullishLevel.Valid &&
                 previousCandleClose > bullishLevel.Price &&
                 candleLow < bullishLevel.Price &&
@@ -2950,24 +2996,57 @@ namespace cAlgo.Robots
                 candleHigh > bearishLevel.Price &&
                 candleClose < bearishLevel.Price;
 
-            if (!bullishSweep && !bearishSweep)
+            // Сценарий 1: обычный Sweep с возвратом на той же свече.
+            if (bullishSweep)
             {
-                if (bullishLevel.Valid && candleLow < bullishLevel.Price &&
-                    candleClose > bullishLevel.Price &&
-                    previousCandleClose <= bullishLevel.Price)
-                {
-                    Print("BULLISH SWEEP REJECTED: Price did not approach level from above. Source: {0} | Level: {1} | Previous {2} close: {3} | Current Low: {4} | Current Close: {5}",
-                        bullishLevel.Source, bullishLevel.Price, LiquiditySearchTimeframe, previousCandleClose,
-                        candleLow, candleClose);
-                }
+                acceptedLevel = bullishLevel;
+            }
+            else if (bearishSweep)
+            {
+                acceptedLevel = bearishLevel;
+            }
+            else if (htfIndex >= 2)
+            {
+                // Сценарий 2: свеча снятия закрылась за уровнем,
+                // а следующая свеча подтвердила возврат.
 
-                if (bearishLevel.Valid && candleHigh > bearishLevel.Price &&
-                    candleClose < bearishLevel.Price &&
-                    previousCandleClose >= bearishLevel.Price)
+                LiquidityLevel previousBullishLevel =
+                    GetNearestLiquidityLevel(
+                        htfIndex - 1,
+                        true,
+                        true,
+                        reclaimTolerance);
+
+                LiquidityLevel previousBearishLevel =
+                    GetNearestLiquidityLevel(
+                        htfIndex - 1,
+                        false,
+                        true,
+                        reclaimTolerance);
+
+                // BUY: первая свеча сняла Low и закрылась
+                // не дальше допуска под уровнем.
+                bool bullishTwoCandle =
+                    previousBullishLevel.Valid &&
+                    candleClose > previousBullishLevel.Price;
+
+                // SELL: первая свеча сняла High и закрылась
+                // не дальше допуска над уровнем.
+                bool bearishTwoCandle =
+                    previousBearishLevel.Valid &&
+                    candleClose < previousBearishLevel.Price;
+
+                if (bullishTwoCandle && !bearishTwoCandle)
                 {
-                    Print("BEARISH SWEEP REJECTED: Price did not approach level from below. Source: {0} | Level: {1} | Previous {2} close: {3} | Current High: {4} | Current Close: {5}",
-                        bearishLevel.Source, bearishLevel.Price, LiquiditySearchTimeframe, previousCandleClose,
-                        candleHigh, candleClose);
+                    bullishSweep = true;
+                    acceptedLevel = previousBullishLevel;
+                    acceptedSweepBarIndex = htfIndex - 1;
+                }
+                else if (bearishTwoCandle && !bullishTwoCandle)
+                {
+                    bearishSweep = true;
+                    acceptedLevel = previousBearishLevel;
+                    acceptedSweepBarIndex = htfIndex - 1;
                 }
             }
 
@@ -2999,22 +3078,34 @@ namespace cAlgo.Robots
             }
 
             // Lock only after Bias and Premium/Discount accept the sweep.
+            DateTime acceptedSweepTime =
+                _htf.OpenTimes[acceptedSweepBarIndex];
+
+            double acceptedSweepHigh =
+                _htf.HighPrices[acceptedSweepBarIndex];
+
+            double acceptedSweepLow =
+                _htf.LowPrices[acceptedSweepBarIndex];
+
+            double acceptedSweepClose =
+                _htf.ClosePrices[acceptedSweepBarIndex];
+
             MarkLiquidityLevelUsed(
-                bullishSweep ? bullishLevel : bearishLevel,
-                htfTime);
+                acceptedLevel,
+                acceptedSweepTime);
 
             _sweepsAccepted++;
             _sweepLtfIndex = ltfIndex;
-            _sweepCandleTime = htfTime;
-            _sweepCandleHigh = candleHigh;
-            _sweepCandleLow = candleLow;
+            _sweepCandleTime = acceptedSweepTime;
+            _sweepCandleHigh = acceptedSweepHigh;
+            _sweepCandleLow = acceptedSweepLow;
 
             if (bullishSweep)
             {
                 _direction = 1;
-                _sweepExtreme = candleLow;
-                _sweepLevel = bullishLevel.Price;
-                _sweepSource = bullishLevel.Source;
+                _sweepExtreme = acceptedSweepLow;
+                _sweepLevel = acceptedLevel.Price;
+                _sweepSource = acceptedLevel.Source;
 
                 Print("========================================");
                 Print("BULLISH LIQUIDITY SWEEP ACCEPTED");
@@ -3022,9 +3113,9 @@ namespace cAlgo.Robots
             else
             {
                 _direction = -1;
-                _sweepExtreme = candleHigh;
-                _sweepLevel = bearishLevel.Price;
-                _sweepSource = bearishLevel.Source;
+                _sweepExtreme = acceptedSweepHigh;
+                _sweepLevel = acceptedLevel.Price;
+                _sweepSource = acceptedLevel.Source;
 
                 Print("========================================");
                 Print("BEARISH LIQUIDITY SWEEP ACCEPTED");
@@ -3036,7 +3127,7 @@ namespace cAlgo.Robots
             Print("Level: {0}", _sweepLevel);
             if (_sweepSource == LiquiditySource.MajorSwing)
             {
-                LiquidityLevel selectedLevel = bullishSweep ? bullishLevel : bearishLevel;
+                LiquidityLevel selectedLevel = acceptedLevel;
                 DateTime selectedPivotTime = selectedLevel.PivotTime != DateTime.MinValue
                     ? selectedLevel.PivotTime
                     : (_majorSwingBars != null && selectedLevel.PivotIndex >= 0 && selectedLevel.PivotIndex < _majorSwingBars.Count
@@ -3048,16 +3139,19 @@ namespace cAlgo.Robots
             Print("Sweep candle time ({0} UTC): {1:yyyy-MM-dd HH:mm}",
                 LiquiditySearchTimeframe, _sweepCandleTime);
             Print("Sweep candle Open / High / Low / Close: {0} / {1} / {2} / {3}",
-                _htf.OpenPrices[htfIndex], _sweepCandleHigh, _sweepCandleLow, candleClose);
+                _htf.OpenPrices[acceptedSweepBarIndex],
+                _sweepCandleHigh,
+                _sweepCandleLow,
+                acceptedSweepClose);
             Print("Previous {0} close: {1}",
-                LiquiditySearchTimeframe, previousCandleClose);
+                LiquiditySearchTimeframe, _htf.ClosePrices[acceptedSweepBarIndex - 1]);
             Print("Sweep extreme used for SL: {0}", _sweepExtreme);
             Print("H4 Bias: {0}", _h4Bias);
             Print("H1 Bias: {0}", _h1Bias);
             Print("H4 Range: {0} - {1}", _dealingRangeLow, _dealingRangeHigh);
             Print("Equilibrium: {0}", _equilibrium);
             Print("{0} time: {1}",
-                LiquiditySearchTimeframe, htfTime);
+                LiquiditySearchTimeframe, acceptedSweepTime);
             Print("========================================");
         }
 
@@ -3100,95 +3194,109 @@ namespace cAlgo.Robots
                 return false;
 
             double averageBody = 0.0;
+
             for (int i = index - 1; i >= firstAverageIndex; i--)
-                averageBody += Math.Abs(Bars.ClosePrices[i] - Bars.OpenPrices[i]);
+                averageBody += Math.Abs(
+                    Bars.ClosePrices[i] - Bars.OpenPrices[i]);
+
             averageBody /= AverageBodyPeriod;
+
             if (averageBody <= 0)
                 return false;
 
             double open = Bars.OpenPrices[index];
             double close = Bars.ClosePrices[index];
             double body = Math.Abs(close - open);
+
             double displacementAtrPips;
+
             if (!TryGetAtrPips(
-                DisplacementAtrTimeframe, DisplacementAtrPeriod,
+                DisplacementAtrTimeframe,
+                DisplacementAtrPeriod,
                 out displacementAtrPips))
                 return false;
 
             double minimumDisplacementPrice =
-                displacementAtrPips * DisplacementAtrMultiplier * Symbol.PipSize;
+                displacementAtrPips *
+                DisplacementAtrMultiplier *
+                Symbol.PipSize;
+
             if (body < averageBody * DisplacementMultiplier ||
                 body < minimumDisplacementPrice)
                 return false;
 
-            // A pivot at i is confirmed only when i + strength is closed.
-            // The MSS candle itself is excluded from pivot formation (no look-ahead).
-            int lastConfirmedPivot = index - InternalSwingStrength - 1;
-            int from = Math.Max(_sweepLtfIndex + 1, index - LtfLookback);
+            // Используем только подтверждённые внутренние Swing,
+            // сформированные после подтверждения Sweep.
+            int lastConfirmedPivot =
+                index - InternalSwingStrength - 1;
+
+            int from = Math.Max(
+                _sweepLtfIndex + 1,
+                index - LtfLookback);
+
             if (from > lastConfirmedPivot)
                 return false;
 
             double breakBuffer =
-                displacementAtrPips * MssBreakBufferAtrMultiplier * Symbol.PipSize;
+                displacementAtrPips *
+                MssBreakBufferAtrMultiplier *
+                Symbol.PipSize;
+
             double previousClose = Bars.ClosePrices[index - 1];
-            double candleRange = Bars.HighPrices[index] - Bars.LowPrices[index];
+
+            double candleRange =
+                Bars.HighPrices[index] - Bars.LowPrices[index];
+
             if (candleRange <= Symbol.TickSize)
                 return false;
+
             double closePosition =
                 (close - Bars.LowPrices[index]) / candleRange;
 
             if (direction == 1)
             {
-                if (close <= open || closePosition < MssMinimumClosePosition)
+                if (close <= open ||
+                    closePosition < MssMinimumClosePosition)
                     return false;
 
-                // Take the two newest confirmed post-sweep swing lows.
-                int latestLow = -1;
-                int previousLow = -1;
+                // Последний подтверждённый внутренний Swing High.
+                int structureHighIndex = -1;
+
                 for (int i = lastConfirmedPivot; i >= from; i--)
                 {
-                    if (!IsInternalSwingLow(Bars, i, InternalSwingStrength))
-                        continue;
-                    if (latestLow < 0)
-                        latestLow = i;
-                    else
-                    {
-                        previousLow = i;
-                        break;
-                    }
-                }
-
-                // The latest low must be a genuine Higher Low and remain above sweep low.
-                if (latestLow < 0 || previousLow < 0 ||
-                    Bars.LowPrices[latestLow] <= Bars.LowPrices[previousLow] ||
-                    Bars.LowPrices[latestLow] <= _sweepExtreme)
-                    return false;
-
-                // Use the newest confirmed swing high AFTER the latest Higher Low
-                // and BEFORE the displacement candle. Never fall back to an older high.
-                int structureHighIndex = -1;
-                for (int i = lastConfirmedPivot; i > latestLow; i--)
-                {
-                    if (IsInternalSwingHigh(Bars, i, InternalSwingStrength))
+                    if (IsInternalSwingHigh(
+                        Bars, i, InternalSwingStrength))
                     {
                         structureHighIndex = i;
                         break;
                     }
                 }
+
                 if (structureHighIndex < 0)
                     return false;
 
-                double structureHigh = Bars.HighPrices[structureHighIndex];
-                bool freshBreak = previousClose <= structureHigh + breakBuffer &&
+                double structureHigh =
+                    Bars.HighPrices[structureHighIndex];
+
+                bool freshBreak =
+                    previousClose <= structureHigh + breakBuffer &&
                     close > structureHigh + breakBuffer;
+
                 if (!freshBreak)
                     return false;
 
-                Print("BULLISH MSS CONFIRMED | Sweep low: {0} | Previous low: {1} | Higher Low: {2} | Latest structure high broken: {3} | Body: {4:F2} pips | Avg body: {5:F2} pips",
-                    _sweepExtreme, Bars.LowPrices[previousLow],
-                    Bars.LowPrices[latestLow], structureHigh,
-                    body / Symbol.PipSize, averageBody / Symbol.PipSize);
-                DrawDisplacementAndMssVisualization(index, direction, structureHigh);
+                Print(
+                    "BULLISH MSS CONFIRMED | Sweep low: {0} | " +
+                    "Latest structure high broken: {1} | " +
+                    "Body: {2:F2} pips | Avg body: {3:F2} pips",
+                    _sweepExtreme,
+                    structureHigh,
+                    body / Symbol.PipSize,
+                    averageBody / Symbol.PipSize);
+
+                DrawDisplacementAndMssVisualization(
+                    index, direction, structureHigh);
+
                 return true;
             }
 
@@ -3198,58 +3306,49 @@ namespace cAlgo.Robots
                     closePosition > (1.0 - MssMinimumClosePosition))
                     return false;
 
-                // Mirror: the latest confirmed post-sweep high must be a genuine Lower High.
-                int latestHigh = -1;
-                int previousHigh = -1;
+                // Последний подтверждённый внутренний Swing Low.
+                int structureLowIndex = -1;
+
                 for (int i = lastConfirmedPivot; i >= from; i--)
                 {
-                    if (!IsInternalSwingHigh(Bars, i, InternalSwingStrength))
-                        continue;
-                    if (latestHigh < 0)
-                        latestHigh = i;
-                    else
-                    {
-                        previousHigh = i;
-                        break;
-                    }
-                }
-
-                if (latestHigh < 0 || previousHigh < 0 ||
-                    Bars.HighPrices[latestHigh] >= Bars.HighPrices[previousHigh] ||
-                    Bars.HighPrices[latestHigh] >= _sweepExtreme)
-                    return false;
-
-                // Use the newest confirmed swing low AFTER the latest Lower High
-                // and BEFORE the displacement candle. Never fall back to an older low.
-                int structureLowIndex = -1;
-                for (int i = lastConfirmedPivot; i > latestHigh; i--)
-                {
-                    if (IsInternalSwingLow(Bars, i, InternalSwingStrength))
+                    if (IsInternalSwingLow(
+                        Bars, i, InternalSwingStrength))
                     {
                         structureLowIndex = i;
                         break;
                     }
                 }
+
                 if (structureLowIndex < 0)
                     return false;
 
-                double structureLow = Bars.LowPrices[structureLowIndex];
-                bool freshBreak = previousClose >= structureLow - breakBuffer &&
+                double structureLow =
+                    Bars.LowPrices[structureLowIndex];
+
+                bool freshBreak =
+                    previousClose >= structureLow - breakBuffer &&
                     close < structureLow - breakBuffer;
+
                 if (!freshBreak)
                     return false;
 
-                Print("BEARISH MSS CONFIRMED | Sweep high: {0} | Previous high: {1} | Lower High: {2} | Latest structure low broken: {3} | Body: {4:F2} pips | Avg body: {5:F2} pips",
-                    _sweepExtreme, Bars.HighPrices[previousHigh],
-                    Bars.HighPrices[latestHigh], structureLow,
-                    body / Symbol.PipSize, averageBody / Symbol.PipSize);
-                DrawDisplacementAndMssVisualization(index, direction, structureLow);
+                Print(
+                    "BEARISH MSS CONFIRMED | Sweep high: {0} | " +
+                    "Latest structure low broken: {1} | " +
+                    "Body: {2:F2} pips | Avg body: {3:F2} pips",
+                    _sweepExtreme,
+                    structureLow,
+                    body / Symbol.PipSize,
+                    averageBody / Symbol.PipSize);
+
+                DrawDisplacementAndMssVisualization(
+                    index, direction, structureLow);
+
                 return true;
             }
 
             return false;
         }
-
 
         // FAIR VALUE GAP: search backward from the MSS candle, constrained to post-OB bars.
         private bool FindFairValueGap(
