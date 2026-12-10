@@ -433,6 +433,15 @@ namespace cAlgo.Robots
         private int _diagnosticBars;
         private int _sweepsDetected;
         private int _sweepsAccepted;
+
+        // LIQUIDITY REJECTION DIAGNOSTICS
+        private int _liquidityCandidatesChecked;
+        private int _liquidityRejectedByValidity;
+        private int _liquidityRejectedNoSweep;
+        private int _liquidityRejectedPreviouslyBreached;
+        private int _liquidityRejectedAlreadyUsed;
+        private int _liquidityRejectedWrongSide;
+        private int _liquidityCandidatesAccepted;
         private int _biasRejected;
         private int _pdRejected;
         private int _mssConfirmed;
@@ -641,6 +650,14 @@ namespace cAlgo.Robots
             Print("ICT BALANCED v2.0 DIAGNOSTICS SUMMARY");
             Print("Sweeps detected: {0}", _sweepsDetected);
             Print("Sweeps accepted: {0}", _sweepsAccepted);
+            Print("---------- LIQUIDITY DIAGNOSTICS ----------");
+            Print("Candidates checked: {0}", _liquidityCandidatesChecked);
+            Print("Rejected by validity: {0}", _liquidityRejectedByValidity);
+            Print("Rejected: no sweep pattern: {0}", _liquidityRejectedNoSweep);
+            Print("Rejected: previously breached: {0}", _liquidityRejectedPreviouslyBreached);
+            Print("Rejected: already used: {0}", _liquidityRejectedAlreadyUsed);
+            Print("Rejected: wrong side: {0}", _liquidityRejectedWrongSide);
+            Print("Candidates accepted: {0}", _liquidityCandidatesAccepted);
             Print("Bias rejected at sweep: {0}", _biasRejected);
             Print("Bias rejected after sweep: {0}", _biasRevalidatedRejected);
             Print("Pending orders cancelled by bias: {0}", _pendingOrdersCancelledByBias);
@@ -1455,6 +1472,13 @@ namespace cAlgo.Robots
             Print("==========================================");
 
             _diagnosticBars = 0;
+            _liquidityCandidatesChecked = 0;
+            _liquidityRejectedByValidity = 0;
+            _liquidityRejectedNoSweep = 0;
+            _liquidityRejectedPreviouslyBreached = 0;
+            _liquidityRejectedAlreadyUsed = 0;
+            _liquidityRejectedWrongSide = 0;
+            _liquidityCandidatesAccepted = 0;
         }
 
         private void RefreshMarketContextForPendingOrders()
@@ -2539,15 +2563,24 @@ namespace cAlgo.Robots
                 if (double.IsNaN(price) || double.IsInfinity(price))
                     return;
 
+                _liquidityCandidatesChecked++;
+
                 if (source == LiquiditySource.MajorSwing)
                 {
-                    if (validFromTime == DateTime.MinValue || validFromTime > sweepCandleTime)
+                    if (validFromTime == DateTime.MinValue ||
+                        validFromTime > sweepCandleTime)
+                    {
+                        _liquidityRejectedByValidity++;
                         return;
+                    }
                 }
                 else
                 {
                     if (validFromIndex < 0 || validFromIndex > htfIndex)
+                    {
+                        _liquidityRejectedByValidity++;
                         return;
+                    }
                 }
 
                 bool sweptOnThisCandle;
@@ -2576,7 +2609,10 @@ namespace cAlgo.Robots
                 }
 
                 if (!sweptOnThisCandle)
+                {
+                    _liquidityRejectedNoSweep++;
                     return;
+                }
 
                 var candidate = new LiquidityLevel
                 {
@@ -2591,11 +2627,17 @@ namespace cAlgo.Robots
 
                 if (WasLiquidityLevelPreviouslyBreached(
                     candidate, htfIndex, bullish))
+                {
+                    _liquidityRejectedPreviouslyBreached++;
                     return;
+                }
 
                 if (IsLiquidityLevelUsed(
                     candidate, sweepCandleTime))
+                {
+                    _liquidityRejectedAlreadyUsed++;
                     return;
+                }
 
                 bool correctSide;
 
@@ -2615,7 +2657,10 @@ namespace cAlgo.Robots
                 }
 
                 if (!correctSide)
+                {
+                    _liquidityRejectedWrongSide++;
                     return;
+                }
 
                 double distance = Math.Abs(sweepExtreme - price);
                 int priority = GetLiquiditySourcePriority(source);
@@ -2623,6 +2668,7 @@ namespace cAlgo.Robots
                 if (priority > bestPriority ||
                     (priority == bestPriority && distance < bestDistance))
                 {
+                    _liquidityCandidatesAccepted++;
                     bestPriority = priority;
                     bestDistance = distance;
                     best = candidate;
