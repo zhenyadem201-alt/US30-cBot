@@ -347,6 +347,10 @@ namespace cAlgo.Robots
         private readonly Dictionary<string, AtrCache> _atrCache =
             new Dictionary<string, AtrCache>();
 
+        // Historical ATR cache: timeframe + period + last closed bar index.
+        private readonly Dictionary<string, double> _historicalAtrCache =
+            new Dictionary<string, double>();
+
         private enum SetupStage { WaitingForMss, PendingOrderPlaced, Expired, Invalidated }
 
         private sealed class SetupContext
@@ -1906,33 +1910,113 @@ namespace cAlgo.Robots
                 !double.IsInfinity(atrPips);
         }
 
+        // Returns Wilder ATR using only bars that were closed by cutoffTime.
+        // Historical pivots are therefore not reclassified by today's volatility.
+        private bool TryGetAtrPipsAtTime(
+            AtrTimeframeChoice timeframe,
+            int period,
+            DateTime cutoffTime,
+            out double atrPips)
+        {
+            atrPips = double.NaN;
+            if (period < 2 || Symbol.PipSize <= 0 || cutoffTime == DateTime.MinValue)
+                return false;
+
+            Bars atrBars = GetAtrBars(timeframe);
+            if (atrBars == null || atrBars.Count <= period)
+                return false;
+
+            int lastClosedIndex = -1;
+            int low = 0;
+            int high = atrBars.Count - 1;
+            // The ATR bar must have opened before the confirmation bar opens.
+            // That makes it a fully closed bar at the historical decision point.
+            while (low <= high)
+            {
+                int mid = low + (high - low) / 2;
+                if (atrBars.OpenTimes[mid] < cutoffTime)
+                {
+                    lastClosedIndex = mid;
+                    low = mid + 1;
+                }
+                else
+                {
+                    high = mid - 1;
+                }
+            }
+
+            if (lastClosedIndex < period)
+                return false;
+
+            string cacheKey = timeframe.ToString() + "_" + period.ToString() +
+                "_" + lastClosedIndex.ToString();
+            double atrPrice;
+            if (!_historicalAtrCache.TryGetValue(cacheKey, out atrPrice))
+            {
+                double atr = 0.0;
+                for (int i = 1; i <= period; i++)
+                {
+                    double barHigh = atrBars.HighPrices[i];
+                    double barLow = atrBars.LowPrices[i];
+                    double previousClose = atrBars.ClosePrices[i - 1];
+                    double trueRange = Math.Max(
+                        barHigh - barLow,
+                        Math.Max(Math.Abs(barHigh - previousClose),
+                            Math.Abs(barLow - previousClose)));
+                    atr += trueRange;
+                }
+                atr /= period;
+
+                for (int i = period + 1; i <= lastClosedIndex; i++)
+                {
+                    double barHigh = atrBars.HighPrices[i];
+                    double barLow = atrBars.LowPrices[i];
+                    double previousClose = atrBars.ClosePrices[i - 1];
+                    double trueRange = Math.Max(
+                        barHigh - barLow,
+                        Math.Max(Math.Abs(barHigh - previousClose),
+                            Math.Abs(barLow - previousClose)));
+                    atr = ((atr * (period - 1)) + trueRange) / period;
+                }
+
+                atrPrice = atr;
+                if (_historicalAtrCache.Count > 5000)
+                    _historicalAtrCache.Clear();
+                _historicalAtrCache[cacheKey] = atrPrice;
+            }
+
+            if (atrPrice <= 0 || double.IsNaN(atrPrice) || double.IsInfinity(atrPrice))
+                return false;
+
+            atrPips = atrPrice / Symbol.PipSize;
+            return atrPips > 0 && !double.IsNaN(atrPips) && !double.IsInfinity(atrPips);
+        }
+
         private bool IsMajorHigh(Bars bars, int index, int strength)
         {
-            double atrPips;
+            if (bars == null || index - strength < 0 ||
+                index + strength + 1 >= bars.Count)
+                return false;
 
-            if (!TryGetAtrPips(
-                MajorSwingAtrTimeframe,
-                MajorSwingAtrPeriod,
-                out atrPips))
+            // A pivot is confirmed only after the right-side strength bars close.
+            DateTime confirmationBarOpen = bars.OpenTimes[index + strength + 1];
+            double atrPips;
+            if (!TryGetAtrPipsAtTime(
+                MajorSwingAtrTimeframe, MajorSwingAtrPeriod,
+                confirmationBarOpen, out atrPips))
                 return false;
 
             double minimumRangePrice =
                 atrPips * MajorSwingAtrMultiplier * Symbol.PipSize;
-
             double high = bars.HighPrices[index];
             double lowestLow = double.MaxValue;
 
             for (int j = index - strength; j <= index + strength; j++)
             {
-                if (j < 0 || j >= bars.Count)
-                    return false;
-
                 if (j == index)
                     continue;
-
                 if (bars.HighPrices[j] >= high)
                     return false;
-
                 if (bars.LowPrices[j] < lowestLow)
                     lowestLow = bars.LowPrices[j];
             }
@@ -1942,31 +2026,28 @@ namespace cAlgo.Robots
 
         private bool IsMajorLow(Bars bars, int index, int strength)
         {
-            double atrPips;
+            if (bars == null || index - strength < 0 ||
+                index + strength + 1 >= bars.Count)
+                return false;
 
-            if (!TryGetAtrPips(
-                MajorSwingAtrTimeframe,
-                MajorSwingAtrPeriod,
-                out atrPips))
+            DateTime confirmationBarOpen = bars.OpenTimes[index + strength + 1];
+            double atrPips;
+            if (!TryGetAtrPipsAtTime(
+                MajorSwingAtrTimeframe, MajorSwingAtrPeriod,
+                confirmationBarOpen, out atrPips))
                 return false;
 
             double minimumRangePrice =
                 atrPips * MajorSwingAtrMultiplier * Symbol.PipSize;
-
             double low = bars.LowPrices[index];
             double highestHigh = double.MinValue;
 
             for (int j = index - strength; j <= index + strength; j++)
             {
-                if (j < 0 || j >= bars.Count)
-                    return false;
-
                 if (j == index)
                     continue;
-
                 if (bars.LowPrices[j] <= low)
                     return false;
-
                 if (bars.HighPrices[j] > highestHigh)
                     highestHigh = bars.HighPrices[j];
             }
@@ -2764,7 +2845,7 @@ namespace cAlgo.Robots
             return false;
         }
 
-        // DISPLACEMENT + MSS: test recent confirmed structural pairs, newest first.
+        // DISPLACEMENT + MSS: validate the latest confirmed post-sweep structure only.
         private bool CheckDisplacementAndMSS(int index, int direction)
         {
             if (_sweepLtfIndex < 0 ||
@@ -2788,92 +2869,140 @@ namespace cAlgo.Robots
             double open = Bars.OpenPrices[index];
             double close = Bars.ClosePrices[index];
             double body = Math.Abs(close - open);
-
             double displacementAtrPips;
-            if (!TryGetAtrPips(DisplacementAtrTimeframe, DisplacementAtrPeriod, out displacementAtrPips))
+            if (!TryGetAtrPips(
+                DisplacementAtrTimeframe, DisplacementAtrPeriod,
+                out displacementAtrPips))
                 return false;
 
-            double minimumDisplacementPrice = displacementAtrPips * DisplacementAtrMultiplier * Symbol.PipSize;
-            if (body < averageBody * DisplacementMultiplier || body < minimumDisplacementPrice)
+            double minimumDisplacementPrice =
+                displacementAtrPips * DisplacementAtrMultiplier * Symbol.PipSize;
+            if (body < averageBody * DisplacementMultiplier ||
+                body < minimumDisplacementPrice)
                 return false;
 
+            // A pivot at i is confirmed only when i + strength is closed.
+            // The MSS candle itself is excluded from pivot formation (no look-ahead).
             int lastConfirmedPivot = index - InternalSwingStrength - 1;
             int from = Math.Max(_sweepLtfIndex + 1, index - LtfLookback);
             if (from > lastConfirmedPivot)
                 return false;
 
-            double breakBuffer = displacementAtrPips * MssBreakBufferAtrMultiplier * Symbol.PipSize;
+            double breakBuffer =
+                displacementAtrPips * MssBreakBufferAtrMultiplier * Symbol.PipSize;
             double previousClose = Bars.ClosePrices[index - 1];
             double candleRange = Bars.HighPrices[index] - Bars.LowPrices[index];
             if (candleRange <= Symbol.TickSize)
                 return false;
-
-            double closePosition = (close - Bars.LowPrices[index]) / candleRange;
+            double closePosition =
+                (close - Bars.LowPrices[index]) / candleRange;
 
             if (direction == 1)
             {
                 if (close <= open || closePosition < MssMinimumClosePosition)
                     return false;
 
-                // Search every confirmed post-sweep HL, newest first. A small/local latest pair
-                // must not hide an older still-relevant structure that this candle freshly breaks.
-                for (int higherLow = lastConfirmedPivot; higherLow >= from; higherLow--)
+                // Take the two newest confirmed post-sweep swing lows.
+                int latestLow = -1;
+                int previousLow = -1;
+                for (int i = lastConfirmedPivot; i >= from; i--)
                 {
-                    if (!IsInternalSwingLow(Bars, higherLow, InternalSwingStrength) ||
-                        Bars.LowPrices[higherLow] <= _sweepExtreme)
+                    if (!IsInternalSwingLow(Bars, i, InternalSwingStrength))
                         continue;
-
-                    for (int structureHighIndex = higherLow - 1;
-                         structureHighIndex >= from; structureHighIndex--)
+                    if (latestLow < 0)
+                        latestLow = i;
+                    else
                     {
-                        if (!IsInternalSwingHigh(Bars, structureHighIndex, InternalSwingStrength))
-                            continue;
-
-                        double structureHigh = Bars.HighPrices[structureHighIndex];
-                        bool freshBreak = previousClose <= structureHigh + breakBuffer &&
-                                          close > structureHigh + breakBuffer;
-                        if (!freshBreak)
-                            continue;
-
-                        Print("BULLISH MSS CONFIRMED | Sweep extreme: {0} | Higher Low: {1} | Broken structure high: {2} | Body: {3:F2} pips | Avg body: {4:F2} pips",
-                            _sweepExtreme, Bars.LowPrices[higherLow], structureHigh,
-                            body / Symbol.PipSize, averageBody / Symbol.PipSize);
-                        DrawDisplacementAndMssVisualization(index, direction, structureHigh);
-                        return true;
+                        previousLow = i;
+                        break;
                     }
                 }
-            }
-            else if (direction == -1)
-            {
-                if (close >= open || closePosition > (1.0 - MssMinimumClosePosition))
+
+                // The latest low must be a genuine Higher Low and remain above sweep low.
+                if (latestLow < 0 || previousLow < 0 ||
+                    Bars.LowPrices[latestLow] <= Bars.LowPrices[previousLow] ||
+                    Bars.LowPrices[latestLow] <= _sweepExtreme)
                     return false;
 
-                // Mirror logic for LH -> fresh break of the preceding confirmed swing low.
-                for (int lowerHigh = lastConfirmedPivot; lowerHigh >= from; lowerHigh--)
+                // Relevant resistance is the latest confirmed swing high between those lows.
+                int structureHighIndex = -1;
+                for (int i = latestLow - 1; i > previousLow; i--)
                 {
-                    if (!IsInternalSwingHigh(Bars, lowerHigh, InternalSwingStrength) ||
-                        Bars.HighPrices[lowerHigh] >= _sweepExtreme)
-                        continue;
-
-                    for (int structureLowIndex = lowerHigh - 1;
-                         structureLowIndex >= from; structureLowIndex--)
+                    if (IsInternalSwingHigh(Bars, i, InternalSwingStrength))
                     {
-                        if (!IsInternalSwingLow(Bars, structureLowIndex, InternalSwingStrength))
-                            continue;
-
-                        double structureLow = Bars.LowPrices[structureLowIndex];
-                        bool freshBreak = previousClose >= structureLow - breakBuffer &&
-                                          close < structureLow - breakBuffer;
-                        if (!freshBreak)
-                            continue;
-
-                        Print("BEARISH MSS CONFIRMED | Sweep extreme: {0} | Lower High: {1} | Broken structure low: {2} | Body: {3:F2} pips | Avg body: {4:F2} pips",
-                            _sweepExtreme, Bars.HighPrices[lowerHigh], structureLow,
-                            body / Symbol.PipSize, averageBody / Symbol.PipSize);
-                        DrawDisplacementAndMssVisualization(index, direction, structureLow);
-                        return true;
+                        structureHighIndex = i;
+                        break;
                     }
                 }
+                if (structureHighIndex < 0)
+                    return false;
+
+                double structureHigh = Bars.HighPrices[structureHighIndex];
+                bool freshBreak = previousClose <= structureHigh + breakBuffer &&
+                    close > structureHigh + breakBuffer;
+                if (!freshBreak)
+                    return false;
+
+                Print("BULLISH MSS CONFIRMED | Sweep low: {0} | Previous low: {1} | Higher Low: {2} | Latest structure high broken: {3} | Body: {4:F2} pips | Avg body: {5:F2} pips",
+                    _sweepExtreme, Bars.LowPrices[previousLow],
+                    Bars.LowPrices[latestLow], structureHigh,
+                    body / Symbol.PipSize, averageBody / Symbol.PipSize);
+                DrawDisplacementAndMssVisualization(index, direction, structureHigh);
+                return true;
+            }
+
+            if (direction == -1)
+            {
+                if (close >= open ||
+                    closePosition > (1.0 - MssMinimumClosePosition))
+                    return false;
+
+                // Mirror: the latest confirmed post-sweep high must be a genuine Lower High.
+                int latestHigh = -1;
+                int previousHigh = -1;
+                for (int i = lastConfirmedPivot; i >= from; i--)
+                {
+                    if (!IsInternalSwingHigh(Bars, i, InternalSwingStrength))
+                        continue;
+                    if (latestHigh < 0)
+                        latestHigh = i;
+                    else
+                    {
+                        previousHigh = i;
+                        break;
+                    }
+                }
+
+                if (latestHigh < 0 || previousHigh < 0 ||
+                    Bars.HighPrices[latestHigh] >= Bars.HighPrices[previousHigh] ||
+                    Bars.HighPrices[latestHigh] >= _sweepExtreme)
+                    return false;
+
+                // Relevant support is the latest confirmed swing low between those highs.
+                int structureLowIndex = -1;
+                for (int i = latestHigh - 1; i > previousHigh; i--)
+                {
+                    if (IsInternalSwingLow(Bars, i, InternalSwingStrength))
+                    {
+                        structureLowIndex = i;
+                        break;
+                    }
+                }
+                if (structureLowIndex < 0)
+                    return false;
+
+                double structureLow = Bars.LowPrices[structureLowIndex];
+                bool freshBreak = previousClose >= structureLow - breakBuffer &&
+                    close < structureLow - breakBuffer;
+                if (!freshBreak)
+                    return false;
+
+                Print("BEARISH MSS CONFIRMED | Sweep high: {0} | Previous high: {1} | Lower High: {2} | Latest structure low broken: {3} | Body: {4:F2} pips | Avg body: {5:F2} pips",
+                    _sweepExtreme, Bars.HighPrices[previousHigh],
+                    Bars.HighPrices[latestHigh], structureLow,
+                    body / Symbol.PipSize, averageBody / Symbol.PipSize);
+                DrawDisplacementAndMssVisualization(index, direction, structureLow);
+                return true;
             }
 
             return false;
