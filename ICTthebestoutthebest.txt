@@ -363,6 +363,10 @@ namespace cAlgo.Robots
             public int CreatedLtfIndex = -1;
             public int ExpiryLtfIndex = -1;
             public SetupStage Stage = SetupStage.WaitingForMss;
+            public bool MssConfirmed;
+            public int MssIndex = -1;
+            public bool HoursDeferralLogged;
+            public bool SpreadDeferralLogged;
         }
 
         private sealed class PendingOrderState
@@ -424,6 +428,8 @@ namespace cAlgo.Robots
         private int _biasRejected;
         private int _pdRejected;
         private int _mssConfirmed;
+        private int _mssDeferredBySpread;
+        private int _mssDeferredByHours;
         private int _fvgDetected;
         private int _fvgRejected;
         private int _obRejected;
@@ -545,7 +551,7 @@ namespace cAlgo.Robots
 
             Print("Chart visualization: {0}", EnableChartVisualization);
             Print("========================================");
-            Print("LiquiditySweepMSS ICT BALANCED v2.0 STARTED");
+            Print("LiquiditySweepMSS ICT BALANCED v2.0 PATCHED ENTRY FLOW STARTED");
             Print("Symbol: {0}", SymbolName);
             Print("SYMBOL SPECS | PipSize: {0} | TickSize: {1} | Digits: {2}",
                 Symbol.PipSize, Symbol.TickSize, Symbol.Digits);
@@ -606,6 +612,8 @@ namespace cAlgo.Robots
             Print("Pending orders cancelled by bias: {0}", _pendingOrdersCancelledByBias);
             Print("Premium/Discount rejected: {0}", _pdRejected);
             Print("MSS confirmed: {0}", _mssConfirmed);
+            Print("MSS deferred by spread: {0}", _mssDeferredBySpread);
+            Print("MSS deferred by trading hours: {0}", _mssDeferredByHours);
             Print("FVG detected: {0}", _fvgDetected);
             Print("FVG rejected: {0}", _fvgRejected);
             Print("OB rejected: {0}", _obRejected);
@@ -736,20 +744,16 @@ namespace cAlgo.Robots
         {
             if (EnforceEquityProtection())
                 return;
+
             if (IsWeekendProtectionActive())
             {
                 EnforceWeekendProtection();
                 return;
             }
-            if (!IsWithinTradingHours())
-                return;
-            if (IsSpreadTooHigh())
-            {
-                EnforceSpreadProtection();
-                return;
-            }
+
             if (_htf == null || _majorSwingBars == null || _h1 == null || _h4 == null)
                 return;
+
             if (_htf.Count < HtfLookback + SwingStrength + 3 ||
                 _majorSwingBars.Count < SwingStrength * 2 + 3 ||
                 _h1.Count < H1StructureLookback + H1SwingStrength + 3 ||
@@ -761,12 +765,13 @@ namespace cAlgo.Robots
             int htfIndex = _htf.Count - 2;
             int h1Index = _h1.Count - 2;
             int h4Index = _h4.Count - 2;
-            if (ltfIndex < 0 || htfIndex < 0 || h1Index < 0 || h4Index < 0)
+            if (ltfIndex < 0 || htfIndex < 1 || h1Index < 0 || h4Index < 0)
                 return;
 
             DateTime currentLtfTime = Bars.OpenTimes[ltfIndex];
             if (currentLtfTime == _lastLtfBarTime)
                 return;
+
             _lastLtfBarTime = currentLtfTime;
             _diagnosticBars++;
 
@@ -779,6 +784,8 @@ namespace cAlgo.Robots
 
             UpdateMarketContext(h1Index, h4Index);
 
+            // Sweep detection is independent of spread/session entry permission.
+            // A detected setup can be monitored and confirmed while execution is temporarily blocked.
             if (CanAcceptAnotherSetup())
             {
                 ClearCurrentSetupFields();
@@ -827,39 +834,68 @@ namespace cAlgo.Robots
                     ResetSetup();
                     removeContext = true;
                 }
-                else if (ltfIndex > context.SweepLtfIndex &&
-                         CheckDisplacementAndMSS(ltfIndex, context.Direction))
+                else
                 {
-                    _mssConfirmed++;
-                    Print("MSS + DISPLACEMENT CONFIRMED | Setup ID: {0} | Direction: {1} | Source: {2}",
-                        context.SetupId, context.Direction == 1 ? "BUY" : "SELL",
-                        context.SweepSource);
-
-                    if (!IsDirectionAllowedByBias(context.Direction))
+                    if (!context.MssConfirmed && ltfIndex > context.SweepLtfIndex &&
+                        CheckDisplacementAndMSS(ltfIndex, context.Direction))
                     {
-                        _biasRevalidatedRejected++;
-                        Print("SETUP REJECTED AFTER MSS | ID: {0} | Bias no longer supports direction.",
-                            context.SetupId);
-                        ResetSetup();
-                        removeContext = true;
+                        context.MssConfirmed = true;
+                        context.MssIndex = ltfIndex;
+                        _mssConfirmed++;
+                        Print("MSS + DISPLACEMENT CONFIRMED | Setup ID: {0} | Direction: {1} | Source: {2} | M5 index: {3}",
+                            context.SetupId, context.Direction == 1 ? "BUY" : "SELL",
+                            context.SweepSource, context.MssIndex);
                     }
-                    else
+
+                    // Keep a confirmed MSS alive until execution is permitted or the setup expires/invalidates.
+                    if (context.MssConfirmed)
                     {
-                        int obIndex = FindOrderBlock(ltfIndex, context.Direction);
-                        if (obIndex < 0)
+                        if (!IsDirectionAllowedByBias(context.Direction))
                         {
-                            _obRejected++;
-                            Print("SETUP REJECTED | ID: {0} | No valid Order Block.", context.SetupId);
+                            _biasRevalidatedRejected++;
+                            Print("SETUP REJECTED AFTER MSS | ID: {0} | Bias no longer supports direction.",
+                                context.SetupId);
                             ResetSetup();
                             removeContext = true;
                         }
+                        else if (!IsWithinTradingHours())
+                        {
+                            if (!context.HoursDeferralLogged)
+                            {
+                                _mssDeferredByHours++;
+                                context.HoursDeferralLogged = true;
+                                Print("MSS ENTRY DEFERRED | Setup ID: {0} | Outside allowed trading hours; signal retained until expiry.",
+                                    context.SetupId);
+                            }
+                        }
+                        else if (IsSpreadTooHigh())
+                        {
+                            if (!context.SpreadDeferralLogged)
+                            {
+                                _mssDeferredBySpread++;
+                                context.SpreadDeferralLogged = true;
+                                Print("MSS ENTRY DEFERRED | Setup ID: {0} | Spread {1:F2} > maximum {2:F2}; signal retained until expiry.",
+                                    context.SetupId, GetCurrentSpreadPips(), MaxSpreadPips);
+                            }
+                        }
                         else
                         {
-                            _lastPlacedPendingOrderId = -1;
-                            PlaceObOrder(obIndex, context.Direction);
-                            if (_lastPlacedPendingOrderId >= 0)
-                                context.Stage = SetupStage.PendingOrderPlaced;
-                            removeContext = true;
+                            int obIndex = FindOrderBlock(context.MssIndex, context.Direction);
+                            if (obIndex < 0)
+                            {
+                                _obRejected++;
+                                Print("SETUP REJECTED | ID: {0} | No valid Order Block for confirmed MSS.", context.SetupId);
+                                ResetSetup();
+                                removeContext = true;
+                            }
+                            else
+                            {
+                                _lastPlacedPendingOrderId = -1;
+                                PlaceObOrder(obIndex, context.Direction);
+                                if (_lastPlacedPendingOrderId >= 0)
+                                    context.Stage = SetupStage.PendingOrderPlaced;
+                                removeContext = true;
+                            }
                         }
                     }
                 }
@@ -875,6 +911,7 @@ namespace cAlgo.Robots
 
             PrintDiagnosticsIfDue();
         }
+
 
         // SETUP CONTEXT HELPERS
         private SetupContext CaptureCurrentSetup()
@@ -1210,6 +1247,8 @@ namespace cAlgo.Robots
             Print("Pending orders cancelled by bias: {0}", _pendingOrdersCancelledByBias);
             Print("P/D rejected: {0}", _pdRejected);
             Print("MSS confirmed: {0}", _mssConfirmed);
+            Print("MSS deferred by spread: {0}", _mssDeferredBySpread);
+            Print("MSS deferred by trading hours: {0}", _mssDeferredByHours);
             Print("FVG detected: {0}", _fvgDetected);
             Print("FVG rejected: {0}", _fvgRejected);
             Print("OB rejected: {0}", _obRejected);
@@ -2115,6 +2154,21 @@ namespace cAlgo.Robots
                     level.Source, level.Price, key);
         }
 
+        private int GetLiquiditySourcePriority(LiquiditySource source)
+        {
+            switch (source)
+            {
+                case LiquiditySource.MajorSwing: return 4;
+                case LiquiditySource.PDH:
+                case LiquiditySource.PDL: return 3;
+                case LiquiditySource.EqualHighs:
+                case LiquiditySource.EqualLows: return 2;
+                case LiquiditySource.AsianHigh:
+                case LiquiditySource.AsianLow: return 1;
+                default: return 0;
+            }
+        }
+
         // LIQUIDITY LEVEL SELECTION (FROM NEWVERSION)
         private LiquidityLevel GetNearestLiquidityLevel(int htfIndex, bool bullish)
         {
@@ -2138,6 +2192,7 @@ namespace cAlgo.Robots
                 : _htf.HighPrices[htfIndex];
 
             double bestDistance = double.MaxValue;
+            int bestPriority = -1;
 
             Action<double, LiquiditySource, int, DateTime, int, DateTime> consider =
                 (price, source, pivotIndex, pivotTime, validFromIndex, validFromTime) =>
@@ -2194,9 +2249,12 @@ namespace cAlgo.Robots
                     return;
 
                 double distance = Math.Abs(sweepExtreme - price);
+                int priority = GetLiquiditySourcePriority(source);
 
-                if (distance < bestDistance)
+                if (priority > bestPriority ||
+                    (priority == bestPriority && distance < bestDistance))
                 {
+                    bestPriority = priority;
                     bestDistance = distance;
                     best = candidate;
                 }
@@ -2598,9 +2656,6 @@ namespace cAlgo.Robots
             _sweepsDetected++;
 
             int proposedDirection = bullishSweep ? 1 : -1;
-            MarkLiquidityLevelUsed(
-                bullishSweep ? bullishLevel : bearishLevel,
-                htfTime);
 
             if (!IsDirectionAllowedByBias(proposedDirection))
             {
@@ -2621,6 +2676,11 @@ namespace cAlgo.Robots
                     proposedDirection == 1 ? "BUY" : "SELL");
                 return;
             }
+
+            // Lock only after Bias and Premium/Discount accept the sweep.
+            MarkLiquidityLevelUsed(
+                bullishSweep ? bullishLevel : bearishLevel,
+                htfTime);
 
             _sweepsAccepted++;
             _sweepLtfIndex = ltfIndex;
@@ -2704,261 +2764,123 @@ namespace cAlgo.Robots
             return false;
         }
 
-        // DISPLACEMENT + MSS (FROM WITHMSS)
-        
-private bool CheckDisplacementAndMSS(int index, int direction)
-{
-    // 1. Basic index validation
-    if (_sweepLtfIndex < 0 ||
-        index <= _sweepLtfIndex ||
-        index >= Bars.Count - 1 ||
-        AverageBodyPeriod <= 0 ||
-        InternalSwingStrength <= 0)
-        return false;
-
-    // 2. Calculate average body using previous candles only
-    int firstAverageIndex = index - AverageBodyPeriod;
-
-    if (firstAverageIndex < 0)
-        return false;
-
-    double averageBody = 0;
-
-    for (int i = index - 1; i >= firstAverageIndex; i--)
-        averageBody += Math.Abs(
-            Bars.ClosePrices[i] - Bars.OpenPrices[i]);
-
-    averageBody /= AverageBodyPeriod;
-
-    if (averageBody <= 0)
-        return false;
-
-    // 3. Current displacement candle
-    double open = Bars.OpenPrices[index];
-    double close = Bars.ClosePrices[index];
-    double body = Math.Abs(close - open);
-
-    // 4. ATR displacement filter
-    double displacementAtrPips;
-
-    if (!TryGetAtrPips(
-        DisplacementAtrTimeframe,
-        DisplacementAtrPeriod,
-        out displacementAtrPips))
-        return false;
-
-    double minimumDisplacementPrice =
-        displacementAtrPips *
-        DisplacementAtrMultiplier *
-        Symbol.PipSize;
-
-    bool strongBody =
-        body >= averageBody * DisplacementMultiplier;
-
-    bool minimumSize =
-        body >= minimumDisplacementPrice;
-
-    if (!strongBody || !minimumSize)
-        return false;
-
-    // 5. Only use pivots confirmed before the signal candle
-    int lastConfirmedPivot =
-        index - InternalSwingStrength - 1;
-
-    int from = Math.Max(
-        _sweepLtfIndex + 1,
-        index - LtfLookback);
-
-    if (from > lastConfirmedPivot)
-        return false;
-
-    double breakBuffer =
-        displacementAtrPips *
-        MssBreakBufferAtrMultiplier *
-        Symbol.PipSize;
-
-    double previousClose = Bars.ClosePrices[index - 1];
-
-    // =====================================================
-    // BULLISH MSS
-    // Sequence:
-    // Sweep low -> swing high -> higher low -> fresh break
-    // =====================================================
-    if (direction == 1)
-    {
-        if (close <= open)
-            return false;
-
-        // MSS candle quality filter - BUY
-        double candleRange = Bars.HighPrices[index] - Bars.LowPrices[index];
-
-        if (candleRange <= Symbol.TickSize)
-            return false;
-
-        double closePosition =
-            (close - Bars.LowPrices[index]) / candleRange;
-
-        if (closePosition < MssMinimumClosePosition)
+        // DISPLACEMENT + MSS: test recent confirmed structural pairs, newest first.
+        private bool CheckDisplacementAndMSS(int index, int direction)
         {
-            Print("BULLISH MSS REJECTED: Weak candle close position. Position: {0:F2}",
-                closePosition);
+            if (_sweepLtfIndex < 0 ||
+                index <= _sweepLtfIndex ||
+                index >= Bars.Count - 1 ||
+                AverageBodyPeriod <= 0 ||
+                InternalSwingStrength <= 0)
+                return false;
 
-            return false;
-        }
+            int firstAverageIndex = index - AverageBodyPeriod;
+            if (firstAverageIndex < 0)
+                return false;
 
-        // Higher low must form after the sweep
-        int higherLow = -1;
+            double averageBody = 0.0;
+            for (int i = index - 1; i >= firstAverageIndex; i--)
+                averageBody += Math.Abs(Bars.ClosePrices[i] - Bars.OpenPrices[i]);
+            averageBody /= AverageBodyPeriod;
+            if (averageBody <= 0)
+                return false;
 
-        for (int i = lastConfirmedPivot; i >= from; i--)
-        {
-            if (IsInternalSwingLow(
-                Bars, i, InternalSwingStrength))
+            double open = Bars.OpenPrices[index];
+            double close = Bars.ClosePrices[index];
+            double body = Math.Abs(close - open);
+
+            double displacementAtrPips;
+            if (!TryGetAtrPips(DisplacementAtrTimeframe, DisplacementAtrPeriod, out displacementAtrPips))
+                return false;
+
+            double minimumDisplacementPrice = displacementAtrPips * DisplacementAtrMultiplier * Symbol.PipSize;
+            if (body < averageBody * DisplacementMultiplier || body < minimumDisplacementPrice)
+                return false;
+
+            int lastConfirmedPivot = index - InternalSwingStrength - 1;
+            int from = Math.Max(_sweepLtfIndex + 1, index - LtfLookback);
+            if (from > lastConfirmedPivot)
+                return false;
+
+            double breakBuffer = displacementAtrPips * MssBreakBufferAtrMultiplier * Symbol.PipSize;
+            double previousClose = Bars.ClosePrices[index - 1];
+            double candleRange = Bars.HighPrices[index] - Bars.LowPrices[index];
+            if (candleRange <= Symbol.TickSize)
+                return false;
+
+            double closePosition = (close - Bars.LowPrices[index]) / candleRange;
+
+            if (direction == 1)
             {
-                higherLow = i;
-                break;
+                if (close <= open || closePosition < MssMinimumClosePosition)
+                    return false;
+
+                // Search every confirmed post-sweep HL, newest first. A small/local latest pair
+                // must not hide an older still-relevant structure that this candle freshly breaks.
+                for (int higherLow = lastConfirmedPivot; higherLow >= from; higherLow--)
+                {
+                    if (!IsInternalSwingLow(Bars, higherLow, InternalSwingStrength) ||
+                        Bars.LowPrices[higherLow] <= _sweepExtreme)
+                        continue;
+
+                    for (int structureHighIndex = higherLow - 1;
+                         structureHighIndex >= from; structureHighIndex--)
+                    {
+                        if (!IsInternalSwingHigh(Bars, structureHighIndex, InternalSwingStrength))
+                            continue;
+
+                        double structureHigh = Bars.HighPrices[structureHighIndex];
+                        bool freshBreak = previousClose <= structureHigh + breakBuffer &&
+                                          close > structureHigh + breakBuffer;
+                        if (!freshBreak)
+                            continue;
+
+                        Print("BULLISH MSS CONFIRMED | Sweep extreme: {0} | Higher Low: {1} | Broken structure high: {2} | Body: {3:F2} pips | Avg body: {4:F2} pips",
+                            _sweepExtreme, Bars.LowPrices[higherLow], structureHigh,
+                            body / Symbol.PipSize, averageBody / Symbol.PipSize);
+                        DrawDisplacementAndMssVisualization(index, direction, structureHigh);
+                        return true;
+                    }
+                }
             }
-        }
-
-        if (higherLow < 0)
-            return false;
-
-        // Higher low must remain above the sweep extreme
-        if (Bars.LowPrices[higherLow] <= _sweepExtreme)
-            return false;
-
-        // Find the swing high preceding that higher low
-        int structureHighIndex = -1;
-
-        for (int i = higherLow - 1; i >= from; i--)
-        {
-            if (IsInternalSwingHigh(
-                Bars, i, InternalSwingStrength))
+            else if (direction == -1)
             {
-                structureHighIndex = i;
-                break;
+                if (close >= open || closePosition > (1.0 - MssMinimumClosePosition))
+                    return false;
+
+                // Mirror logic for LH -> fresh break of the preceding confirmed swing low.
+                for (int lowerHigh = lastConfirmedPivot; lowerHigh >= from; lowerHigh--)
+                {
+                    if (!IsInternalSwingHigh(Bars, lowerHigh, InternalSwingStrength) ||
+                        Bars.HighPrices[lowerHigh] >= _sweepExtreme)
+                        continue;
+
+                    for (int structureLowIndex = lowerHigh - 1;
+                         structureLowIndex >= from; structureLowIndex--)
+                    {
+                        if (!IsInternalSwingLow(Bars, structureLowIndex, InternalSwingStrength))
+                            continue;
+
+                        double structureLow = Bars.LowPrices[structureLowIndex];
+                        bool freshBreak = previousClose >= structureLow - breakBuffer &&
+                                          close < structureLow - breakBuffer;
+                        if (!freshBreak)
+                            continue;
+
+                        Print("BEARISH MSS CONFIRMED | Sweep extreme: {0} | Lower High: {1} | Broken structure low: {2} | Body: {3:F2} pips | Avg body: {4:F2} pips",
+                            _sweepExtreme, Bars.HighPrices[lowerHigh], structureLow,
+                            body / Symbol.PipSize, averageBody / Symbol.PipSize);
+                        DrawDisplacementAndMssVisualization(index, direction, structureLow);
+                        return true;
+                    }
+                }
             }
-        }
-
-        if (structureHighIndex < 0)
-            return false;
-
-        double structureHigh =
-            Bars.HighPrices[structureHighIndex];
-
-        // Require a fresh close through structure
-        if (previousClose > structureHigh + breakBuffer)
-            return false;
-
-        if (close <= structureHigh + breakBuffer)
-            return false;
-
-        Print("BULLISH MSS CONFIRMED");
-        Print("Sweep extreme: {0}", _sweepExtreme);
-        Print("Higher Low: {0}", Bars.LowPrices[higherLow]);
-        Print("Broken structure high: {0}", structureHigh);
-        Print("Displacement: {0:F2} pips",
-            body / Symbol.PipSize);
-        Print("Average body: {0:F2} pips",
-            averageBody / Symbol.PipSize);
-
-        DrawDisplacementAndMssVisualization(
-            index, direction, structureHigh);
-
-        return true;
-    }
-
-    // =====================================================
-    // BEARISH MSS
-    // Sequence:
-    // Sweep high -> swing low -> lower high -> fresh break
-    // =====================================================
-    if (direction == -1)
-    {
-        if (close >= open)
-            return false;
-
-        // MSS candle quality filter - SELL
-        double candleRange = Bars.HighPrices[index] - Bars.LowPrices[index];
-
-        if (candleRange <= Symbol.TickSize)
-            return false;
-
-        double closePosition =
-            (close - Bars.LowPrices[index]) / candleRange;
-
-        if (closePosition > (1.0 - MssMinimumClosePosition))
-        {
-            Print("BEARISH MSS REJECTED: Weak candle close position. Position: {0:F2}",
-                closePosition);
 
             return false;
         }
 
-        // Lower high must form after the sweep
-        int lowerHigh = -1;
 
-        for (int i = lastConfirmedPivot; i >= from; i--)
-        {
-            if (IsInternalSwingHigh(
-                Bars, i, InternalSwingStrength))
-            {
-                lowerHigh = i;
-                break;
-            }
-        }
-
-        if (lowerHigh < 0)
-            return false;
-
-        // Lower high must remain below the sweep extreme
-        if (Bars.HighPrices[lowerHigh] >= _sweepExtreme)
-            return false;
-
-        // Find the swing low preceding that lower high
-        int structureLowIndex = -1;
-
-        for (int i = lowerHigh - 1; i >= from; i--)
-        {
-            if (IsInternalSwingLow(
-                Bars, i, InternalSwingStrength))
-            {
-                structureLowIndex = i;
-                break;
-            }
-        }
-
-        if (structureLowIndex < 0)
-            return false;
-
-        double structureLow =
-            Bars.LowPrices[structureLowIndex];
-
-        // Require a fresh close through structure
-        if (previousClose < structureLow - breakBuffer)
-            return false;
-
-        if (close >= structureLow - breakBuffer)
-            return false;
-
-        Print("BEARISH MSS CONFIRMED");
-        Print("Sweep extreme: {0}", _sweepExtreme);
-        Print("Lower High: {0}", Bars.HighPrices[lowerHigh]);
-        Print("Broken structure low: {0}", structureLow);
-        Print("Displacement: {0:F2} pips",
-            body / Symbol.PipSize);
-        Print("Average body: {0:F2} pips",
-            averageBody / Symbol.PipSize);
-
-        DrawDisplacementAndMssVisualization(
-            index, direction, structureLow);
-
-        return true;
-    }
-
-    return false;
-}
-
-        // FAIR VALUE GAP
+        // FAIR VALUE GAP: search backward from the MSS candle, constrained to post-OB bars.
         private bool FindFairValueGap(
             int currentIndex,
             int direction,
@@ -2971,44 +2893,46 @@ private bool CheckDisplacementAndMSS(int index, int direction)
             fvgLow = double.NaN;
             fvgHigh = double.NaN;
 
-            if (!EnableFvgDetection)
+            if (!EnableFvgDetection || currentIndex < 2 || minimumIndex > currentIndex)
                 return false;
 
-            int i = currentIndex;
-            if (i < 2 || i < minimumIndex)
-                return false;
-
-            if (direction == 1)
+            int firstIndex = Math.Max(minimumIndex, currentIndex - FvgSearchLookback + 1);
+            for (int i = currentIndex; i >= firstIndex; i--)
             {
-                double gapLow = Bars.HighPrices[i - 2];
-                double gapHigh = Bars.LowPrices[i];
-                double gapSize = gapHigh - gapLow;
+                if (i < 2 || i >= Bars.Count - 1)
+                    continue;
 
-                if (gapSize >= MinimumFvgSizePips * Symbol.PipSize)
+                if (direction == 1)
                 {
-                    fvgIndex = i;
-                    fvgLow = gapLow;
-                    fvgHigh = gapHigh;
-                    return true;
+                    double gapLow = Bars.HighPrices[i - 2];
+                    double gapHigh = Bars.LowPrices[i];
+                    double gapSize = gapHigh - gapLow;
+                    if (gapSize >= MinimumFvgSizePips * Symbol.PipSize)
+                    {
+                        fvgIndex = i;
+                        fvgLow = gapLow;
+                        fvgHigh = gapHigh;
+                        return true;
+                    }
                 }
-            }
-            else if (direction == -1)
-            {
-                double gapLow = Bars.HighPrices[i];
-                double gapHigh = Bars.LowPrices[i - 2];
-                double gapSize = gapHigh - gapLow;
-
-                if (gapSize >= MinimumFvgSizePips * Symbol.PipSize)
+                else if (direction == -1)
                 {
-                    fvgIndex = i;
-                    fvgLow = gapLow;
-                    fvgHigh = gapHigh;
-                    return true;
+                    double gapLow = Bars.HighPrices[i];
+                    double gapHigh = Bars.LowPrices[i - 2];
+                    double gapSize = gapHigh - gapLow;
+                    if (gapSize >= MinimumFvgSizePips * Symbol.PipSize)
+                    {
+                        fvgIndex = i;
+                        fvgLow = gapLow;
+                        fvgHigh = gapHigh;
+                        return true;
+                    }
                 }
             }
 
             return false;
         }
+
 
         // ORDER BLOCK VALIDATION
         private bool IsOrderBlockMitigated(int obIndex, int currentIndex)
@@ -3031,8 +2955,7 @@ private bool CheckDisplacementAndMSS(int index, int direction)
 
         private int FindOrderBlock(int currentIndex, int direction)
         {
-            int obSearchDepth = Math.Max(ObLookback, FvgSearchLookback);
-            int start = Math.Max(_sweepLtfIndex + 1, currentIndex - obSearchDepth);
+            int start = Math.Max(_sweepLtfIndex + 1, currentIndex - ObLookback);
 
             for (int i = currentIndex - 1; i >= start; i--)
             {
@@ -3044,74 +2967,62 @@ private bool CheckDisplacementAndMSS(int index, int direction)
                 if (obHigh <= obLow)
                     continue;
 
-                bool isOppositeCandle =
-                    direction == 1 ? close < open : close > open;
-
+                bool isOppositeCandle = direction == 1 ? close < open : close > open;
                 if (!isOppositeCandle)
                     continue;
 
                 if (direction == 1 && obLow < _sweepExtreme)
                 {
                     _obRejected++;
-                    Print("OB REJECTED: Bullish OB low {0} is below sweep low {1}. Index: {2}",
+                    Print("OB CANDIDATE SKIPPED: Bullish OB low {0} is below sweep low {1}. Index: {2}",
                         obLow, _sweepExtreme, i);
-                    return -1;
+                    continue;
                 }
 
                 if (direction == -1 && obHigh > _sweepExtreme)
                 {
                     _obRejected++;
-                    Print("OB REJECTED: Bearish OB high {0} is above sweep high {1}. Index: {2}",
+                    Print("OB CANDIDATE SKIPPED: Bearish OB high {0} is above sweep high {1}. Index: {2}",
                         obHigh, _sweepExtreme, i);
-                    return -1;
+                    continue;
                 }
 
-                bool displacementValid =
-                    direction == 1
-                        ? Bars.ClosePrices[currentIndex] > obHigh
-                        : Bars.ClosePrices[currentIndex] < obLow;
-
+                bool displacementValid = direction == 1
+                    ? Bars.ClosePrices[currentIndex] > obHigh
+                    : Bars.ClosePrices[currentIndex] < obLow;
                 if (!displacementValid)
                 {
                     _obRejected++;
-                    Print("OB REJECTED: MSS displacement did not close beyond the last opposing candle. OB index: {0}",
-                        i);
-                    return -1;
+                    Print("OB CANDIDATE SKIPPED: MSS displacement did not close beyond opposing candle. Index: {0}", i);
+                    continue;
                 }
 
-                if (RejectMitigatedOrderBlocks &&
-                    IsOrderBlockMitigated(i, currentIndex))
+                if (RejectMitigatedOrderBlocks && IsOrderBlockMitigated(i, currentIndex))
                 {
                     _mitigatedObRejected++;
-                    Print("OB REJECTED: Last opposing candle already mitigated. Index: {0}", i);
-                    return -1;
+                    Print("OB CANDIDATE SKIPPED: Opposing candle already mitigated. Index: {0}", i);
+                    continue;
                 }
 
                 int fvgIndex;
                 double fvgLow, fvgHigh;
-
                 bool hasFvg = FindFairValueGap(
-                    currentIndex,
-                    direction,
-                    i + 1,
-                    out fvgIndex,
-                    out fvgLow,
-                    out fvgHigh);
+                    currentIndex, direction, i + 1,
+                    out fvgIndex, out fvgLow, out fvgHigh);
 
                 if (hasFvg)
                 {
                     _fvgDetected++;
                     DrawFvgVisualization(fvgIndex, currentIndex, fvgLow, fvgHigh, direction);
                     Print("FVG DETECTED | Direction: {0} | Index: {1} | Zone: {2} - {3}",
-                        direction == 1 ? "BULLISH" : "BEARISH",
-                        fvgIndex, fvgLow, fvgHigh);
+                        direction == 1 ? "BULLISH" : "BEARISH", fvgIndex, fvgLow, fvgHigh);
                 }
 
                 if (RequireFvgConfirmation && !hasFvg)
                 {
                     _fvgRejected++;
-                    Print("OB REJECTED: No valid FVG after the last opposing candle.");
-                    return -1;
+                    Print("OB CANDIDATE SKIPPED: No valid post-OB FVG in configured search window. OB index: {0}", i);
+                    continue;
                 }
 
                 double candidateEntry, candidateStop, candidateStopPips;
@@ -3133,23 +3044,22 @@ private bool CheckDisplacementAndMSS(int index, int direction)
                     out geometryReason))
                 {
                     _obGeometryRejected++;
-                    Print("OB GEOMETRY REJECTED | Last opposing candle index: {0} | Reason: {1}",
+                    Print("OB GEOMETRY REJECTED | Candidate index: {0} | Reason: {1} | Trying older candidate if available.",
                         i, geometryReason);
-                    return -1;
+                    continue;
                 }
 
                 DrawOrderBlockVisualization(i, currentIndex, direction);
-
-                Print("{0} LAST OPPOSING CANDLE SELECTED AS OB: {1} | Entry: {2} | SL: {3} | SL distance: {4:F2} pips",
+                Print("{0} VALID OPPOSING CANDLE SELECTED AS OB: {1} | Entry: {2} | SL: {3} | SL distance: {4:F2} pips",
                     direction == 1 ? "BULLISH" : "BEARISH",
                     i, candidateEntry, candidateStop, candidateStopPips);
-
                 return i;
             }
 
-            Print("OB REJECTED: No opposing candle found after the sweep and before MSS.");
+            Print("OB REJECTED: No valid opposing candle passed structure, mitigation, FVG and SL geometry checks after the sweep.");
             return -1;
         }
+
 
         private bool TryBuildOrderGeometry(
             int obIndex,
