@@ -1309,111 +1309,47 @@ namespace cAlgo.Robots
                 double.IsNaN(_equilibrium) ? "N/A" : _equilibrium.ToString());
         }
 
-        private MarketBias GetMarketBias(
-            Bars bars,
-            int lastClosedIndex,
-            int strength,
-            int lookback)
+        private MarketBias GetMarketBias(Bars bars, int lastClosedIndex, int strength, int lookback)
         {
             int lastConfirmedPivot = lastClosedIndex - strength - 1;
-            int firstPivot = Math.Max(
-                strength,
-                lastConfirmedPivot - lookback);
+            int firstPivot = Math.Max(0, lastConfirmedPivot - lookback);
 
             if (lastConfirmedPivot <= firstPivot)
                 return MarketBias.Neutral;
 
-            // Store alternating swing pivots in chronological order.
-            List<int> pivotIndices = new List<int>();
-            List<bool> pivotIsHigh = new List<bool>();
+            int latestHigh = -1, previousHigh = -1;
+            int latestLow = -1, previousLow = -1;
 
-            for (int i = firstPivot; i <= lastConfirmedPivot; i++)
+            for (int i = lastConfirmedPivot; i >= firstPivot; i--)
             {
-                bool isHigh = IsPivotHigh(bars, i, strength);
-                bool isLow = IsPivotLow(bars, i, strength);
+                if (latestHigh < 0 && IsPivotHigh(bars, i, strength))
+                    latestHigh = i;
+                else if (latestHigh >= 0 && previousHigh < 0 && IsPivotHigh(bars, i, strength))
+                    previousHigh = i;
 
-                // Ignore ambiguous candles that qualify as both.
-                if (isHigh == isLow)
-                    continue;
+                if (latestLow < 0 && IsPivotLow(bars, i, strength))
+                    latestLow = i;
+                else if (latestLow >= 0 && previousLow < 0 && IsPivotLow(bars, i, strength))
+                    previousLow = i;
 
-                if (pivotIndices.Count == 0)
-                {
-                    pivotIndices.Add(i);
-                    pivotIsHigh.Add(isHigh);
-                    continue;
-                }
-
-                int lastPosition = pivotIndices.Count - 1;
-                int lastIndex = pivotIndices[lastPosition];
-                bool lastWasHigh = pivotIsHigh[lastPosition];
-
-                // Collapse consecutive pivots of the same type:
-                // keep only the more extreme one.
-                if (lastWasHigh == isHigh)
-                {
-                    bool moreExtreme = isHigh
-                        ? bars.HighPrices[i] > bars.HighPrices[lastIndex]
-                        : bars.LowPrices[i] < bars.LowPrices[lastIndex];
-
-                    if (moreExtreme)
-                        pivotIndices[lastPosition] = i;
-
-                    continue;
-                }
-
-                pivotIndices.Add(i);
-                pivotIsHigh.Add(isHigh);
+                if (previousHigh >= 0 && previousLow >= 0)
+                    break;
             }
 
-            if (pivotIndices.Count < 4)
+            if (latestHigh < 0 || previousHigh < 0 || latestLow < 0 || previousLow < 0)
                 return MarketBias.Neutral;
 
-            int a = pivotIndices.Count - 4;
-            int b = pivotIndices.Count - 3;
-            int c = pivotIndices.Count - 2;
-            int d = pivotIndices.Count - 1;
+            bool higherHigh = bars.HighPrices[latestHigh] > bars.HighPrices[previousHigh];
+            bool higherLow = bars.LowPrices[latestLow] > bars.LowPrices[previousLow];
 
-            // Bullish sequence: Low -> High -> Higher Low -> Higher High.
-            bool bullishSequence =
-                !pivotIsHigh[a] &&
-                pivotIsHigh[b] &&
-                !pivotIsHigh[c] &&
-                pivotIsHigh[d];
+            bool lowerHigh = bars.HighPrices[latestHigh] < bars.HighPrices[previousHigh];
+            bool lowerLow = bars.LowPrices[latestLow] < bars.LowPrices[previousLow];
 
-            if (bullishSequence)
-            {
-                bool higherLow =
-                    bars.LowPrices[pivotIndices[c]] >
-                    bars.LowPrices[pivotIndices[a]];
+            if (higherHigh && higherLow)
+                return MarketBias.Bullish;
 
-                bool higherHigh =
-                    bars.HighPrices[pivotIndices[d]] >
-                    bars.HighPrices[pivotIndices[b]];
-
-                if (higherLow && higherHigh)
-                    return MarketBias.Bullish;
-            }
-
-            // Bearish sequence: High -> Low -> Lower High -> Lower Low.
-            bool bearishSequence =
-                pivotIsHigh[a] &&
-                !pivotIsHigh[b] &&
-                pivotIsHigh[c] &&
-                !pivotIsHigh[d];
-
-            if (bearishSequence)
-            {
-                bool lowerHigh =
-                    bars.HighPrices[pivotIndices[c]] <
-                    bars.HighPrices[pivotIndices[a]];
-
-                bool lowerLow =
-                    bars.LowPrices[pivotIndices[d]] <
-                    bars.LowPrices[pivotIndices[b]];
-
-                if (lowerHigh && lowerLow)
-                    return MarketBias.Bearish;
-            }
+            if (lowerHigh && lowerLow)
+                return MarketBias.Bearish;
 
             return MarketBias.Neutral;
         }
@@ -2405,57 +2341,68 @@ namespace cAlgo.Robots
                 }
             };
 
-            // MAJOR SWING: use ONLY the latest confirmed pivot.
-            // If it is not swept, do not fall back to an older major swing.
-            if (_majorSwingBars != null &&
-                _majorSwingBars.Count > SwingStrength * 2 + 2)
+            // MAJOR SWING
+            if (_majorSwingBars != null && _majorSwingBars.Count > SwingStrength * 2 + 2)
             {
                 int lastClosedMajorIndex = _majorSwingBars.Count - 2;
                 int lastConfirmedPivot = lastClosedMajorIndex - SwingStrength;
-                int firstPivot = Math.Max(
-                    SwingStrength,
-                    lastConfirmedPivot - MajorSwingLookback);
+                int firstPivot = Math.Max(SwingStrength, lastConfirmedPivot - MajorSwingLookback);
 
-                int latestMajorPivot = -1;
-
-                // Find the newest confirmed pivot of the required type.
-                for (int i = lastConfirmedPivot; i >= firstPivot; i--)
+                if (lastConfirmedPivot >= firstPivot)
                 {
-                    bool isRequiredPivot = bullish
-                        ? IsMajorLow(_majorSwingBars, i, SwingStrength)
-                        : IsMajorHigh(_majorSwingBars, i, SwingStrength);
-
-                    if (isRequiredPivot)
+                    if (bullish)
                     {
-                        latestMajorPivot = i;
-                        break;
+                        for (int i = lastConfirmedPivot; i >= firstPivot; i--)
+                        {
+                            if (!IsMajorLow(_majorSwingBars, i, SwingStrength))
+                                continue;
+
+                            int confirmBarIndex = i + SwingStrength;
+                            if (confirmBarIndex > lastClosedMajorIndex)
+                                continue;
+
+                            DateTime pivotTime = _majorSwingBars.OpenTimes[i];
+                            if (confirmBarIndex + 1 >= _majorSwingBars.Count)
+                                continue;
+
+                            DateTime validFromTime =
+                                _majorSwingBars.OpenTimes[confirmBarIndex + 1];
+
+                            consider(
+                                _majorSwingBars.LowPrices[i],
+                                LiquiditySource.MajorSwing,
+                                i,
+                                pivotTime,
+                                confirmBarIndex,
+                                validFromTime);
+                        }
                     }
-                }
-
-                if (latestMajorPivot >= 0)
-                {
-                    int confirmBarIndex = latestMajorPivot + SwingStrength;
-
-                    if (confirmBarIndex <= lastClosedMajorIndex &&
-                        confirmBarIndex + 1 < _majorSwingBars.Count)
+                    else
                     {
-                        DateTime pivotTime =
-                            _majorSwingBars.OpenTimes[latestMajorPivot];
+                        for (int i = lastConfirmedPivot; i >= firstPivot; i--)
+                        {
+                            if (!IsMajorHigh(_majorSwingBars, i, SwingStrength))
+                                continue;
 
-                        DateTime validFromTime =
-                            _majorSwingBars.OpenTimes[confirmBarIndex + 1];
+                            int confirmBarIndex = i + SwingStrength;
+                            if (confirmBarIndex > lastClosedMajorIndex)
+                                continue;
 
-                        double pivotPrice = bullish
-                            ? _majorSwingBars.LowPrices[latestMajorPivot]
-                            : _majorSwingBars.HighPrices[latestMajorPivot];
+                            DateTime pivotTime = _majorSwingBars.OpenTimes[i];
+                            if (confirmBarIndex + 1 >= _majorSwingBars.Count)
+                                continue;
 
-                        consider(
-                            pivotPrice,
-                            LiquiditySource.MajorSwing,
-                            latestMajorPivot,
-                            pivotTime,
-                            confirmBarIndex,
-                            validFromTime);
+                            DateTime validFromTime =
+                                _majorSwingBars.OpenTimes[confirmBarIndex + 1];
+
+                            consider(
+                                _majorSwingBars.HighPrices[i],
+                                LiquiditySource.MajorSwing,
+                                i,
+                                pivotTime,
+                                confirmBarIndex,
+                                validFromTime);
+                        }
                     }
                 }
             }
@@ -3077,122 +3024,46 @@ namespace cAlgo.Robots
             fvgLow = double.NaN;
             fvgHigh = double.NaN;
 
-            if (!EnableFvgDetection ||
-                currentIndex < 2 ||
-                minimumIndex > currentIndex ||
-                AverageBodyPeriod <= 0)
+            if (!EnableFvgDetection || currentIndex < 2 || minimumIndex > currentIndex)
                 return false;
 
-            double atrPips;
-            if (!TryGetAtrPips(
-                DisplacementAtrTimeframe,
-                DisplacementAtrPeriod,
-                out atrPips))
-                return false;
-
-            int firstIndex = Math.Max(
-                minimumIndex + 2,
-                currentIndex - FvgSearchLookback + 1);
-
+            int firstIndex = Math.Max(minimumIndex, currentIndex - FvgSearchLookback + 1);
             for (int i = currentIndex; i >= firstIndex; i--)
             {
-                int middleIndex = i - 1;
-                int leftIndex = i - 2;
-
-                if (leftIndex <= minimumIndex ||
-                    middleIndex <= minimumIndex ||
-                    i >= Bars.Count - 1)
+                if (i < 2 || i >= Bars.Count - 1)
                     continue;
-
-                // The middle candle must be directional displacement.
-                double middleOpen = Bars.OpenPrices[middleIndex];
-                double middleClose = Bars.ClosePrices[middleIndex];
-                double middleBody = Math.Abs(middleClose - middleOpen);
-
-                bool correctDirection = direction == 1
-                    ? middleClose > middleOpen
-                    : middleClose < middleOpen;
-
-                if (!correctDirection)
-                    continue;
-
-                double averageBody = 0.0;
-                int averageCount = 0;
-
-                int averageStart = Math.Max(
-                    0,
-                    middleIndex - AverageBodyPeriod);
-
-                for (int j = averageStart; j < middleIndex; j++)
-                {
-                    averageBody += Math.Abs(
-                        Bars.ClosePrices[j] - Bars.OpenPrices[j]);
-                    averageCount++;
-                }
-
-                if (averageCount <= 0)
-                    continue;
-
-                averageBody /= averageCount;
-
-                double minimumBodyByAtr =
-                    atrPips * DisplacementAtrMultiplier * Symbol.PipSize;
-
-                if (middleBody < averageBody * DisplacementMultiplier ||
-                    middleBody < minimumBodyByAtr)
-                    continue;
-
-                double gapLow;
-                double gapHigh;
 
                 if (direction == 1)
                 {
-                    gapLow = Bars.HighPrices[leftIndex];
-                    gapHigh = Bars.LowPrices[i];
+                    double gapLow = Bars.HighPrices[i - 2];
+                    double gapHigh = Bars.LowPrices[i];
+                    double gapSize = gapHigh - gapLow;
+                    if (gapSize >= MinimumFvgSizePips * Symbol.PipSize)
+                    {
+                        fvgIndex = i;
+                        fvgLow = gapLow;
+                        fvgHigh = gapHigh;
+                        return true;
+                    }
                 }
                 else if (direction == -1)
                 {
-                    gapLow = Bars.HighPrices[i];
-                    gapHigh = Bars.LowPrices[leftIndex];
-                }
-                else
-                {
-                    continue;
-                }
-
-                double gapSize = gapHigh - gapLow;
-
-                if (gapSize < MinimumFvgSizePips * Symbol.PipSize)
-                    continue;
-
-                // Reject an FVG that was already filled before the MSS candle.
-                bool alreadyFilled = false;
-
-                for (int j = i + 1; j < currentIndex; j++)
-                {
-                    bool overlaps =
-                        Bars.LowPrices[j] <= gapHigh &&
-                        Bars.HighPrices[j] >= gapLow;
-
-                    if (overlaps)
+                    double gapLow = Bars.HighPrices[i];
+                    double gapHigh = Bars.LowPrices[i - 2];
+                    double gapSize = gapHigh - gapLow;
+                    if (gapSize >= MinimumFvgSizePips * Symbol.PipSize)
                     {
-                        alreadyFilled = true;
-                        break;
+                        fvgIndex = i;
+                        fvgLow = gapLow;
+                        fvgHigh = gapHigh;
+                        return true;
                     }
                 }
-
-                if (alreadyFilled)
-                    continue;
-
-                fvgIndex = i;
-                fvgLow = gapLow;
-                fvgHigh = gapHigh;
-
-                return true;
             }
 
             return false;
         }
+
 
         // ORDER BLOCK VALIDATION
         private bool IsOrderBlockMitigated(int obIndex, int currentIndex)
@@ -3234,15 +3105,17 @@ namespace cAlgo.Robots
                 if (direction == 1 && obLow < _sweepExtreme)
                 {
                     _obRejected++;
-                    Print("OB REJECTED: Latest structural bullish OB is below sweep low. Index: {0}", i);
-                    return -1;
+                    Print("OB CANDIDATE SKIPPED: Bullish OB low {0} is below sweep low {1}. Index: {2}",
+                        obLow, _sweepExtreme, i);
+                    continue;
                 }
 
                 if (direction == -1 && obHigh > _sweepExtreme)
                 {
                     _obRejected++;
-                    Print("OB REJECTED: Latest structural bearish OB is above sweep high. Index: {0}", i);
-                    return -1;
+                    Print("OB CANDIDATE SKIPPED: Bearish OB high {0} is above sweep high {1}. Index: {2}",
+                        obHigh, _sweepExtreme, i);
+                    continue;
                 }
 
                 bool displacementValid = direction == 1
@@ -3251,15 +3124,15 @@ namespace cAlgo.Robots
                 if (!displacementValid)
                 {
                     _obRejected++;
-                    Print("OB CANDIDATE SKIPPED: MSS displacement did not close beyond opposing candle. Index: {0}", i);
-                    continue;
+                    Print("OB REJECTED: Latest opposing candle was not broken by MSS displacement. Index: {0}", i);
+                    return -1;
                 }
 
                 if (RejectMitigatedOrderBlocks && IsOrderBlockMitigated(i, currentIndex))
                 {
                     _mitigatedObRejected++;
-                    Print("OB CANDIDATE SKIPPED: Opposing candle already mitigated. Index: {0}", i);
-                    continue;
+                    Print("OB REJECTED: Latest opposing candle is already mitigated. Index: {0}", i);
+                    return -1;
                 }
 
                 int fvgIndex;
@@ -3279,8 +3152,8 @@ namespace cAlgo.Robots
                 if (RequireFvgConfirmation && !hasFvg)
                 {
                     _fvgRejected++;
-                    Print("OB REJECTED: Latest structural OB has no valid post-OB FVG. Index: {0}", i);
-                    return -1;
+                    Print("OB CANDIDATE SKIPPED: No valid post-OB FVG in configured search window. OB index: {0}", i);
+                    continue;
                 }
 
                 double candidateEntry, candidateStop, candidateStopPips;
@@ -3302,9 +3175,9 @@ namespace cAlgo.Robots
                     out geometryReason))
                 {
                     _obGeometryRejected++;
-                    Print("OB REJECTED: Latest structural OB failed SL geometry. Index: {0} | Reason: {1}",
+                    Print("OB GEOMETRY REJECTED | Candidate index: {0} | Reason: {1} | Trying older candidate if available.",
                         i, geometryReason);
-                    return -1;
+                    continue;
                 }
 
                 DrawOrderBlockVisualization(i, currentIndex, direction);
