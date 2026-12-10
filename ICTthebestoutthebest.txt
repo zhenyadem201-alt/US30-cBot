@@ -1126,19 +1126,35 @@ namespace cAlgo.Robots
 
         private void PrunePendingOrderStates()
         {
-            var activeIds = new HashSet<int>(GetMatchingPendingOrders().Select(order => order.Id));
+            var activeIds = new HashSet<int>(
+                GetMatchingPendingOrders().Select(order => order.Id));
+
+            bool pendingStatesChanged = false;
+
             foreach (int orderId in _pendingOrderStates.Keys.ToArray())
+            {
                 if (!activeIds.Contains(orderId))
+                {
                     _pendingOrderStates.Remove(orderId);
+                    pendingStatesChanged = true;
+                }
+            }
 
             foreach (int positionId in _positionExpectedStopLoss.Keys.ToArray())
             {
                 bool stillOpen = Positions.Any(position =>
-                    position.Id == positionId && position.SymbolName == SymbolName &&
+                    position.Id == positionId &&
+                    position.SymbolName == SymbolName &&
                     position.Label == BotLabel);
+
                 if (!stillOpen)
                     _positionExpectedStopLoss.Remove(positionId);
             }
+
+            // Сохраняем очистку, чтобы устаревшие записи
+            // не возвращались после перезапуска cBot.
+            if (pendingStatesChanged)
+                SavePendingOrderStates();
         }
 
         // CHART VISUALIZATION
