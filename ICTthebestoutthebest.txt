@@ -1449,6 +1449,14 @@ namespace cAlgo.Robots
             Print("Bars processed: {0}", _diagnosticBars);
             Print("Sweeps detected: {0}", _sweepsDetected);
             Print("Sweeps accepted: {0}", _sweepsAccepted);
+            Print("---------- LIQUIDITY DIAGNOSTICS ----------");
+            Print("Candidates checked: {0}", _liquidityCandidatesChecked);
+            Print("Rejected by validity: {0}", _liquidityRejectedByValidity);
+            Print("Rejected: no sweep pattern: {0}", _liquidityRejectedNoSweep);
+            Print("Rejected: previously breached: {0}", _liquidityRejectedPreviouslyBreached);
+            Print("Rejected: already used: {0}", _liquidityRejectedAlreadyUsed);
+            Print("Rejected: wrong side: {0}", _liquidityRejectedWrongSide);
+            Print("Candidates accepted: {0}", _liquidityCandidatesAccepted);
             Print("Bias rejected at sweep: {0}", _biasRejected);
             Print("Bias rejected after sweep: {0}", _biasRevalidatedRejected);
             Print("Pending orders cancelled by bias: {0}", _pendingOrdersCancelledByBias);
