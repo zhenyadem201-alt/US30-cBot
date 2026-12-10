@@ -2898,12 +2898,12 @@ namespace cAlgo.Robots
 
                 // Buy: будущая цель — High.
                 if (direction == 1 &&
-                    _m5.HighPrices[i] > targetPrice)
+                    _m5.HighPrices[i] >= targetPrice)
                     return true;
 
                 // Sell: будущая цель — Low.
                 if (direction == -1 &&
-                    _m5.LowPrices[i] < targetPrice)
+                    _m5.LowPrices[i] <= targetPrice)
                     return true;
             }
 
@@ -2915,6 +2915,9 @@ namespace cAlgo.Robots
             double entry,
             double minimumDistancePips)
         {
+            if (direction != 1 && direction != -1)
+                return double.NaN;
+
             if (!EnableLiquidityTargets || _htf == null)
                 return double.NaN;
 
