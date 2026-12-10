@@ -607,6 +607,10 @@ namespace cAlgo.Robots
 
             RecoverPositionStatesFromStorage();
 
+            // Восстанавливаем первоначальный SL
+            // для позиций, открытых из сохранённых pending orders.
+            SyncPositionStopLossReferences();
+
             EnforceWeekendProtection();
             EnforceSpreadProtection();
 
@@ -669,12 +673,83 @@ namespace cAlgo.Robots
             EnforceSpreadProtection();
         }
 
+        private void SavePendingOrderStates()
+        {
+            string value = string.Join(";",
+                _pendingOrderStates.Values.Select(state =>
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        "{0}|{1}|{2:R}|{3:R}",
+                        state.OrderId,
+                        state.TradeType,
+                        state.EntryPrice,
+                        state.ExpectedStopLoss)));
+
+            LocalStorage.SetString(
+                "ICT Pending SL States",
+                value,
+                LocalStorageScope.Instance);
+
+            LocalStorage.Flush(LocalStorageScope.Instance);
+        }
+
+        private void LoadPendingOrderStates()
+        {
+            string value = LocalStorage.GetString(
+                "ICT Pending SL States",
+                LocalStorageScope.Instance);
+
+            if (string.IsNullOrEmpty(value))
+                return;
+
+            foreach (string item in value.Split(';'))
+            {
+                string[] parts = item.Split('|');
+
+                if (parts.Length != 4)
+                    continue;
+
+                int orderId;
+                TradeType tradeType;
+                double entryPrice;
+                double expectedStopLoss;
+
+                if (!int.TryParse(parts[0], out orderId) ||
+                    !Enum.TryParse(parts[1], out tradeType) ||
+                    !double.TryParse(parts[2], NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out entryPrice) ||
+                    !double.TryParse(parts[3], NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out expectedStopLoss))
+                    continue;
+
+                if (double.IsNaN(entryPrice) ||
+                    double.IsInfinity(entryPrice) ||
+                    double.IsNaN(expectedStopLoss) ||
+                    double.IsInfinity(expectedStopLoss))
+                    continue;
+
+                _pendingOrderStates[orderId] = new PendingOrderState
+                {
+                    OrderId = orderId,
+                    TradeType = tradeType,
+                    EntryPrice = entryPrice,
+                    ExpectedStopLoss = expectedStopLoss
+                };
+            }
+        }
+
         private void RecoverExpectedStopLossFromPendingOrders()
         {
+            // Сначала восстанавливаем ранее сохранённые данные.
+            LoadPendingOrderStates();
+
+            // Затем обновляем данные по ордерам,
+            // которые всё ещё находятся в Pending Orders.
             foreach (var order in GetMatchingPendingOrders())
             {
                 if (!order.StopLoss.HasValue)
                     continue;
+
                 _pendingOrderStates[order.Id] = new PendingOrderState
                 {
                     OrderId = order.Id,
@@ -682,9 +757,9 @@ namespace cAlgo.Robots
                     EntryPrice = order.TargetPrice,
                     ExpectedStopLoss = order.StopLoss.Value
                 };
-                Print("SL FAIL-SAFE: Recovered expected SL {0} from pending order {1}.",
-                    order.StopLoss.Value, order.Id);
             }
+
+            SavePendingOrderStates();
         }
 
         private void EnforceMissingStopLossProtection()
@@ -996,26 +1071,57 @@ namespace cAlgo.Robots
         private void SyncPositionStopLossReferences()
         {
             var matchingPositions = Positions.Where(position =>
-                position.SymbolName == SymbolName && position.Label == BotLabel).ToArray();
+                position.SymbolName == SymbolName &&
+                position.Label == BotLabel).ToArray();
+
+            bool changed = false;
 
             foreach (var position in matchingPositions)
             {
                 if (_positionExpectedStopLoss.ContainsKey(position.Id))
                     continue;
+
+                double tolerance = Math.Max(
+                    Symbol.PipSize * 5.0,
+                    Symbol.TickSize * 10.0);
+
                 PendingOrderState candidate = _pendingOrderStates.Values
-                    .Where(state => state.TradeType == position.TradeType)
-                    .OrderBy(state => Math.Abs(state.EntryPrice - position.EntryPrice))
+                    .Where(state =>
+                        state.TradeType == position.TradeType &&
+                        Math.Abs(state.EntryPrice - position.EntryPrice) <= tolerance)
+                    .OrderBy(state =>
+                        Math.Abs(state.EntryPrice - position.EntryPrice))
                     .FirstOrDefault();
+
                 if (candidate == null)
                     continue;
-                double tolerance = Math.Max(Symbol.PipSize * 5.0, Symbol.TickSize * 10.0);
-                if (Math.Abs(candidate.EntryPrice - position.EntryPrice) > tolerance)
+
+                bool correctSide = position.TradeType == TradeType.Buy
+                    ? candidate.ExpectedStopLoss < position.EntryPrice
+                    : candidate.ExpectedStopLoss > position.EntryPrice;
+
+                if (!correctSide)
+                {
+                    Print(
+                        "CRITICAL: Recovered initial SL is on the wrong side of position {0}.",
+                        position.Id);
                     continue;
-                _positionExpectedStopLoss[position.Id] = candidate.ExpectedStopLoss;
+                }
+
+                _positionExpectedStopLoss[position.Id] =
+                    candidate.ExpectedStopLoss;
+
                 _pendingOrderStates.Remove(candidate.OrderId);
-                Print("SL FAIL-SAFE: Pending-order SL {0} linked to position {1}.",
-                    candidate.ExpectedStopLoss, position.Id);
+                changed = true;
+
+                Print(
+                    "INITIAL SL RESTORED | Position={0} | Initial SL={1}",
+                    position.Id,
+                    candidate.ExpectedStopLoss);
             }
+
+            if (changed)
+                SavePendingOrderStates();
         }
 
         private void PrunePendingOrderStates()
@@ -4009,6 +4115,7 @@ namespace cAlgo.Robots
                     EntryPrice = entry,
                     ExpectedStopLoss = stopLoss
                 };
+                SavePendingOrderStates();
                 DrawTradePlanVisualization(entry, stopLoss, tradeType);
                 Print("LIMIT ORDER PLACED | ID: {0} | Pending count: {1}",
                     result.PendingOrder.Id, GetMatchingPendingOrders().Length);
@@ -4197,13 +4304,6 @@ namespace cAlgo.Robots
                         _positionExpectedStopLoss.TryGetValue(
                             position.Id,
                             out originalStopLoss);
-
-                    if (!hasExpectedStop &&
-                        position.StopLoss.HasValue)
-                    {
-                        originalStopLoss = position.StopLoss.Value;
-                        hasExpectedStop = true;
-                    }
 
                     if (hasExpectedStop)
                     {
