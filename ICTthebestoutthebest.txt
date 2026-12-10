@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Collections.Generic;
+using System.Globalization;
 using cAlgo.API;
 using cAlgo.API.Internals;
 
@@ -106,7 +107,7 @@ namespace cAlgo.Robots
         public double MinimumLiquidityTargetPips { get; set; }
 
         // 1B. BREAK EVEN
-        [Parameter("Enable Break Even", DefaultValue = true)]
+        [Parameter("Enable Break Even", DefaultValue = false)]
         public bool EnableBreakEven { get; set; }
 
         [Parameter("Break Even at RR", DefaultValue = 1.0, MinValue = 0.1)]
@@ -119,7 +120,7 @@ namespace cAlgo.Robots
         public bool BreakEvenIncludeSpread { get; set; }
 
         // 1C. SWING TRAILING
-        [Parameter("Enable Swing Trailing", DefaultValue = false)]
+        [Parameter("Enable Swing Trailing", DefaultValue = true)]
         public bool EnableSwingTrailing { get; set; }
 
         [Parameter("Trailing Start at RR", DefaultValue = 1.5, MinValue = 0.1)]
@@ -138,7 +139,7 @@ namespace cAlgo.Robots
         [Parameter("Liquidity Search Timeframe", DefaultValue = LiquidityTimeframeChoice.M15)]
         public LiquidityTimeframeChoice LiquiditySearchTimeframe { get; set; }
 
-        [Parameter("Major Swing Timeframe", DefaultValue = LiquidityTimeframeChoice.M15)]
+        [Parameter("Major Swing Timeframe", DefaultValue = LiquidityTimeframeChoice.H1)]
         public LiquidityTimeframeChoice MajorSwingTimeframe { get; set; }
 
         [Parameter("Major Swing Strength", DefaultValue = 2, MinValue = 1)]
@@ -275,7 +276,7 @@ namespace cAlgo.Robots
         [Parameter("Enable FVG Detection", DefaultValue = true)]
         public bool EnableFvgDetection { get; set; }
 
-        [Parameter("Require FVG Confirmation", DefaultValue = false)]
+        [Parameter("Require FVG Confirmation", DefaultValue = true)]
         public bool RequireFvgConfirmation { get; set; }
 
         [Parameter("FVG Search Lookback", DefaultValue = 12, MinValue = 3)]
@@ -453,6 +454,8 @@ namespace cAlgo.Robots
         private class PositionManagementState
         {
             public double InitialRiskPips;
+            public double InitialStopLoss;
+
             public bool BreakEvenCompleted;
             public bool SwingTrailingStarted;
         }
@@ -539,9 +542,27 @@ namespace cAlgo.Robots
                 return;
             }
 
-            _riskDayUtc = Server.Time.Date;
-            _dayStartEquity = Account.Equity;
-            _peakEquitySinceStart = Account.Equity;
+            LoadEquityProtectionState();
+
+            if (_riskDayUtc == DateTime.MinValue)
+            {
+                _riskDayUtc = Server.Time.Date;
+                _dayStartEquity = Account.Equity;
+                _peakEquitySinceStart = Account.Equity;
+
+                _dailyEquityLock = false;
+                _maxDrawdownLock = false;
+
+                SaveEquityProtectionState();
+            }
+            else if (_riskDayUtc.Date != Server.Time.Date)
+            {
+                _riskDayUtc = Server.Time.Date;
+                _dayStartEquity = Account.Equity;
+                _dailyEquityLock = false;
+
+                SaveEquityProtectionState();
+            }
 
             _m15 = MarketData.GetBars(TimeFrame.Minute15, SymbolName);
             _htf = MarketData.GetBars(GetLiquidityTimeFrame(), SymbolName);
@@ -597,6 +618,8 @@ namespace cAlgo.Robots
             Print("========================================");
 
             RecoverExpectedStopLossFromPendingOrders();
+
+            RecoverPositionStatesFromStorage();
 
             EnforceWeekendProtection();
             EnforceSpreadProtection();
@@ -1200,7 +1223,6 @@ namespace cAlgo.Robots
         private void DrawTradePlanVisualization(
             double entry,
             double stopLoss,
-            double takeProfit,
             TradeType tradeType)
         {
             if (!EnableChartVisualization)
@@ -1208,31 +1230,46 @@ namespace cAlgo.Robots
 
             DateTime start = Server.Time;
             DateTime end = start.AddMinutes(5 * 10);
+
             string prefix = VisualizationPrefix + BotLabel + "_";
             string fmt = "F" + Symbol.Digits;
 
             var entryLine = Chart.DrawTrendLine(
-                prefix + "ENTRY", start, entry, end, entry, Color.White);
+                prefix + "ENTRY",
+                start,
+                entry,
+                end,
+                entry,
+                Color.White);
+
             entryLine.Thickness = 1;
             entryLine.IsInteractive = false;
 
             var stopLine = Chart.DrawTrendLine(
-                prefix + "SL", start, stopLoss, end, stopLoss, Color.Red);
+                prefix + "SL",
+                start,
+                stopLoss,
+                end,
+                stopLoss,
+                Color.Red);
+
             stopLine.Thickness = 1;
             stopLine.LineStyle = LineStyle.Dots;
             stopLine.IsInteractive = false;
 
-            var targetLine = Chart.DrawTrendLine(
-                prefix + "TP", start, takeProfit, end, takeProfit, Color.LimeGreen);
-            targetLine.Thickness = 1;
-            targetLine.LineStyle = LineStyle.Dots;
-            targetLine.IsInteractive = false;
-
             string label = string.Format(
-                "{0} | Entry {1} | SL {2} | TP {3}",
+                "{0} | Entry {1} | SL {2} | No TP",
                 tradeType == TradeType.Buy ? "BUY LIMIT" : "SELL LIMIT",
-                entry.ToString(fmt), stopLoss.ToString(fmt), takeProfit.ToString(fmt));
-            var entryText = Chart.DrawText(prefix + "TRADE_LABEL", label, start, entry, Color.White);
+                entry.ToString(fmt),
+                stopLoss.ToString(fmt));
+
+            var entryText = Chart.DrawText(
+                prefix + "TRADE_LABEL",
+                label,
+                start,
+                entry,
+                Color.White);
+
             entryText.IsInteractive = false;
         }
 
@@ -1309,47 +1346,115 @@ namespace cAlgo.Robots
                 double.IsNaN(_equilibrium) ? "N/A" : _equilibrium.ToString());
         }
 
-        private MarketBias GetMarketBias(Bars bars, int lastClosedIndex, int strength, int lookback)
+        private MarketBias GetMarketBias(
+            Bars bars,
+            int lastClosedIndex,
+            int strength,
+            int lookback)
         {
-            int lastConfirmedPivot = lastClosedIndex - strength - 1;
-            int firstPivot = Math.Max(0, lastConfirmedPivot - lookback);
+            if (bars == null)
+                return MarketBias.Neutral;
+
+            int lastConfirmedPivot =
+                lastClosedIndex - strength - 1;
+
+            int firstPivot = Math.Max(
+                strength,
+                lastConfirmedPivot - lookback);
 
             if (lastConfirmedPivot <= firstPivot)
                 return MarketBias.Neutral;
 
-            int latestHigh = -1, previousHigh = -1;
-            int latestLow = -1, previousLow = -1;
+            List<int> pivotIndices = new List<int>();
+            List<bool> pivotIsHigh = new List<bool>();
 
-            for (int i = lastConfirmedPivot; i >= firstPivot; i--)
+            // Build chronological swing structure.
+            for (int i = firstPivot; i <= lastConfirmedPivot; i++)
             {
-                if (latestHigh < 0 && IsPivotHigh(bars, i, strength))
-                    latestHigh = i;
-                else if (latestHigh >= 0 && previousHigh < 0 && IsPivotHigh(bars, i, strength))
-                    previousHigh = i;
+                bool isHigh = IsPivotHigh(bars, i, strength);
+                bool isLow = IsPivotLow(bars, i, strength);
 
-                if (latestLow < 0 && IsPivotLow(bars, i, strength))
-                    latestLow = i;
-                else if (latestLow >= 0 && previousLow < 0 && IsPivotLow(bars, i, strength))
-                    previousLow = i;
+                // Ambiguous outside pivot.
+                if (isHigh && isLow)
+                    continue;
 
-                if (previousHigh >= 0 && previousLow >= 0)
-                    break;
+                if (!isHigh && !isLow)
+                    continue;
+
+                bool currentIsHigh = isHigh;
+
+                if (pivotIndices.Count > 0)
+                {
+                    int last = pivotIndices.Count - 1;
+
+                    // Collapse consecutive pivots of the same type.
+                    if (pivotIsHigh[last] == currentIsHigh)
+                    {
+                        int previousIndex = pivotIndices[last];
+
+                        bool replace = currentIsHigh
+                            ? bars.HighPrices[i] > bars.HighPrices[previousIndex]
+                            : bars.LowPrices[i] < bars.LowPrices[previousIndex];
+
+                        if (replace)
+                            pivotIndices[last] = i;
+
+                        continue;
+                    }
+                }
+
+                pivotIndices.Add(i);
+                pivotIsHigh.Add(currentIsHigh);
             }
 
-            if (latestHigh < 0 || previousHigh < 0 || latestLow < 0 || previousLow < 0)
+            if (pivotIndices.Count < 4)
                 return MarketBias.Neutral;
 
-            bool higherHigh = bars.HighPrices[latestHigh] > bars.HighPrices[previousHigh];
-            bool higherLow = bars.LowPrices[latestLow] > bars.LowPrices[previousLow];
+            int count = pivotIndices.Count;
 
-            bool lowerHigh = bars.HighPrices[latestHigh] < bars.HighPrices[previousHigh];
-            bool lowerLow = bars.LowPrices[latestLow] < bars.LowPrices[previousLow];
+            int p0 = pivotIndices[count - 4];
+            int p1 = pivotIndices[count - 3];
+            int p2 = pivotIndices[count - 2];
+            int p3 = pivotIndices[count - 1];
 
-            if (higherHigh && higherLow)
-                return MarketBias.Bullish;
+            bool t0 = pivotIsHigh[count - 4];
+            bool t1 = pivotIsHigh[count - 3];
+            bool t2 = pivotIsHigh[count - 2];
+            bool t3 = pivotIsHigh[count - 1];
 
-            if (lowerHigh && lowerLow)
-                return MarketBias.Bearish;
+            // Bullish structure:
+            // Low -> High -> Higher Low -> Higher High.
+            bool bullishSequence =
+                !t0 && t1 && !t2 && t3;
+
+            if (bullishSequence)
+            {
+                bool higherLow =
+                    bars.LowPrices[p2] > bars.LowPrices[p0];
+
+                bool higherHigh =
+                    bars.HighPrices[p3] > bars.HighPrices[p1];
+
+                if (higherLow && higherHigh)
+                    return MarketBias.Bullish;
+            }
+
+            // Bearish structure:
+            // High -> Low -> Lower High -> Lower Low.
+            bool bearishSequence =
+                t0 && !t1 && t2 && !t3;
+
+            if (bearishSequence)
+            {
+                bool lowerHigh =
+                    bars.HighPrices[p2] < bars.HighPrices[p0];
+
+                bool lowerLow =
+                    bars.LowPrices[p3] < bars.LowPrices[p1];
+
+                if (lowerHigh && lowerLow)
+                    return MarketBias.Bearish;
+            }
 
             return MarketBias.Neutral;
         }
@@ -2341,68 +2446,57 @@ namespace cAlgo.Robots
                 }
             };
 
-            // MAJOR SWING
-            if (_majorSwingBars != null && _majorSwingBars.Count > SwingStrength * 2 + 2)
+            // MAJOR SWING: use ONLY the latest confirmed pivot.
+            // If it is not swept, do not fall back to an older major swing.
+            if (_majorSwingBars != null &&
+                _majorSwingBars.Count > SwingStrength * 2 + 2)
             {
                 int lastClosedMajorIndex = _majorSwingBars.Count - 2;
                 int lastConfirmedPivot = lastClosedMajorIndex - SwingStrength;
-                int firstPivot = Math.Max(SwingStrength, lastConfirmedPivot - MajorSwingLookback);
+                int firstPivot = Math.Max(
+                    SwingStrength,
+                    lastConfirmedPivot - MajorSwingLookback);
 
-                if (lastConfirmedPivot >= firstPivot)
+                int latestMajorPivot = -1;
+
+                // Find the newest confirmed pivot of the required type.
+                for (int i = lastConfirmedPivot; i >= firstPivot; i--)
                 {
-                    if (bullish)
+                    bool isRequiredPivot = bullish
+                        ? IsMajorLow(_majorSwingBars, i, SwingStrength)
+                        : IsMajorHigh(_majorSwingBars, i, SwingStrength);
+
+                    if (isRequiredPivot)
                     {
-                        for (int i = lastConfirmedPivot; i >= firstPivot; i--)
-                        {
-                            if (!IsMajorLow(_majorSwingBars, i, SwingStrength))
-                                continue;
-
-                            int confirmBarIndex = i + SwingStrength;
-                            if (confirmBarIndex > lastClosedMajorIndex)
-                                continue;
-
-                            DateTime pivotTime = _majorSwingBars.OpenTimes[i];
-                            if (confirmBarIndex + 1 >= _majorSwingBars.Count)
-                                continue;
-
-                            DateTime validFromTime =
-                                _majorSwingBars.OpenTimes[confirmBarIndex + 1];
-
-                            consider(
-                                _majorSwingBars.LowPrices[i],
-                                LiquiditySource.MajorSwing,
-                                i,
-                                pivotTime,
-                                confirmBarIndex,
-                                validFromTime);
-                        }
+                        latestMajorPivot = i;
+                        break;
                     }
-                    else
+                }
+
+                if (latestMajorPivot >= 0)
+                {
+                    int confirmBarIndex = latestMajorPivot + SwingStrength;
+
+                    if (confirmBarIndex <= lastClosedMajorIndex &&
+                        confirmBarIndex + 1 < _majorSwingBars.Count)
                     {
-                        for (int i = lastConfirmedPivot; i >= firstPivot; i--)
-                        {
-                            if (!IsMajorHigh(_majorSwingBars, i, SwingStrength))
-                                continue;
+                        DateTime pivotTime =
+                            _majorSwingBars.OpenTimes[latestMajorPivot];
 
-                            int confirmBarIndex = i + SwingStrength;
-                            if (confirmBarIndex > lastClosedMajorIndex)
-                                continue;
+                        DateTime validFromTime =
+                            _majorSwingBars.OpenTimes[confirmBarIndex + 1];
 
-                            DateTime pivotTime = _majorSwingBars.OpenTimes[i];
-                            if (confirmBarIndex + 1 >= _majorSwingBars.Count)
-                                continue;
+                        double pivotPrice = bullish
+                            ? _majorSwingBars.LowPrices[latestMajorPivot]
+                            : _majorSwingBars.HighPrices[latestMajorPivot];
 
-                            DateTime validFromTime =
-                                _majorSwingBars.OpenTimes[confirmBarIndex + 1];
-
-                            consider(
-                                _majorSwingBars.HighPrices[i],
-                                LiquiditySource.MajorSwing,
-                                i,
-                                pivotTime,
-                                confirmBarIndex,
-                                validFromTime);
-                        }
+                        consider(
+                            pivotPrice,
+                            LiquiditySource.MajorSwing,
+                            latestMajorPivot,
+                            pivotTime,
+                            confirmBarIndex,
+                            validFromTime);
                     }
                 }
             }
@@ -3024,46 +3118,131 @@ namespace cAlgo.Robots
             fvgLow = double.NaN;
             fvgHigh = double.NaN;
 
-            if (!EnableFvgDetection || currentIndex < 2 || minimumIndex > currentIndex)
+            if (!EnableFvgDetection ||
+                currentIndex < 2 ||
+                minimumIndex > currentIndex)
                 return false;
 
-            int firstIndex = Math.Max(minimumIndex, currentIndex - FvgSearchLookback + 1);
+            int firstIndex = Math.Max(
+                minimumIndex,
+                currentIndex - FvgSearchLookback + 1);
+
             for (int i = currentIndex; i >= firstIndex; i--)
             {
                 if (i < 2 || i >= Bars.Count - 1)
                     continue;
 
+                int middle = i - 1;
+
+                double middleOpen = Bars.OpenPrices[middle];
+                double middleClose = Bars.ClosePrices[middle];
+
+                double middleBody = Math.Abs(
+                    middleClose - middleOpen);
+
+                bool directionalDisplacement =
+                    direction == 1
+                        ? middleClose > middleOpen
+                        : middleClose < middleOpen;
+
+                if (!directionalDisplacement)
+                    continue;
+
+                // Average body BEFORE the middle candle.
+                if (middle - AverageBodyPeriod < 0)
+                    continue;
+
+                double averageBody = 0;
+
+                for (int j = middle - 1;
+                     j >= middle - AverageBodyPeriod;
+                     j--)
+                {
+                    averageBody += Math.Abs(
+                        Bars.ClosePrices[j] - Bars.OpenPrices[j]);
+                }
+
+                averageBody /= AverageBodyPeriod;
+
+                if (averageBody <= 0)
+                    continue;
+
+                // Historical ATR at the close of the middle candle.
+                double historicalAtrPips;
+
+                DateTime middleCloseTime = Bars.OpenTimes[i];
+
+                if (!TryGetAtrPipsAtTime(
+                    DisplacementAtrTimeframe,
+                    DisplacementAtrPeriod,
+                    middleCloseTime,
+                    out historicalAtrPips))
+                    continue;
+
+                double minimumBodyByAtr =
+                    historicalAtrPips *
+                    DisplacementAtrMultiplier *
+                    Symbol.PipSize;
+
+                if (middleBody < averageBody * DisplacementMultiplier ||
+                    middleBody < minimumBodyByAtr)
+                    continue;
+
+                double gapLow;
+                double gapHigh;
+
                 if (direction == 1)
                 {
-                    double gapLow = Bars.HighPrices[i - 2];
-                    double gapHigh = Bars.LowPrices[i];
-                    double gapSize = gapHigh - gapLow;
-                    if (gapSize >= MinimumFvgSizePips * Symbol.PipSize)
-                    {
-                        fvgIndex = i;
-                        fvgLow = gapLow;
-                        fvgHigh = gapHigh;
-                        return true;
-                    }
+                    gapLow = Bars.HighPrices[i - 2];
+                    gapHigh = Bars.LowPrices[i];
                 }
                 else if (direction == -1)
                 {
-                    double gapLow = Bars.HighPrices[i];
-                    double gapHigh = Bars.LowPrices[i - 2];
-                    double gapSize = gapHigh - gapLow;
-                    if (gapSize >= MinimumFvgSizePips * Symbol.PipSize)
+                    gapLow = Bars.HighPrices[i];
+                    gapHigh = Bars.LowPrices[i - 2];
+                }
+                else
+                {
+                    return false;
+                }
+
+                double gapSize = gapHigh - gapLow;
+
+                if (gapSize < MinimumFvgSizePips * Symbol.PipSize)
+                    continue;
+
+                // Reject a fully mitigated FVG before MSS confirmation.
+                bool fullyMitigated = false;
+
+                for (int j = i + 1; j <= currentIndex; j++)
+                {
+                    if (direction == 1 &&
+                        Bars.LowPrices[j] <= gapLow)
                     {
-                        fvgIndex = i;
-                        fvgLow = gapLow;
-                        fvgHigh = gapHigh;
-                        return true;
+                        fullyMitigated = true;
+                        break;
+                    }
+
+                    if (direction == -1 &&
+                        Bars.HighPrices[j] >= gapHigh)
+                    {
+                        fullyMitigated = true;
+                        break;
                     }
                 }
+
+                if (fullyMitigated)
+                    continue;
+
+                fvgIndex = i;
+                fvgLow = gapLow;
+                fvgHigh = gapHigh;
+
+                return true;
             }
 
             return false;
         }
-
 
         // ORDER BLOCK VALIDATION
         private bool IsOrderBlockMitigated(int obIndex, int currentIndex)
@@ -3086,83 +3265,141 @@ namespace cAlgo.Robots
 
         private int FindOrderBlock(int currentIndex, int direction)
         {
-            int start = Math.Max(_sweepLtfIndex + 1, currentIndex - ObLookback);
+            int start = Math.Max(
+                _sweepLtfIndex + 1,
+                currentIndex - ObLookback);
 
             for (int i = currentIndex - 1; i >= start; i--)
             {
                 double open = Bars.OpenPrices[i];
                 double close = Bars.ClosePrices[i];
+
                 double obHigh = Bars.HighPrices[i];
                 double obLow = Bars.LowPrices[i];
 
                 if (obHigh <= obLow)
                     continue;
 
-                bool isOppositeCandle = direction == 1 ? close < open : close > open;
+                bool isOppositeCandle =
+                    direction == 1
+                        ? close < open
+                        : close > open;
+
                 if (!isOppositeCandle)
                     continue;
+
+                // This is the latest opposing candle.
+                // Do not fall back to an older OB if it fails validation.
 
                 if (direction == 1 && obLow < _sweepExtreme)
                 {
                     _obRejected++;
-                    Print("OB CANDIDATE SKIPPED: Bullish OB low {0} is below sweep low {1}. Index: {2}",
-                        obLow, _sweepExtreme, i);
-                    continue;
+
+                    Print(
+                        "OB REJECTED: Latest bullish OB violates sweep low. Index: {0}",
+                        i);
+
+                    return -1;
                 }
 
                 if (direction == -1 && obHigh > _sweepExtreme)
                 {
                     _obRejected++;
-                    Print("OB CANDIDATE SKIPPED: Bearish OB high {0} is above sweep high {1}. Index: {2}",
-                        obHigh, _sweepExtreme, i);
-                    continue;
-                }
 
-                bool displacementValid = direction == 1
-                    ? Bars.ClosePrices[currentIndex] > obHigh
-                    : Bars.ClosePrices[currentIndex] < obLow;
-                if (!displacementValid)
-                {
-                    _obRejected++;
-                    Print("OB REJECTED: Latest opposing candle was not broken by MSS displacement. Index: {0}", i);
+                    Print(
+                        "OB REJECTED: Latest bearish OB violates sweep high. Index: {0}",
+                        i);
+
                     return -1;
                 }
 
-                if (RejectMitigatedOrderBlocks && IsOrderBlockMitigated(i, currentIndex))
+                bool displacementValid =
+                    direction == 1
+                        ? Bars.ClosePrices[currentIndex] > obHigh
+                        : Bars.ClosePrices[currentIndex] < obLow;
+
+                if (!displacementValid)
+                {
+                    _obRejected++;
+
+                    Print(
+                        "OB REJECTED: Latest opposing candle was not broken by MSS displacement. Index: {0}",
+                        i);
+
+                    return -1;
+                }
+
+                if (RejectMitigatedOrderBlocks &&
+                    IsOrderBlockMitigated(i, currentIndex))
                 {
                     _mitigatedObRejected++;
-                    Print("OB REJECTED: Latest opposing candle is already mitigated. Index: {0}", i);
+
+                    Print(
+                        "OB REJECTED: Latest opposing candle already mitigated. Index: {0}",
+                        i);
+
                     return -1;
                 }
 
                 int fvgIndex;
-                double fvgLow, fvgHigh;
+                double fvgLow;
+                double fvgHigh;
+
                 bool hasFvg = FindFairValueGap(
-                    currentIndex, direction, i + 1,
-                    out fvgIndex, out fvgLow, out fvgHigh);
+                    currentIndex,
+                    direction,
+                    i + 1,
+                    out fvgIndex,
+                    out fvgLow,
+                    out fvgHigh);
 
                 if (hasFvg)
                 {
                     _fvgDetected++;
-                    DrawFvgVisualization(fvgIndex, currentIndex, fvgLow, fvgHigh, direction);
-                    Print("FVG DETECTED | Direction: {0} | Index: {1} | Zone: {2} - {3}",
-                        direction == 1 ? "BULLISH" : "BEARISH", fvgIndex, fvgLow, fvgHigh);
+
+                    DrawFvgVisualization(
+                        fvgIndex,
+                        currentIndex,
+                        fvgLow,
+                        fvgHigh,
+                        direction);
+
+                    Print(
+                        "VALID FVG | Direction: {0} | Index: {1} | Zone: {2} - {3}",
+                        direction == 1 ? "BULLISH" : "BEARISH",
+                        fvgIndex,
+                        fvgLow,
+                        fvgHigh);
                 }
 
                 if (RequireFvgConfirmation && !hasFvg)
                 {
                     _fvgRejected++;
-                    Print("OB CANDIDATE SKIPPED: No valid post-OB FVG in configured search window. OB index: {0}", i);
-                    continue;
+
+                    Print(
+                        "OB REJECTED: Latest OB has no valid post-OB FVG. Index: {0}",
+                        i);
+
+                    return -1;
                 }
 
-                double candidateEntry, candidateStop, candidateStopPips;
-                double candidateMinStop, candidateMaxStop, candidateMinAtr;
-                double candidateBufferAtr, candidateBufferPips, candidateSpread;
+                double candidateEntry;
+                double candidateStop;
+                double candidateStopPips;
+
+                double candidateMinStop;
+                double candidateMaxStop;
+                double candidateMinAtr;
+
+                double candidateBufferAtr;
+                double candidateBufferPips;
+                double candidateSpread;
+
                 string geometryReason;
 
                 if (!TryBuildOrderGeometry(
-                    i, direction,
+                    i,
+                    direction,
                     out candidateEntry,
                     out candidateStop,
                     out candidateStopPips,
@@ -3175,19 +3412,32 @@ namespace cAlgo.Robots
                     out geometryReason))
                 {
                     _obGeometryRejected++;
-                    Print("OB GEOMETRY REJECTED | Candidate index: {0} | Reason: {1} | Trying older candidate if available.",
-                        i, geometryReason);
-                    continue;
+
+                    Print(
+                        "OB REJECTED: Latest OB geometry invalid. Reason: {0}",
+                        geometryReason);
+
+                    return -1;
                 }
 
-                DrawOrderBlockVisualization(i, currentIndex, direction);
-                Print("{0} VALID OPPOSING CANDLE SELECTED AS OB: {1} | Entry: {2} | SL: {3} | SL distance: {4:F2} pips",
+                DrawOrderBlockVisualization(
+                    i,
+                    currentIndex,
+                    direction);
+
+                Print(
+                    "{0} OB SELECTED | Index: {1} | Entry: {2} | SL: {3} | SL pips: {4:F2}",
                     direction == 1 ? "BULLISH" : "BEARISH",
-                    i, candidateEntry, candidateStop, candidateStopPips);
+                    i,
+                    candidateEntry,
+                    candidateStop,
+                    candidateStopPips);
+
                 return i;
             }
 
-            Print("OB REJECTED: No valid opposing candle passed structure, mitigation, FVG and SL geometry checks after the sweep.");
+            Print("OB REJECTED: No valid opposing candle found after sweep.");
+
             return -1;
         }
 
@@ -3391,6 +3641,209 @@ namespace cAlgo.Robots
             return Math.Round(ticks * Symbol.TickSize, Symbol.Digits);
         }
 
+        // PERSISTENT STORAGE HELPERS
+        private const string EquityStateStorageKey = "ICT Equity State";
+
+        private void SaveEquityProtectionState()
+        {
+            string value = string.Format(
+                CultureInfo.InvariantCulture,
+                "{0}|{1:R}|{2:R}|{3}|{4}",
+                _riskDayUtc.Ticks,
+                _dayStartEquity,
+                _peakEquitySinceStart,
+                _dailyEquityLock,
+                _maxDrawdownLock);
+
+            LocalStorage.SetString(
+                EquityStateStorageKey,
+                value,
+                LocalStorageScope.Instance);
+
+            LocalStorage.Flush(LocalStorageScope.Instance);
+        }
+
+        private void LoadEquityProtectionState()
+        {
+            string value = LocalStorage.GetString(
+                EquityStateStorageKey,
+                LocalStorageScope.Instance);
+
+            if (string.IsNullOrEmpty(value))
+                return;
+
+            string[] parts = value.Split('|');
+
+            if (parts.Length != 5)
+                return;
+
+            long ticks;
+            double dayEquity;
+            double peakEquity;
+            bool dailyLock;
+            bool maxLock;
+
+            if (!long.TryParse(
+                parts[0],
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out ticks))
+                return;
+
+            if (!double.TryParse(
+                parts[1],
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out dayEquity))
+                return;
+
+            if (!double.TryParse(
+                parts[2],
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out peakEquity))
+                return;
+
+            if (!bool.TryParse(parts[3], out dailyLock))
+                return;
+
+            if (!bool.TryParse(parts[4], out maxLock))
+                return;
+
+            _riskDayUtc = new DateTime(ticks, DateTimeKind.Utc);
+            _dayStartEquity = dayEquity;
+            _peakEquitySinceStart = peakEquity;
+
+            _dailyEquityLock = dailyLock;
+            _maxDrawdownLock = maxLock;
+
+            Print(
+                "EQUITY STATE RESTORED | Peak: {0:F2} | Daily lock: {1} | Max DD lock: {2}",
+                _peakEquitySinceStart,
+                _dailyEquityLock,
+                _maxDrawdownLock);
+        }
+
+        private string GetPositionStateKey(int positionId)
+        {
+            return "ICT Pos " +
+                positionId.ToString(CultureInfo.InvariantCulture);
+        }
+
+        private void SavePositionManagementState(
+            int positionId,
+            PositionManagementState state)
+        {
+            string value = string.Format(
+                CultureInfo.InvariantCulture,
+                "{0:R}|{1:R}|{2}|{3}",
+                state.InitialRiskPips,
+                state.InitialStopLoss,
+                state.BreakEvenCompleted,
+                state.SwingTrailingStarted);
+
+            LocalStorage.SetString(
+                GetPositionStateKey(positionId),
+                value,
+                LocalStorageScope.Instance);
+
+            LocalStorage.Flush(LocalStorageScope.Instance);
+        }
+
+        private bool TryLoadPositionManagementState(
+            int positionId,
+            out PositionManagementState state)
+        {
+            state = null;
+
+            string value = LocalStorage.GetString(
+                GetPositionStateKey(positionId),
+                LocalStorageScope.Instance);
+
+            if (string.IsNullOrEmpty(value))
+                return false;
+
+            string[] parts = value.Split('|');
+
+            if (parts.Length != 4)
+                return false;
+
+            double initialRisk;
+            double initialStopLoss;
+            bool breakEvenCompleted;
+            bool trailingStarted;
+
+            if (!double.TryParse(
+                parts[0],
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out initialRisk))
+                return false;
+
+            if (!double.TryParse(
+                parts[1],
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out initialStopLoss))
+                return false;
+
+            if (!bool.TryParse(parts[2], out breakEvenCompleted))
+                return false;
+
+            if (!bool.TryParse(parts[3], out trailingStarted))
+                return false;
+
+            if (initialRisk <= 0 ||
+                double.IsNaN(initialRisk) ||
+                double.IsInfinity(initialRisk))
+                return false;
+
+            state = new PositionManagementState
+            {
+                InitialRiskPips = initialRisk,
+                InitialStopLoss = initialStopLoss,
+                BreakEvenCompleted = breakEvenCompleted,
+                SwingTrailingStarted = trailingStarted
+            };
+
+            return true;
+        }
+
+        private void RecoverPositionStatesFromStorage()
+        {
+            var positions = Positions
+                .Where(position =>
+                    position.SymbolName == SymbolName &&
+                    position.Label == BotLabel)
+                .ToArray();
+
+            foreach (var position in positions)
+            {
+                PositionManagementState state;
+
+                if (!TryLoadPositionManagementState(
+                    position.Id,
+                    out state))
+                    continue;
+
+                _positionStates[position.Id] = state;
+
+                if (!double.IsNaN(state.InitialStopLoss) &&
+                    !double.IsInfinity(state.InitialStopLoss))
+                {
+                    _positionExpectedStopLoss[position.Id] =
+                        state.InitialStopLoss;
+                }
+
+                Print(
+                    "POSITION STATE RESTORED | ID: {0} | Initial Risk: {1:F2} pips | BE: {2} | Trailing: {3}",
+                    position.Id,
+                    state.InitialRiskPips,
+                    state.BreakEvenCompleted,
+                    state.SwingTrailingStarted);
+            }
+        }
+
         // EQUITY / DRAWDOWN PROTECTION
         private bool EnforceEquityProtection()
         {
@@ -3404,10 +3857,14 @@ namespace cAlgo.Robots
                 _dayStartEquity = Account.Equity;
                 _dailyEquityLock = false;
                 Print("EQUITY GUARD: New UTC day. Daily reference equity: {0:F2}", _dayStartEquity);
+                SaveEquityProtectionState();
             }
 
             if (Account.Equity > _peakEquitySinceStart)
+            {
                 _peakEquitySinceStart = Account.Equity;
+                SaveEquityProtectionState();
+            }
 
             double dailyLossPercent = _dayStartEquity > 0
                 ? (_dayStartEquity - Account.Equity) / _dayStartEquity * 100.0
@@ -3420,6 +3877,7 @@ namespace cAlgo.Robots
             if (!_dailyEquityLock && dailyLossPercent >= MaxDailyLossPercent)
             {
                 _dailyEquityLock = true;
+                SaveEquityProtectionState();
                 Print("RISK LOCK: Maximum daily equity loss reached ({0:F2}% >= {1:F2}%). No new trades until next UTC day.",
                     dailyLossPercent, MaxDailyLossPercent);
             }
@@ -3427,6 +3885,7 @@ namespace cAlgo.Robots
             if (!_maxDrawdownLock && drawdownPercent >= MaxEquityDrawdownPercent)
             {
                 _maxDrawdownLock = true;
+                SaveEquityProtectionState();
                 Print("CRITICAL RISK LOCK: Maximum equity drawdown since cBot start reached ({0:F2}% >= {1:F2}%). Stop the cBot and review the account before restarting.",
                     drawdownPercent, MaxEquityDrawdownPercent);
             }
@@ -3583,78 +4042,10 @@ namespace cAlgo.Robots
                 return;
             }
 
-            double requiredTargetPips = Math.Max(
-                MinimumLiquidityTargetPips,
-                stopLossPips * RiskReward);
+            double takeProfitPrice = double.NaN;
 
-            double takeProfitPips = stopLossPips * RiskReward;
-            double liquidityTarget = GetLiquidityTargetPrice(
-                direction, entry, requiredTargetPips);
-            bool usingLiquidityTarget = false;
-            double takeProfitPrice = 0.0;
-
-            if (!double.IsNaN(liquidityTarget))
-            {
-                double candidateTarget = NormalizePriceToTick(liquidityTarget);
-                double candidateDistancePips = Math.Abs(candidateTarget - entry) / Symbol.PipSize;
-                double candidateRR = candidateDistancePips / stopLossPips;
-
-                if (candidateDistancePips >= requiredTargetPips - 1e-7 &&
-                    candidateRR >= RiskReward - 1e-7 &&
-                    (direction == 1 ? candidateTarget > entry : candidateTarget < entry))
-                {
-                    takeProfitPrice = candidateTarget;
-                    takeProfitPips = candidateDistancePips;
-                    usingLiquidityTarget = true;
-                    _liquidityTargetCount++;
-
-                    Print("LIQUIDITY TARGET SELECTED: {0}", takeProfitPrice);
-                    Print("Liquidity TP distance: {0:F2} pips | Actual RR: 1:{1:F2}",
-                        takeProfitPips, candidateRR);
-                }
-                else
-                {
-                    _fallbackTargetCount++;
-                    Print("LIQUIDITY TARGET REJECTED: distance/RR below requirement. Using fixed RR TP.");
-                }
-            }
-            else
-            {
-                _fallbackTargetCount++;
-                Print("NO LIQUIDITY TARGET MEETS MINIMUM RR. USING FIXED RR TP.");
-            }
-
-            if (!usingLiquidityTarget)
-            {
-                takeProfitPrice = direction == 1
-                    ? NormalizePriceUpToTick(entry + takeProfitPips * Symbol.PipSize)
-                    : NormalizePriceDownToTick(entry - takeProfitPips * Symbol.PipSize);
-            }
-
-            double actualTakeProfitPips = Math.Abs(takeProfitPrice - entry) / Symbol.PipSize;
-            double actualRewardRisk = actualTakeProfitPips / stopLossPips;
-            if (actualRewardRisk + 1e-7 < RiskReward)
-            {
-                Print("ORDER REJECTED: Normalized TP would violate minimum RR. Actual RR: {0:F3}; required: {1:F3}",
-                    actualRewardRisk, RiskReward);
-                ResetSetup();
-                return;
-            }
-            takeProfitPips = actualTakeProfitPips;
-
-            if (direction == 1 && takeProfitPrice <= entry)
-            {
-                Print("ORDER REJECTED: BUY TP must be above entry.");
-                ResetSetup();
-                return;
-            }
-
-            if (direction == -1 && takeProfitPrice >= entry)
-            {
-                Print("ORDER REJECTED: SELL TP must be below entry.");
-                ResetSetup();
-                return;
-            }
+            Print("EXIT MODEL: No fixed Take Profit.");
+            Print("Position exit is managed by Stop Loss and Swing Trailing.");
 
             DateTime expiration = Server.Time.AddHours(PendingExpiryHours);
 
@@ -3684,9 +4075,7 @@ namespace cAlgo.Robots
             Print("ATR SL buffer: {0:F2} pips | applied: {1:F2} pips",
                 slBufferAtrPips, slBufferPips);
             Print("Spread: {0:F2} pips", spread);
-            Print("TP price: {0}", takeProfitPrice);
-            Print("TP distance: {0:F2} pips", takeProfitPips);
-            Print("Actual Reward/Risk: 1:{0:F2}", takeProfitPips / stopLossPips);
+            Print("TP price: None (Swing Trailing exit model)");
             Print("Protection type: Absolute");
             Print("Risk: {0}%", RiskPercent);
             Print("Estimated risk: {0}", estimatedRiskMoney);
@@ -3710,7 +4099,7 @@ namespace cAlgo.Robots
                 entry,
                 BotLabel,
                 stopLoss,
-                takeProfitPrice,
+                null,
                 ProtectionType.Absolute,
                 expiration);
 
@@ -3725,7 +4114,7 @@ namespace cAlgo.Robots
                     EntryPrice = entry,
                     ExpectedStopLoss = stopLoss
                 };
-                DrawTradePlanVisualization(entry, stopLoss, takeProfitPrice, tradeType);
+                DrawTradePlanVisualization(entry, stopLoss, tradeType);
                 Print("LIMIT ORDER PLACED | ID: {0} | Pending count: {1}",
                     result.PendingOrder.Id, GetMatchingPendingOrders().Length);
                 _retainedSweepVisualizationTimes.Add(_sweepCandleTime);
@@ -3877,7 +4266,13 @@ namespace cAlgo.Robots
                 .ToArray();
 
             foreach (int id in staleIds)
+            {
                 _positionStates.Remove(id);
+
+                LocalStorage.Remove(
+                    GetPositionStateKey(id),
+                    LocalStorageScope.Instance);
+            }
 
             foreach (var position in positions)
                 ManageSinglePosition(position);
@@ -3895,27 +4290,59 @@ namespace cAlgo.Robots
 
             if (!_positionStates.TryGetValue(position.Id, out state))
             {
-                state = new PositionManagementState();
-
-                if (position.StopLoss.HasValue)
+                if (!TryLoadPositionManagementState(
+                    position.Id,
+                    out state))
                 {
-                    state.InitialRiskPips = Math.Abs(
-                        position.EntryPrice - position.StopLoss.Value
-                    ) / Symbol.PipSize;
+                    state = new PositionManagementState();
 
-                    if (position.TradeType == TradeType.Buy &&
-                        position.StopLoss.Value >= position.EntryPrice)
-                        state.BreakEvenCompleted = true;
+                    double originalStopLoss;
 
-                    if (position.TradeType == TradeType.Sell &&
-                        position.StopLoss.Value <= position.EntryPrice)
-                        state.BreakEvenCompleted = true;
+                    bool hasExpectedStop =
+                        _positionExpectedStopLoss.TryGetValue(
+                            position.Id,
+                            out originalStopLoss);
+
+                    if (!hasExpectedStop &&
+                        position.StopLoss.HasValue)
+                    {
+                        originalStopLoss = position.StopLoss.Value;
+                        hasExpectedStop = true;
+                    }
+
+                    if (hasExpectedStop)
+                    {
+                        state.InitialStopLoss = originalStopLoss;
+
+                        state.InitialRiskPips = Math.Abs(
+                            position.EntryPrice - originalStopLoss
+                        ) / Symbol.PipSize;
+
+                        if (position.TradeType == TradeType.Buy &&
+                            originalStopLoss >= position.EntryPrice)
+                            state.BreakEvenCompleted = true;
+
+                        if (position.TradeType == TradeType.Sell &&
+                            originalStopLoss <= position.EntryPrice)
+                            state.BreakEvenCompleted = true;
+                    }
                 }
 
                 _positionStates[position.Id] = state;
 
-                Print("POSITION REGISTERED | ID: {0} | Initial risk: {1:F2} pips",
-                    position.Id, state.InitialRiskPips);
+                if (!double.IsNaN(state.InitialStopLoss) &&
+                    !double.IsInfinity(state.InitialStopLoss))
+                {
+                    _positionExpectedStopLoss[position.Id] =
+                        state.InitialStopLoss;
+                }
+
+                SavePositionManagementState(position.Id, state);
+
+                Print(
+                    "POSITION REGISTERED | ID: {0} | Initial risk: {1:F2} pips",
+                    position.Id,
+                    state.InitialRiskPips);
             }
 
             if (state.InitialRiskPips <= 0)
@@ -3944,6 +4371,7 @@ namespace cAlgo.Robots
                     currentRR >= TrailingStartAtRR)
                 {
                     state.SwingTrailingStarted = true;
+                    SavePositionManagementState(position.Id, state);
 
                     Print("SWING TRAILING ACTIVATED | Position={0} | RR={1:F2}",
                         position.Id, currentRR);
@@ -3982,6 +4410,7 @@ namespace cAlgo.Robots
                     position.StopLoss.Value >= newStopLoss)
                 {
                     state.BreakEvenCompleted = true;
+                    SavePositionManagementState(position.Id, state);
                     return;
                 }
             }
@@ -3999,6 +4428,7 @@ namespace cAlgo.Robots
                     position.StopLoss.Value <= newStopLoss)
                 {
                     state.BreakEvenCompleted = true;
+                    SavePositionManagementState(position.Id, state);
                     return;
                 }
             }
@@ -4017,6 +4447,7 @@ namespace cAlgo.Robots
             }
 
             state.BreakEvenCompleted = true;
+            SavePositionManagementState(position.Id, state);
             _breakEvenCount++;
             DrawStopManagementVisualization(position, newStopLoss, "BREAK_EVEN", Color.Gold);
 
