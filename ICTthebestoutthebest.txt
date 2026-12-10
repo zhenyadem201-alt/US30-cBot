@@ -2924,9 +2924,10 @@ namespace cAlgo.Robots
                     Bars.LowPrices[latestLow] <= _sweepExtreme)
                     return false;
 
-                // Relevant resistance is the latest confirmed swing high between those lows.
+                // Use the newest confirmed swing high AFTER the latest Higher Low
+                // and BEFORE the displacement candle. Never fall back to an older high.
                 int structureHighIndex = -1;
-                for (int i = latestLow - 1; i > previousLow; i--)
+                for (int i = lastConfirmedPivot; i > latestLow; i--)
                 {
                     if (IsInternalSwingHigh(Bars, i, InternalSwingStrength))
                     {
@@ -2978,9 +2979,10 @@ namespace cAlgo.Robots
                     Bars.HighPrices[latestHigh] >= _sweepExtreme)
                     return false;
 
-                // Relevant support is the latest confirmed swing low between those highs.
+                // Use the newest confirmed swing low AFTER the latest Lower High
+                // and BEFORE the displacement candle. Never fall back to an older low.
                 int structureLowIndex = -1;
-                for (int i = latestHigh - 1; i > previousHigh; i--)
+                for (int i = lastConfirmedPivot; i > latestHigh; i--)
                 {
                     if (IsInternalSwingLow(Bars, i, InternalSwingStrength))
                     {
