@@ -2875,117 +2875,315 @@ namespace cAlgo.Robots
         }
 
         // LIQUIDITY TARGET (FROM NEWVERSION)
-        private double GetLiquidityTargetPrice(int direction, double entry, double minimumDistancePips)
+        private bool IsLiquidityTargetAlreadyTaken(
+            double targetPrice,
+            int direction,
+            DateTime validFromTime)
+        {
+            if (_m5 == null ||
+                validFromTime == DateTime.MinValue ||
+                double.IsNaN(targetPrice) ||
+                double.IsInfinity(targetPrice))
+                return true;
+
+            // Проверяем только закрытые M5-свечи.
+            int lastClosed = _m5.Count - 2;
+
+            for (int i = lastClosed; i >= 0; i--)
+            {
+                DateTime barTime = _m5.OpenTimes[i];
+
+                if (barTime < validFromTime)
+                    break;
+
+                // Buy: будущая цель — High.
+                if (direction == 1 &&
+                    _m5.HighPrices[i] > targetPrice)
+                    return true;
+
+                // Sell: будущая цель — Low.
+                if (direction == -1 &&
+                    _m5.LowPrices[i] < targetPrice)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private double GetLiquidityTargetPrice(
+            int direction,
+            double entry,
+            double minimumDistancePips)
         {
             if (!EnableLiquidityTargets || _htf == null)
                 return double.NaN;
 
             int index = _htf.Count - 2;
 
-            if (index < HtfLookback + SwingStrength + 3)
+            if (index < 2)
                 return double.NaN;
+
+            double minimumRequired = Math.Max(
+                MinimumLiquidityTargetPips,
+                minimumDistancePips);
 
             double bestTarget = double.NaN;
             double bestDistance = double.MaxValue;
+            LiquiditySource bestSource = LiquiditySource.None;
 
-            Action<double> consider = price =>
+            Action<double, LiquiditySource, DateTime> consider =
+                (price, source, validFromTime) =>
             {
-                if (double.IsNaN(price) || double.IsInfinity(price))
+                if (double.IsNaN(price) ||
+                    double.IsInfinity(price) ||
+                    validFromTime == DateTime.MinValue)
                     return;
 
-                bool correctSide = direction == 1 ? price > entry : price < entry;
+                // Target must be in the direction of the trade.
+                bool correctSide = direction == 1
+                    ? price > entry
+                    : price < entry;
 
                 if (!correctSide)
                     return;
 
-                double distancePips = Math.Abs(price - entry) / Symbol.PipSize;
+                double distancePips =
+                    Math.Abs(price - entry) / Symbol.PipSize;
 
-                if (distancePips < Math.Max(MinimumLiquidityTargetPips, minimumDistancePips))
+                if (distancePips < minimumRequired)
                     return;
 
+                // Exclude liquidity already taken.
+                if (IsLiquidityTargetAlreadyTaken(
+                    price, direction, validFromTime))
+                    return;
+
+                // Select the nearest valid target.
                 if (distancePips < bestDistance)
                 {
                     bestDistance = distancePips;
                     bestTarget = price;
+                    bestSource = source;
                 }
             };
 
-            if (direction == 1)
+            // =========================================
+            // 1. MAJOR SWING TARGETS
+            // =========================================
+
+            if (_majorSwingBars != null &&
+                _majorSwingBars.Count > SwingStrength * 2 + 2)
             {
-                if (_majorSwingBars != null && _majorSwingBars.Count > SwingStrength * 2 + 2)
+                int lastClosed = _majorSwingBars.Count - 2;
+
+                int lastConfirmedPivot =
+                    lastClosed - SwingStrength;
+
+                int firstPivot = Math.Max(
+                    SwingStrength,
+                    lastConfirmedPivot - MajorSwingLookback);
+
+                // BUY: search ALL confirmed swing highs.
+                if (direction == 1)
                 {
-                    int majorLastClosed = _majorSwingBars.Count - 2;
-                    int majorLastPivot = majorLastClosed - SwingStrength;
-                    int majorFrom = Math.Max(SwingStrength, majorLastPivot - MajorSwingLookback);
-                    if (majorLastPivot >= majorFrom)
+                    for (int i = lastConfirmedPivot;
+                         i >= firstPivot; i--)
                     {
-                        int swing = FindMajorSwingHigh(_majorSwingBars, majorFrom, majorLastPivot);
-                        if (swing >= 0)
-                            consider(_majorSwingBars.HighPrices[swing]);
+                        if (!IsMajorHigh(
+                            _majorSwingBars, i, SwingStrength))
+                            continue;
+
+                        int confirmationIndex =
+                            i + SwingStrength;
+
+                        if (confirmationIndex > lastClosed ||
+                            confirmationIndex + 1 >= _majorSwingBars.Count)
+                            continue;
+
+                        DateTime validFromTime =
+                            _majorSwingBars.OpenTimes[
+                                confirmationIndex + 1];
+
+                        consider(
+                            _majorSwingBars.HighPrices[i],
+                            LiquiditySource.MajorSwing,
+                            validFromTime);
                     }
                 }
 
-                if (UsePdhPdl)
+                // SELL: search ALL confirmed swing lows.
+                else if (direction == -1)
                 {
-                    double pdh, pdl;
-                    if (GetPreviousDayLevels(index, out pdh, out pdl))
-                        consider(pdh);
-                }
+                    for (int i = lastConfirmedPivot;
+                         i >= firstPivot; i--)
+                    {
+                        if (!IsMajorLow(
+                            _majorSwingBars, i, SwingStrength))
+                            continue;
 
-                if (UseAsianLevels)
+                        int confirmationIndex =
+                            i + SwingStrength;
+
+                        if (confirmationIndex > lastClosed ||
+                            confirmationIndex + 1 >= _majorSwingBars.Count)
+                            continue;
+
+                        DateTime validFromTime =
+                            _majorSwingBars.OpenTimes[
+                                confirmationIndex + 1];
+
+                        consider(
+                            _majorSwingBars.LowPrices[i],
+                            LiquiditySource.MajorSwing,
+                            validFromTime);
+                    }
+                }
+            }
+
+            // =========================================
+            // 2. PDH / PDL
+            // =========================================
+
+            if (UsePdhPdl)
+            {
+                double pdh, pdl;
+
+                if (GetPreviousDayLevels(index, out pdh, out pdl))
                 {
-                    double asianHigh, asianLow;
-                    if (GetAsianLevels(index, out asianHigh, out asianLow))
-                        consider(asianHigh);
-                }
+                    DateTime currentDate =
+                        _htf.OpenTimes[index].Date;
 
-                if (UseEqualLevels)
+                    DateTime validFromTime = DateTime.MinValue;
+
+                    for (int i = 0; i <= index; i++)
+                    {
+                        if (_htf.OpenTimes[i].Date == currentDate)
+                        {
+                            validFromTime = _htf.OpenTimes[i];
+                            break;
+                        }
+                    }
+
+                    if (validFromTime != DateTime.MinValue)
+                    {
+                        if (direction == 1)
+                        {
+                            consider(
+                                pdh,
+                                LiquiditySource.PDH,
+                                validFromTime);
+                        }
+                        else if (direction == -1)
+                        {
+                            consider(
+                                pdl,
+                                LiquiditySource.PDL,
+                                validFromTime);
+                        }
+                    }
+                }
+            }
+
+            // =========================================
+            // 3. ASIAN HIGH / LOW
+            // =========================================
+
+            if (UseAsianLevels)
+            {
+                double asianHigh, asianLow;
+
+                if (GetAsianLevels(
+                    index, out asianHigh, out asianLow))
+                {
+                    DateTime validFromTime =
+                        _htf.OpenTimes[index].Date.AddHours(
+                            AsianEndHour).AddMinutes(
+                            AsianEndMinute);
+
+                    if (direction == 1)
+                    {
+                        consider(
+                            asianHigh,
+                            LiquiditySource.AsianHigh,
+                            validFromTime);
+                    }
+                    else if (direction == -1)
+                    {
+                        consider(
+                            asianLow,
+                            LiquiditySource.AsianLow,
+                            validFromTime);
+                    }
+                }
+            }
+
+            // =========================================
+            // 4. EQUAL HIGHS / EQUAL LOWS
+            // =========================================
+
+            if (UseEqualLevels)
+            {
+                if (direction == 1)
                 {
                     double equalHigh;
-                    if (FindEqualHighs(index, out equalHigh))
-                        consider(equalHigh);
-                }
-            }
-            else if (direction == -1)
-            {
-                if (_majorSwingBars != null && _majorSwingBars.Count > SwingStrength * 2 + 2)
-                {
-                    int majorLastClosed = _majorSwingBars.Count - 2;
-                    int majorLastPivot = majorLastClosed - SwingStrength;
-                    int majorFrom = Math.Max(SwingStrength, majorLastPivot - MajorSwingLookback);
-                    if (majorLastPivot >= majorFrom)
+                    int validFromIndex;
+
+                    if (FindEqualHighs(
+                        index,
+                        out equalHigh,
+                        out validFromIndex) &&
+                        validFromIndex >= 0 &&
+                        validFromIndex <= index)
                     {
-                        int swing = FindMajorSwingLow(_majorSwingBars, majorFrom, majorLastPivot);
-                        if (swing >= 0)
-                            consider(_majorSwingBars.LowPrices[swing]);
+                        consider(
+                            equalHigh,
+                            LiquiditySource.EqualHighs,
+                            _htf.OpenTimes[validFromIndex]);
                     }
                 }
-
-                if (UsePdhPdl)
-                {
-                    double pdh, pdl;
-                    if (GetPreviousDayLevels(index, out pdh, out pdl))
-                        consider(pdl);
-                }
-
-                if (UseAsianLevels)
-                {
-                    double asianHigh, asianLow;
-                    if (GetAsianLevels(index, out asianHigh, out asianLow))
-                        consider(asianLow);
-                }
-
-                if (UseEqualLevels)
+                else if (direction == -1)
                 {
                     double equalLow;
-                    if (FindEqualLows(index, out equalLow))
-                        consider(equalLow);
+                    int validFromIndex;
+
+                    if (FindEqualLows(
+                        index,
+                        out equalLow,
+                        out validFromIndex) &&
+                        validFromIndex >= 0 &&
+                        validFromIndex <= index)
+                    {
+                        consider(
+                            equalLow,
+                            LiquiditySource.EqualLows,
+                            _htf.OpenTimes[validFromIndex]);
+                    }
                 }
             }
 
-            return double.IsNaN(bestTarget)
-                ? double.NaN
-                : NormalizePriceToTick(bestTarget);
+            // =========================================
+            // 5. RESULT
+            // =========================================
+
+            if (double.IsNaN(bestTarget))
+            {
+                Print(
+                    "NO VALID LIQUIDITY TARGET | Direction: {0} | Entry: {1}",
+                    direction,
+                    entry);
+
+                return double.NaN;
+            }
+
+            bestTarget = NormalizePriceToTick(bestTarget);
+
+            Print(
+                "LIQUIDITY TARGET SELECTED | Source: {0} | Price: {1} | Distance: {2:F2} pips",
+                bestSource,
+                bestTarget,
+                bestDistance);
+
+            return bestTarget;
         }
 
         // LIQUIDITY SWEEP
