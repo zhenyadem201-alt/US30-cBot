@@ -61,6 +61,9 @@ namespace cAlgo.Robots
         [Parameter("Slippage Buffer (Pips)", DefaultValue = 5, MinValue = 0)]
         public double SlippageBufferPips { get; set; }
 
+        [Parameter("Risk Reward", DefaultValue = 1.5, MinValue = 0.5)]
+        public double RiskReward { get; set; }
+
         [Parameter("Enable Equity Protection", DefaultValue = true)]
         public bool EnableEquityProtection { get; set; }
 
@@ -95,6 +98,13 @@ namespace cAlgo.Robots
 
         [Parameter("Stop Loss Reference", DefaultValue = StopLossReference.LiquiditySweep)]
         public StopLossReference StopLossMode { get; set; }
+
+        // 1A. LIQUIDITY TARGETS
+        [Parameter("Enable Liquidity Targets", DefaultValue = true)]
+        public bool EnableLiquidityTargets { get; set; }
+
+        [Parameter("Minimum Liquidity TP (Pips)", DefaultValue = 30, MinValue = 1)]
+        public double MinimumLiquidityTargetPips { get; set; }
 
         // 1B. BREAK EVEN
         [Parameter("Enable Break Even", DefaultValue = false)]
@@ -436,6 +446,8 @@ namespace cAlgo.Robots
         private int _pendingOrdersReplaced;
         private int _pendingReplacementFailures;
 
+        private int _liquidityTargetCount;
+        private int _fallbackTargetCount;
         private int _breakEvenCount;
         private int _trailingStopCount;
 
@@ -574,9 +586,11 @@ namespace cAlgo.Robots
             Print("Confirmation Timeframe: M5 (MSS + OB)");
             Print("Bias Timeframes: H4 / H1");
             Print("Risk: {0}%", RiskPercent);
+            Print("Fallback RR: 1:{0}", RiskReward);
             Print("Equity protection: {0}", EnableEquityProtection);
             Print("Daily equity loss limit: {0}%", MaxDailyLossPercent);
             Print("Max drawdown since cBot start: {0}%", MaxEquityDrawdownPercent);
+            Print("Liquidity Targets: {0}", EnableLiquidityTargets);
             Print("Break Even: {0}", EnableBreakEven);
             Print("BE Trigger RR: {0}", BreakEvenAtRR);
             Print("Swing Trailing: {0}", EnableSwingTrailing);
@@ -641,6 +655,8 @@ namespace cAlgo.Robots
             Print("Pending orders replaced: {0}", _pendingOrdersReplaced);
             Print("Pending replacement failures: {0}", _pendingReplacementFailures);
             Print("----------------------------------------");
+            Print("Liquidity targets selected: {0}", _liquidityTargetCount);
+            Print("Fallback RR targets: {0}", _fallbackTargetCount);
             Print("Break-even activations: {0}", _breakEvenCount);
             Print("Trailing stop updates: {0}", _trailingStopCount);
             Print("========================================");
@@ -1367,6 +1383,7 @@ namespace cAlgo.Robots
         private void DrawTradePlanVisualization(
             double entry,
             double stopLoss,
+            double takeProfit,
             TradeType tradeType)
         {
             if (!EnableChartVisualization)
@@ -1374,46 +1391,31 @@ namespace cAlgo.Robots
 
             DateTime start = Server.Time;
             DateTime end = start.AddMinutes(5 * 10);
-
             string prefix = VisualizationPrefix + BotLabel + "_";
             string fmt = "F" + Symbol.Digits;
 
             var entryLine = Chart.DrawTrendLine(
-                prefix + "ENTRY",
-                start,
-                entry,
-                end,
-                entry,
-                Color.White);
-
+                prefix + "ENTRY", start, entry, end, entry, Color.White);
             entryLine.Thickness = 1;
             entryLine.IsInteractive = false;
 
             var stopLine = Chart.DrawTrendLine(
-                prefix + "SL",
-                start,
-                stopLoss,
-                end,
-                stopLoss,
-                Color.Red);
-
+                prefix + "SL", start, stopLoss, end, stopLoss, Color.Red);
             stopLine.Thickness = 1;
             stopLine.LineStyle = LineStyle.Dots;
             stopLine.IsInteractive = false;
 
+            var targetLine = Chart.DrawTrendLine(
+                prefix + "TP", start, takeProfit, end, takeProfit, Color.LimeGreen);
+            targetLine.Thickness = 1;
+            targetLine.LineStyle = LineStyle.Dots;
+            targetLine.IsInteractive = false;
+
             string label = string.Format(
-                "{0} | Entry {1} | SL {2} | No TP",
+                "{0} | Entry {1} | SL {2} | TP {3}",
                 tradeType == TradeType.Buy ? "BUY LIMIT" : "SELL LIMIT",
-                entry.ToString(fmt),
-                stopLoss.ToString(fmt));
-
-            var entryText = Chart.DrawText(
-                prefix + "TRADE_LABEL",
-                label,
-                start,
-                entry,
-                Color.White);
-
+                entry.ToString(fmt), stopLoss.ToString(fmt), takeProfit.ToString(fmt));
+            var entryText = Chart.DrawText(prefix + "TRADE_LABEL", label, start, entry, Color.White);
             entryText.IsInteractive = false;
         }
 
@@ -1443,6 +1445,8 @@ namespace cAlgo.Robots
             Print("Orders failed: {0}", _ordersFailed);
             Print("Pending orders replaced: {0}", _pendingOrdersReplaced);
             Print("Pending replacement failures: {0}", _pendingReplacementFailures);
+            Print("Liquidity targets: {0}", _liquidityTargetCount);
+            Print("Fallback RR targets: {0}", _fallbackTargetCount);
             Print("Break-even activations: {0}", _breakEvenCount);
             Print("Trailing updates: {0}", _trailingStopCount);
             Print("==========================================");
@@ -2779,6 +2783,120 @@ namespace cAlgo.Robots
             return best;
         }
 
+        // LIQUIDITY TARGET (FROM NEWVERSION)
+        private double GetLiquidityTargetPrice(int direction, double entry, double minimumDistancePips)
+        {
+            if (!EnableLiquidityTargets || _htf == null)
+                return double.NaN;
+
+            int index = _htf.Count - 2;
+
+            if (index < HtfLookback + SwingStrength + 3)
+                return double.NaN;
+
+            double bestTarget = double.NaN;
+            double bestDistance = double.MaxValue;
+
+            Action<double> consider = price =>
+            {
+                if (double.IsNaN(price) || double.IsInfinity(price))
+                    return;
+
+                bool correctSide = direction == 1 ? price > entry : price < entry;
+
+                if (!correctSide)
+                    return;
+
+                double distancePips = Math.Abs(price - entry) / Symbol.PipSize;
+
+                if (distancePips < Math.Max(MinimumLiquidityTargetPips, minimumDistancePips))
+                    return;
+
+                if (distancePips < bestDistance)
+                {
+                    bestDistance = distancePips;
+                    bestTarget = price;
+                }
+            };
+
+            if (direction == 1)
+            {
+                if (_majorSwingBars != null && _majorSwingBars.Count > SwingStrength * 2 + 2)
+                {
+                    int majorLastClosed = _majorSwingBars.Count - 2;
+                    int majorLastPivot = majorLastClosed - SwingStrength;
+                    int majorFrom = Math.Max(SwingStrength, majorLastPivot - MajorSwingLookback);
+                    if (majorLastPivot >= majorFrom)
+                    {
+                        int swing = FindMajorSwingHigh(_majorSwingBars, majorFrom, majorLastPivot);
+                        if (swing >= 0)
+                            consider(_majorSwingBars.HighPrices[swing]);
+                    }
+                }
+
+                if (UsePdhPdl)
+                {
+                    double pdh, pdl;
+                    if (GetPreviousDayLevels(index, out pdh, out pdl))
+                        consider(pdh);
+                }
+
+                if (UseAsianLevels)
+                {
+                    double asianHigh, asianLow;
+                    if (GetAsianLevels(index, out asianHigh, out asianLow))
+                        consider(asianHigh);
+                }
+
+                if (UseEqualLevels)
+                {
+                    double equalHigh;
+                    if (FindEqualHighs(index, out equalHigh))
+                        consider(equalHigh);
+                }
+            }
+            else if (direction == -1)
+            {
+                if (_majorSwingBars != null && _majorSwingBars.Count > SwingStrength * 2 + 2)
+                {
+                    int majorLastClosed = _majorSwingBars.Count - 2;
+                    int majorLastPivot = majorLastClosed - SwingStrength;
+                    int majorFrom = Math.Max(SwingStrength, majorLastPivot - MajorSwingLookback);
+                    if (majorLastPivot >= majorFrom)
+                    {
+                        int swing = FindMajorSwingLow(_majorSwingBars, majorFrom, majorLastPivot);
+                        if (swing >= 0)
+                            consider(_majorSwingBars.LowPrices[swing]);
+                    }
+                }
+
+                if (UsePdhPdl)
+                {
+                    double pdh, pdl;
+                    if (GetPreviousDayLevels(index, out pdh, out pdl))
+                        consider(pdl);
+                }
+
+                if (UseAsianLevels)
+                {
+                    double asianHigh, asianLow;
+                    if (GetAsianLevels(index, out asianHigh, out asianLow))
+                        consider(asianLow);
+                }
+
+                if (UseEqualLevels)
+                {
+                    double equalLow;
+                    if (FindEqualLows(index, out equalLow))
+                        consider(equalLow);
+                }
+            }
+
+            return double.IsNaN(bestTarget)
+                ? double.NaN
+                : NormalizePriceToTick(bestTarget);
+        }
+
         // LIQUIDITY SWEEP
         private void CheckLiquiditySweep(int htfIndex, int ltfIndex)
         {
@@ -4037,12 +4155,11 @@ namespace cAlgo.Robots
                 return;
             }
 
-            if (RiskPercent <= 0 ||
-                RiskPercent > 10.0 ||
-                double.IsNaN(RiskPercent) ||
-                double.IsInfinity(RiskPercent))
+            if (RiskPercent <= 0 || RiskPercent > 10.0 || RiskReward <= 0 ||
+                double.IsNaN(RiskPercent) || double.IsInfinity(RiskPercent) ||
+                double.IsNaN(RiskReward) || double.IsInfinity(RiskReward))
             {
-                Print("ORDER REJECTED: RiskPercent must be > 0 and <= 10%.");
+                Print("ORDER REJECTED: RiskPercent must be > 0 and <= 10%; RiskReward must be positive.");
                 ResetSetup();
                 return;
             }
@@ -4147,8 +4264,78 @@ namespace cAlgo.Robots
                 return;
             }
 
-            Print("EXIT MODEL: No fixed Take Profit.");
-            Print("Position exit is managed by Stop Loss and Swing Trailing.");
+            double requiredTargetPips = Math.Max(
+                MinimumLiquidityTargetPips,
+                stopLossPips * RiskReward);
+
+            double takeProfitPips = stopLossPips * RiskReward;
+            double liquidityTarget = GetLiquidityTargetPrice(
+                direction, entry, requiredTargetPips);
+            bool usingLiquidityTarget = false;
+            double takeProfitPrice = 0.0;
+
+            if (!double.IsNaN(liquidityTarget))
+            {
+                double candidateTarget = NormalizePriceToTick(liquidityTarget);
+                double candidateDistancePips = Math.Abs(candidateTarget - entry) / Symbol.PipSize;
+                double candidateRR = candidateDistancePips / stopLossPips;
+
+                if (candidateDistancePips >= requiredTargetPips - 1e-7 &&
+                    candidateRR >= RiskReward - 1e-7 &&
+                    (direction == 1 ? candidateTarget > entry : candidateTarget < entry))
+                {
+                    takeProfitPrice = candidateTarget;
+                    takeProfitPips = candidateDistancePips;
+                    usingLiquidityTarget = true;
+                    _liquidityTargetCount++;
+
+                    Print("LIQUIDITY TARGET SELECTED: {0}", takeProfitPrice);
+                    Print("Liquidity TP distance: {0:F2} pips | Actual RR: 1:{1:F2}",
+                        takeProfitPips, candidateRR);
+                }
+                else
+                {
+                    _fallbackTargetCount++;
+                    Print("LIQUIDITY TARGET REJECTED: distance/RR below requirement. Using fixed RR TP.");
+                }
+            }
+            else
+            {
+                _fallbackTargetCount++;
+                Print("NO LIQUIDITY TARGET MEETS MINIMUM RR. USING FIXED RR TP.");
+            }
+
+            if (!usingLiquidityTarget)
+            {
+                takeProfitPrice = direction == 1
+                    ? NormalizePriceUpToTick(entry + takeProfitPips * Symbol.PipSize)
+                    : NormalizePriceDownToTick(entry - takeProfitPips * Symbol.PipSize);
+            }
+
+            double actualTakeProfitPips = Math.Abs(takeProfitPrice - entry) / Symbol.PipSize;
+            double actualRewardRisk = actualTakeProfitPips / stopLossPips;
+            if (actualRewardRisk + 1e-7 < RiskReward)
+            {
+                Print("ORDER REJECTED: Normalized TP would violate minimum RR. Actual RR: {0:F3}; required: {1:F3}",
+                    actualRewardRisk, RiskReward);
+                ResetSetup();
+                return;
+            }
+            takeProfitPips = actualTakeProfitPips;
+
+            if (direction == 1 && takeProfitPrice <= entry)
+            {
+                Print("ORDER REJECTED: BUY TP must be above entry.");
+                ResetSetup();
+                return;
+            }
+
+            if (direction == -1 && takeProfitPrice >= entry)
+            {
+                Print("ORDER REJECTED: SELL TP must be below entry.");
+                ResetSetup();
+                return;
+            }
 
             DateTime expiration = Server.Time.AddHours(PendingExpiryHours);
 
@@ -4178,7 +4365,9 @@ namespace cAlgo.Robots
             Print("ATR SL buffer: {0:F2} pips | applied: {1:F2} pips",
                 slBufferAtrPips, slBufferPips);
             Print("Spread: {0:F2} pips", spread);
-            Print("TP price: None (Swing Trailing exit model)");
+            Print("TP price: {0}", takeProfitPrice);
+            Print("TP distance: {0:F2} pips", takeProfitPips);
+            Print("Actual Reward/Risk: 1:{0:F2}", takeProfitPips / stopLossPips);
             Print("Protection type: Absolute");
             Print("Risk: {0}%", RiskPercent);
             Print("Estimated risk: {0}", estimatedRiskMoney);
@@ -4202,7 +4391,7 @@ namespace cAlgo.Robots
                 entry,
                 BotLabel,
                 stopLoss,
-                null,
+                takeProfitPrice,
                 ProtectionType.Absolute,
                 expiration);
 
@@ -4218,7 +4407,7 @@ namespace cAlgo.Robots
                     ExpectedStopLoss = stopLoss
                 };
                 SavePendingOrderStates();
-                DrawTradePlanVisualization(entry, stopLoss, tradeType);
+                DrawTradePlanVisualization(entry, stopLoss, takeProfitPrice, tradeType);
                 Print("LIMIT ORDER PLACED | ID: {0} | Pending count: {1}",
                     result.PendingOrder.Id, GetMatchingPendingOrders().Length);
                 _retainedSweepVisualizationTimes.Add(_sweepCandleTime);
