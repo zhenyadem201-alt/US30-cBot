@@ -61,9 +61,6 @@ namespace cAlgo.Robots
         [Parameter("Slippage Buffer (Pips)", DefaultValue = 5, MinValue = 0)]
         public double SlippageBufferPips { get; set; }
 
-        [Parameter("Risk Reward", DefaultValue = 1.5, MinValue = 0.5)]
-        public double RiskReward { get; set; }
-
         [Parameter("Enable Equity Protection", DefaultValue = true)]
         public bool EnableEquityProtection { get; set; }
 
@@ -98,13 +95,6 @@ namespace cAlgo.Robots
 
         [Parameter("Stop Loss Reference", DefaultValue = StopLossReference.LiquiditySweep)]
         public StopLossReference StopLossMode { get; set; }
-
-        // 1A. LIQUIDITY TARGETS
-        [Parameter("Enable Liquidity Targets", DefaultValue = true)]
-        public bool EnableLiquidityTargets { get; set; }
-
-        [Parameter("Minimum Liquidity TP (Pips)", DefaultValue = 30, MinValue = 1)]
-        public double MinimumLiquidityTargetPips { get; set; }
 
         // 1B. BREAK EVEN
         [Parameter("Enable Break Even", DefaultValue = false)]
@@ -446,8 +436,6 @@ namespace cAlgo.Robots
         private int _pendingOrdersReplaced;
         private int _pendingReplacementFailures;
 
-        private int _liquidityTargetCount;
-        private int _fallbackTargetCount;
         private int _breakEvenCount;
         private int _trailingStopCount;
 
@@ -586,11 +574,9 @@ namespace cAlgo.Robots
             Print("Confirmation Timeframe: M5 (MSS + OB)");
             Print("Bias Timeframes: H4 / H1");
             Print("Risk: {0}%", RiskPercent);
-            Print("Fallback RR: 1:{0}", RiskReward);
             Print("Equity protection: {0}", EnableEquityProtection);
             Print("Daily equity loss limit: {0}%", MaxDailyLossPercent);
             Print("Max drawdown since cBot start: {0}%", MaxEquityDrawdownPercent);
-            Print("Liquidity Targets: {0}", EnableLiquidityTargets);
             Print("Break Even: {0}", EnableBreakEven);
             Print("BE Trigger RR: {0}", BreakEvenAtRR);
             Print("Swing Trailing: {0}", EnableSwingTrailing);
@@ -651,8 +637,6 @@ namespace cAlgo.Robots
             Print("Pending orders replaced: {0}", _pendingOrdersReplaced);
             Print("Pending replacement failures: {0}", _pendingReplacementFailures);
             Print("----------------------------------------");
-            Print("Liquidity targets selected: {0}", _liquidityTargetCount);
-            Print("Fallback RR targets: {0}", _fallbackTargetCount);
             Print("Break-even activations: {0}", _breakEvenCount);
             Print("Trailing stop updates: {0}", _trailingStopCount);
             Print("========================================");
@@ -907,7 +891,10 @@ namespace cAlgo.Robots
                         }
                         else
                         {
-                            int obIndex = FindOrderBlock(context.MssIndex, context.Direction);
+                            int obIndex = FindOrderBlock(
+                                context.MssIndex,
+                                ltfIndex,
+                                context.Direction);
                             if (obIndex < 0)
                             {
                                 _obRejected++;
@@ -1299,8 +1286,6 @@ namespace cAlgo.Robots
             Print("Orders failed: {0}", _ordersFailed);
             Print("Pending orders replaced: {0}", _pendingOrdersReplaced);
             Print("Pending replacement failures: {0}", _pendingReplacementFailures);
-            Print("Liquidity targets: {0}", _liquidityTargetCount);
-            Print("Fallback RR targets: {0}", _fallbackTargetCount);
             Print("Break-even activations: {0}", _breakEvenCount);
             Print("Trailing updates: {0}", _trailingStopCount);
             Print("==========================================");
@@ -2637,120 +2622,6 @@ namespace cAlgo.Robots
             return best;
         }
 
-        // LIQUIDITY TARGET (FROM NEWVERSION)
-        private double GetLiquidityTargetPrice(int direction, double entry, double minimumDistancePips)
-        {
-            if (!EnableLiquidityTargets || _htf == null)
-                return double.NaN;
-
-            int index = _htf.Count - 2;
-
-            if (index < HtfLookback + SwingStrength + 3)
-                return double.NaN;
-
-            double bestTarget = double.NaN;
-            double bestDistance = double.MaxValue;
-
-            Action<double> consider = price =>
-            {
-                if (double.IsNaN(price) || double.IsInfinity(price))
-                    return;
-
-                bool correctSide = direction == 1 ? price > entry : price < entry;
-
-                if (!correctSide)
-                    return;
-
-                double distancePips = Math.Abs(price - entry) / Symbol.PipSize;
-
-                if (distancePips < Math.Max(MinimumLiquidityTargetPips, minimumDistancePips))
-                    return;
-
-                if (distancePips < bestDistance)
-                {
-                    bestDistance = distancePips;
-                    bestTarget = price;
-                }
-            };
-
-            if (direction == 1)
-            {
-                if (_majorSwingBars != null && _majorSwingBars.Count > SwingStrength * 2 + 2)
-                {
-                    int majorLastClosed = _majorSwingBars.Count - 2;
-                    int majorLastPivot = majorLastClosed - SwingStrength;
-                    int majorFrom = Math.Max(SwingStrength, majorLastPivot - MajorSwingLookback);
-                    if (majorLastPivot >= majorFrom)
-                    {
-                        int swing = FindMajorSwingHigh(_majorSwingBars, majorFrom, majorLastPivot);
-                        if (swing >= 0)
-                            consider(_majorSwingBars.HighPrices[swing]);
-                    }
-                }
-
-                if (UsePdhPdl)
-                {
-                    double pdh, pdl;
-                    if (GetPreviousDayLevels(index, out pdh, out pdl))
-                        consider(pdh);
-                }
-
-                if (UseAsianLevels)
-                {
-                    double asianHigh, asianLow;
-                    if (GetAsianLevels(index, out asianHigh, out asianLow))
-                        consider(asianHigh);
-                }
-
-                if (UseEqualLevels)
-                {
-                    double equalHigh;
-                    if (FindEqualHighs(index, out equalHigh))
-                        consider(equalHigh);
-                }
-            }
-            else if (direction == -1)
-            {
-                if (_majorSwingBars != null && _majorSwingBars.Count > SwingStrength * 2 + 2)
-                {
-                    int majorLastClosed = _majorSwingBars.Count - 2;
-                    int majorLastPivot = majorLastClosed - SwingStrength;
-                    int majorFrom = Math.Max(SwingStrength, majorLastPivot - MajorSwingLookback);
-                    if (majorLastPivot >= majorFrom)
-                    {
-                        int swing = FindMajorSwingLow(_majorSwingBars, majorFrom, majorLastPivot);
-                        if (swing >= 0)
-                            consider(_majorSwingBars.LowPrices[swing]);
-                    }
-                }
-
-                if (UsePdhPdl)
-                {
-                    double pdh, pdl;
-                    if (GetPreviousDayLevels(index, out pdh, out pdl))
-                        consider(pdl);
-                }
-
-                if (UseAsianLevels)
-                {
-                    double asianHigh, asianLow;
-                    if (GetAsianLevels(index, out asianHigh, out asianLow))
-                        consider(asianLow);
-                }
-
-                if (UseEqualLevels)
-                {
-                    double equalLow;
-                    if (FindEqualLows(index, out equalLow))
-                        consider(equalLow);
-                }
-            }
-
-            return double.IsNaN(bestTarget)
-                ? double.NaN
-                : NormalizePriceToTick(bestTarget);
-        }
-
         // LIQUIDITY SWEEP
         private void CheckLiquiditySweep(int htfIndex, int ltfIndex)
         {
@@ -3107,7 +2978,8 @@ namespace cAlgo.Robots
 
         // FAIR VALUE GAP: search backward from the MSS candle, constrained to post-OB bars.
         private bool FindFairValueGap(
-            int currentIndex,
+            int mssIndex,
+            int validationIndex,
             int direction,
             int minimumIndex,
             out int fvgIndex,
@@ -3119,15 +2991,17 @@ namespace cAlgo.Robots
             fvgHigh = double.NaN;
 
             if (!EnableFvgDetection ||
-                currentIndex < 2 ||
-                minimumIndex > currentIndex)
+                mssIndex < 2 ||
+                validationIndex < mssIndex ||
+                validationIndex >= Bars.Count - 1 ||
+                minimumIndex > mssIndex)
                 return false;
 
             int firstIndex = Math.Max(
                 minimumIndex,
-                currentIndex - FvgSearchLookback + 1);
+                mssIndex - FvgSearchLookback + 1);
 
-            for (int i = currentIndex; i >= firstIndex; i--)
+            for (int i = mssIndex; i >= firstIndex; i--)
             {
                 if (i < 2 || i >= Bars.Count - 1)
                     continue;
@@ -3137,18 +3011,16 @@ namespace cAlgo.Robots
                 double middleOpen = Bars.OpenPrices[middle];
                 double middleClose = Bars.ClosePrices[middle];
 
-                double middleBody = Math.Abs(
-                    middleClose - middleOpen);
+                double middleBody = Math.Abs(middleClose - middleOpen);
 
                 bool directionalDisplacement =
                     direction == 1
                         ? middleClose > middleOpen
-                        : middleClose < middleOpen;
+                        : direction == -1 && middleClose < middleOpen;
 
                 if (!directionalDisplacement)
                     continue;
 
-                // Average body BEFORE the middle candle.
                 if (middle - AverageBodyPeriod < 0)
                     continue;
 
@@ -3167,9 +3039,9 @@ namespace cAlgo.Robots
                 if (averageBody <= 0)
                     continue;
 
-                // Historical ATR at the close of the middle candle.
                 double historicalAtrPips;
 
+                // Не менять: ATR берётся на момент закрытия центральной свечи FVG.
                 DateTime middleCloseTime = Bars.OpenTimes[i];
 
                 if (!TryGetAtrPipsAtTime(
@@ -3211,20 +3083,19 @@ namespace cAlgo.Robots
                 if (gapSize < MinimumFvgSizePips * Symbol.PipSize)
                     continue;
 
-                // Reject a fully mitigated FVG before MSS confirmation.
+                // Проверяем FVG не только до MSS, но и до текущей
+                // последней закрытой M5-свечи перед размещением ордера.
                 bool fullyMitigated = false;
 
-                for (int j = i + 1; j <= currentIndex; j++)
+                for (int j = i + 1; j <= validationIndex; j++)
                 {
-                    if (direction == 1 &&
-                        Bars.LowPrices[j] <= gapLow)
+                    if (direction == 1 && Bars.LowPrices[j] <= gapLow)
                     {
                         fullyMitigated = true;
                         break;
                     }
 
-                    if (direction == -1 &&
-                        Bars.HighPrices[j] >= gapHigh)
+                    if (direction == -1 && Bars.HighPrices[j] >= gapHigh)
                     {
                         fullyMitigated = true;
                         break;
@@ -3245,12 +3116,21 @@ namespace cAlgo.Robots
         }
 
         // ORDER BLOCK VALIDATION
-        private bool IsOrderBlockMitigated(int obIndex, int currentIndex)
+        private bool IsOrderBlockMitigated(
+            int obIndex,
+            int validationIndex)
         {
+            if (obIndex < 0 ||
+                validationIndex <= obIndex ||
+                validationIndex >= Bars.Count - 1)
+                return true;
+
             double obHigh = Bars.HighPrices[obIndex];
             double obLow = Bars.LowPrices[obIndex];
 
-            for (int i = obIndex + 1; i < currentIndex; i++)
+            for (int i = obIndex + 1;
+                 i <= validationIndex;
+                 i++)
             {
                 bool overlapsZone =
                     Bars.LowPrices[i] <= obHigh &&
@@ -3263,13 +3143,24 @@ namespace cAlgo.Robots
             return false;
         }
 
-        private int FindOrderBlock(int currentIndex, int direction)
+        private int FindOrderBlock(
+            int mssIndex,
+            int validationIndex,
+            int direction)
         {
+            if (mssIndex < 0 ||
+                validationIndex < mssIndex ||
+                validationIndex >= Bars.Count - 1 ||
+                _sweepLtfIndex < 0)
+                return -1;
+
+            // OB ищется относительно первоначальной MSS-свечи,
+            // а не относительно текущей свечи после задержки.
             int start = Math.Max(
                 _sweepLtfIndex + 1,
-                currentIndex - ObLookback);
+                mssIndex - ObLookback);
 
-            for (int i = currentIndex - 1; i >= start; i--)
+            for (int i = mssIndex - 1; i >= start; i--)
             {
                 double open = Bars.OpenPrices[i];
                 double close = Bars.ClosePrices[i];
@@ -3283,13 +3174,13 @@ namespace cAlgo.Robots
                 bool isOppositeCandle =
                     direction == 1
                         ? close < open
-                        : close > open;
+                        : direction == -1 && close > open;
 
                 if (!isOppositeCandle)
                     continue;
 
-                // This is the latest opposing candle.
-                // Do not fall back to an older OB if it fails validation.
+                // Последняя противоположная свеча перед MSS.
+                // При отказе от неё не переходим к более старому OB.
 
                 if (direction == 1 && obLow < _sweepExtreme)
                 {
@@ -3313,10 +3204,11 @@ namespace cAlgo.Robots
                     return -1;
                 }
 
+                // Displacement проверяем именно на MSS-свече.
                 bool displacementValid =
                     direction == 1
-                        ? Bars.ClosePrices[currentIndex] > obHigh
-                        : Bars.ClosePrices[currentIndex] < obLow;
+                        ? Bars.ClosePrices[mssIndex] > obHigh
+                        : Bars.ClosePrices[mssIndex] < obLow;
 
                 if (!displacementValid)
                 {
@@ -3329,14 +3221,15 @@ namespace cAlgo.Robots
                     return -1;
                 }
 
+                // Проверяем митигирование до текущей закрытой свечи.
                 if (RejectMitigatedOrderBlocks &&
-                    IsOrderBlockMitigated(i, currentIndex))
+                    IsOrderBlockMitigated(i, validationIndex))
                 {
                     _mitigatedObRejected++;
 
                     Print(
-                        "OB REJECTED: Latest opposing candle already mitigated. Index: {0}",
-                        i);
+                        "OB REJECTED: Latest opposing candle already mitigated. OB: {0} | MSS: {1} | Validation: {2}",
+                        i, mssIndex, validationIndex);
 
                     return -1;
                 }
@@ -3346,7 +3239,8 @@ namespace cAlgo.Robots
                 double fvgHigh;
 
                 bool hasFvg = FindFairValueGap(
-                    currentIndex,
+                    mssIndex,
+                    validationIndex,
                     direction,
                     i + 1,
                     out fvgIndex,
@@ -3359,7 +3253,7 @@ namespace cAlgo.Robots
 
                     DrawFvgVisualization(
                         fvgIndex,
-                        currentIndex,
+                        validationIndex,
                         fvgLow,
                         fvgHigh,
                         direction);
@@ -3377,8 +3271,8 @@ namespace cAlgo.Robots
                     _fvgRejected++;
 
                     Print(
-                        "OB REJECTED: Latest OB has no valid post-OB FVG. Index: {0}",
-                        i);
+                        "OB REJECTED: No valid unmitigated post-OB FVG remains. OB: {0} | MSS: {1} | Validation: {2}",
+                        i, mssIndex, validationIndex);
 
                     return -1;
                 }
@@ -3422,13 +3316,15 @@ namespace cAlgo.Robots
 
                 DrawOrderBlockVisualization(
                     i,
-                    currentIndex,
+                    validationIndex,
                     direction);
 
                 Print(
-                    "{0} OB SELECTED | Index: {1} | Entry: {2} | SL: {3} | SL pips: {4:F2}",
+                    "{0} OB SELECTED | Index: {1} | MSS: {2} | Validation: {3} | Entry: {4} | SL: {5} | SL pips: {6:F2}",
                     direction == 1 ? "BULLISH" : "BEARISH",
                     i,
+                    mssIndex,
+                    validationIndex,
                     candidateEntry,
                     candidateStop,
                     candidateStopPips);
@@ -3933,11 +3829,12 @@ namespace cAlgo.Robots
                 return;
             }
 
-            if (RiskPercent <= 0 || RiskPercent > 10.0 || RiskReward <= 0 ||
-                double.IsNaN(RiskPercent) || double.IsInfinity(RiskPercent) ||
-                double.IsNaN(RiskReward) || double.IsInfinity(RiskReward))
+            if (RiskPercent <= 0 ||
+                RiskPercent > 10.0 ||
+                double.IsNaN(RiskPercent) ||
+                double.IsInfinity(RiskPercent))
             {
-                Print("ORDER REJECTED: RiskPercent must be > 0 and <= 10%; RiskReward must be positive.");
+                Print("ORDER REJECTED: RiskPercent must be > 0 and <= 10%.");
                 ResetSetup();
                 return;
             }
@@ -4041,8 +3938,6 @@ namespace cAlgo.Robots
                 ResetSetup();
                 return;
             }
-
-            double takeProfitPrice = double.NaN;
 
             Print("EXIT MODEL: No fixed Take Profit.");
             Print("Position exit is managed by Stop Loss and Swing Trailing.");
@@ -4312,6 +4207,22 @@ namespace cAlgo.Robots
 
                     if (hasExpectedStop)
                     {
+                        bool correctInitialStopSide =
+                            position.TradeType == TradeType.Buy
+                                ? originalStopLoss < position.EntryPrice
+                                : originalStopLoss > position.EntryPrice;
+
+                        if (double.IsNaN(originalStopLoss) ||
+                            double.IsInfinity(originalStopLoss) ||
+                            !correctInitialStopSide)
+                        {
+                            Print(
+                                "CRITICAL: Cannot reconstruct original risk for position {0}. Saved SL is invalid or on the wrong side of entry.",
+                                position.Id);
+
+                            return;
+                        }
+
                         state.InitialStopLoss = originalStopLoss;
 
                         state.InitialRiskPips = Math.Abs(
@@ -4319,12 +4230,22 @@ namespace cAlgo.Robots
                         ) / Symbol.PipSize;
 
                         if (position.TradeType == TradeType.Buy &&
-                            originalStopLoss >= position.EntryPrice)
+                            position.StopLoss.HasValue &&
+                            position.StopLoss.Value >= position.EntryPrice)
                             state.BreakEvenCompleted = true;
 
                         if (position.TradeType == TradeType.Sell &&
-                            originalStopLoss <= position.EntryPrice)
+                            position.StopLoss.HasValue &&
+                            position.StopLoss.Value <= position.EntryPrice)
                             state.BreakEvenCompleted = true;
+                    }
+                    else
+                    {
+                        Print(
+                            "CRITICAL: Position {0} has no saved original SL. Initial RR cannot be reconstructed reliably.",
+                            position.Id);
+
+                        return;
                     }
                 }
 
