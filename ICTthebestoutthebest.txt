@@ -693,6 +693,12 @@ namespace cAlgo.Robots
             LocalStorage.Flush(LocalStorageScope.Instance);
         }
 
+        private void RemovePendingOrderStateAndSave(int orderId)
+        {
+            if (_pendingOrderStates.Remove(orderId))
+                SavePendingOrderStates();
+        }
+
         private void LoadPendingOrderStates()
         {
             string value = LocalStorage.GetString(
@@ -1076,37 +1082,64 @@ namespace cAlgo.Robots
 
             bool changed = false;
 
+            // Допускаем отклонение цены исполнения от цены pending order,
+            // но не сопоставляем ордера, если кандидаты слишком близки друг к другу.
+            double tolerance = Math.Max(
+                Symbol.PipSize * 20.0,
+                Symbol.TickSize * 50.0);
+
+            double ambiguityGap = Math.Max(
+                Symbol.PipSize * 2.0,
+                Symbol.TickSize * 5.0);
+
             foreach (var position in matchingPositions)
             {
                 if (_positionExpectedStopLoss.ContainsKey(position.Id))
                     continue;
 
-                double tolerance = Math.Max(
-                    Symbol.PipSize * 5.0,
-                    Symbol.TickSize * 10.0);
-
-                PendingOrderState candidate = _pendingOrderStates.Values
+                var candidates = _pendingOrderStates.Values
                     .Where(state =>
                         state.TradeType == position.TradeType &&
+                        !double.IsNaN(state.EntryPrice) &&
+                        !double.IsInfinity(state.EntryPrice) &&
+                        !double.IsNaN(state.ExpectedStopLoss) &&
+                        !double.IsInfinity(state.ExpectedStopLoss) &&
+                        (position.TradeType == TradeType.Buy
+                            ? state.ExpectedStopLoss < position.EntryPrice
+                            : state.ExpectedStopLoss > position.EntryPrice) &&
                         Math.Abs(state.EntryPrice - position.EntryPrice) <= tolerance)
                     .OrderBy(state =>
                         Math.Abs(state.EntryPrice - position.EntryPrice))
-                    .FirstOrDefault();
+                    .ToList();
 
-                if (candidate == null)
+                if (candidates.Count == 0)
                     continue;
 
-                bool correctSide = position.TradeType == TradeType.Buy
-                    ? candidate.ExpectedStopLoss < position.EntryPrice
-                    : candidate.ExpectedStopLoss > position.EntryPrice;
+                double bestDistance = Math.Abs(
+                    candidates[0].EntryPrice - position.EntryPrice);
 
-                if (!correctSide)
+                // Если два ордера имеют почти одинаковую цену входа,
+                // нельзя надёжно определить, какой из них исполнился.
+                if (candidates.Count > 1)
                 {
-                    Print(
-                        "CRITICAL: Recovered initial SL is on the wrong side of position {0}.",
-                        position.Id);
-                    continue;
+                    double secondDistance = Math.Abs(
+                        candidates[1].EntryPrice - position.EntryPrice);
+
+                    if (secondDistance - bestDistance < ambiguityGap)
+                    {
+                        Print(
+                            "WARNING: Ambiguous pending-order match for position {0}. " +
+                            "Best distance={1:F2}, second distance={2:F2}. " +
+                            "Original SL was not assigned.",
+                            position.Id,
+                            bestDistance / Symbol.PipSize,
+                            secondDistance / Symbol.PipSize);
+
+                        continue;
+                    }
                 }
+
+                PendingOrderState candidate = candidates[0];
 
                 _positionExpectedStopLoss[position.Id] =
                     candidate.ExpectedStopLoss;
@@ -1115,9 +1148,11 @@ namespace cAlgo.Robots
                 changed = true;
 
                 Print(
-                    "INITIAL SL RESTORED | Position={0} | Initial SL={1}",
+                    "INITIAL SL RESTORED | Position={0} | Initial SL={1} | " +
+                    "Entry difference={2:F2} pips",
                     position.Id,
-                    candidate.ExpectedStopLoss);
+                    candidate.ExpectedStopLoss,
+                    bestDistance / Symbol.PipSize);
             }
 
             if (changed)
@@ -3770,9 +3805,13 @@ namespace cAlgo.Robots
 
         private bool TryLoadPositionManagementState(
             int positionId,
+            Position position,
             out PositionManagementState state)
         {
             state = null;
+
+            if (position == null || Symbol.PipSize <= 0)
+                return false;
 
             string value = LocalStorage.GetString(
                 GetPositionStateKey(positionId),
@@ -3811,10 +3850,48 @@ namespace cAlgo.Robots
             if (!bool.TryParse(parts[3], out trailingStarted))
                 return false;
 
+            // Проверяем числовые значения.
             if (initialRisk <= 0 ||
                 double.IsNaN(initialRisk) ||
-                double.IsInfinity(initialRisk))
+                double.IsInfinity(initialRisk) ||
+                double.IsNaN(initialStopLoss) ||
+                double.IsInfinity(initialStopLoss))
                 return false;
+
+            // Первоначальный SL должен находиться на правильной стороне входа.
+            bool correctSide = position.TradeType == TradeType.Buy
+                ? initialStopLoss < position.EntryPrice
+                : initialStopLoss > position.EntryPrice;
+
+            if (!correctSide)
+            {
+                Print(
+                    "CRITICAL: Stored initial SL has wrong side for position {0}.",
+                    positionId);
+
+                return false;
+            }
+
+            // Проверяем, соответствует ли сохранённый риск расстоянию Entry-SL.
+            double calculatedRisk = Math.Abs(
+                position.EntryPrice - initialStopLoss) / Symbol.PipSize;
+
+            double riskTolerance = Math.Max(
+                2.0,
+                calculatedRisk * 0.05);
+
+            if (calculatedRisk <= 0 ||
+                Math.Abs(calculatedRisk - initialRisk) > riskTolerance)
+            {
+                Print(
+                    "CRITICAL: Stored initial risk mismatch for position {0}. " +
+                    "Stored={1:F2} pips, calculated={2:F2} pips.",
+                    positionId,
+                    initialRisk,
+                    calculatedRisk);
+
+                return false;
+            }
 
             state = new PositionManagementState
             {
@@ -3841,6 +3918,7 @@ namespace cAlgo.Robots
 
                 if (!TryLoadPositionManagementState(
                     position.Id,
+                    position,
                     out state))
                     continue;
 
@@ -3918,8 +3996,16 @@ namespace cAlgo.Robots
             foreach (var order in orders)
             {
                 var cancelResult = CancelPendingOrder(order);
-                if (!cancelResult.IsSuccessful)
-                    Print("RISK GUARD: Failed to cancel pending order {0}: {1}", order.Id, cancelResult.Error);
+
+                if (cancelResult.IsSuccessful)
+                {
+                    RemovePendingOrderStateAndSave(order.Id);
+                }
+                else
+                {
+                    Print("RISK GUARD: Failed to cancel pending order {0}: {1}",
+                        order.Id, cancelResult.Error);
+                }
             }
 
             var positions = Positions
@@ -4168,6 +4254,8 @@ namespace cAlgo.Robots
 
                 if (result.IsSuccessful)
                 {
+                    RemovePendingOrderStateAndSave(order.Id);
+
                     _pendingOrdersCancelledByBias++;
                     Print("BIAS INVALIDATION: Pending order {0} cancelled successfully.", order.Id);
                 }
@@ -4214,9 +4302,13 @@ namespace cAlgo.Robots
                 var result = CancelPendingOrder(order);
 
                 if (result.IsSuccessful)
+                {
+                    RemovePendingOrderStateAndSave(order.Id);
+
                     Print("TRADING HOURS: Pending order {0} cancelled; outside allowed UTC session ({1:D2}:{2:D2}-{3:D2}:{4:D2}).",
                         order.Id, TradingStartHourUtc, TradingStartMinuteUtc,
                         TradingEndHourUtc, TradingEndMinuteUtc);
+                }
                 else
                     Print("TRADING HOURS: Failed to cancel pending order {0}: {1}",
                         order.Id, result.Error);
@@ -4257,7 +4349,7 @@ namespace cAlgo.Robots
                 var result = CancelPendingOrder(order);
                 if (result.IsSuccessful)
                 {
-                    _pendingOrderStates.Remove(order.Id);
+                    RemovePendingOrderStateAndSave(order.Id);
                     Print("FILL PROTECTION: Sibling pending order cancelled. ID {0}", order.Id);
                 }
                 else
@@ -4310,6 +4402,7 @@ namespace cAlgo.Robots
             {
                 if (!TryLoadPositionManagementState(
                     position.Id,
+                    position,
                     out state))
                 {
                     state = new PositionManagementState();
@@ -4704,7 +4797,10 @@ namespace cAlgo.Robots
                 var result = CancelPendingOrder(order);
 
                 if (result.IsSuccessful)
+                {
+                    RemovePendingOrderStateAndSave(order.Id);
                     Print("SPREAD: Pending order cancelled. ID {0}", order.Id);
+                }
                 else
                     Print("SPREAD: Cancel failed. {0}", result.Error);
             }
@@ -4749,7 +4845,10 @@ namespace cAlgo.Robots
                 var result = CancelPendingOrder(order);
 
                 if (result.IsSuccessful)
+                {
+                    RemovePendingOrderStateAndSave(order.Id);
                     Print("WEEKEND: Order cancelled. ID {0}", order.Id);
+                }
                 else
                     Print("WEEKEND: Cancel failed. {0}", result.Error);
             }
