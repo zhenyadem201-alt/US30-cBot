@@ -373,6 +373,16 @@ namespace cAlgo.Robots
             public SetupStage Stage = SetupStage.WaitingForMss;
             public bool MssConfirmed;
             public int MssIndex = -1;
+            // Two-stage MSS state
+            public bool MssBreakPending;
+            public int MssBreakIndex = -1;
+            public double MssBreakLevel = double.NaN;
+            // Pre-sweep MSS structure state
+            public int PreSweepStructurePivotIndex = -1;
+            public double PreSweepStructureLevel = double.NaN;
+            public bool PreSweepBreakPending;
+            public int PreSweepBreakIndex = -1;
+            public int PreSweepLastProcessedIndex = -1;
             public bool HoursDeferralLogged;
             public bool SpreadDeferralLogged;
         }
@@ -385,8 +395,9 @@ namespace cAlgo.Robots
             public double ExpectedStopLoss;
         }
 
-        private const int MaximumActiveSetups = 2;
-        private const int MaximumPendingOrders = 2;
+        // Only one active trading idea is allowed at a time.
+        private const int MaximumActiveSetups = 1;
+        private const int MaximumPendingOrders = 1;
         private int _nextSetupId = 1;
         private int _lastPlacedPendingOrderId = -1;
         private readonly List<SetupContext> _activeSetups = new List<SetupContext>();
@@ -965,7 +976,7 @@ namespace cAlgo.Robots
                 else
                 {
                     if (!context.MssConfirmed && ltfIndex > context.SweepLtfIndex &&
-                        CheckDisplacementAndMSS(ltfIndex, context.Direction))
+                        CheckDisplacementAndMSS(ltfIndex, context))
                     {
                         context.MssConfirmed = true;
                         context.MssIndex = ltfIndex;
@@ -1047,7 +1058,7 @@ namespace cAlgo.Robots
         // SETUP CONTEXT HELPERS
         private SetupContext CaptureCurrentSetup()
         {
-            return new SetupContext
+            SetupContext context = new SetupContext
             {
                 SetupId = _nextSetupId++,
                 Direction = _direction,
@@ -1062,6 +1073,305 @@ namespace cAlgo.Robots
                 ExpiryLtfIndex = _sweepLtfIndex + SetupExpiryBars,
                 Stage = SetupStage.WaitingForMss
             };
+
+            InitializePreSweepStructure(context);
+            return context;
+        }
+
+        private TimeFrame GetAtrTimeFrame(AtrTimeframeChoice timeframe)
+        {
+            switch (timeframe)
+            {
+                case AtrTimeframeChoice.M5:
+                    return TimeFrame.Minute5;
+                case AtrTimeframeChoice.M15:
+                    return TimeFrame.Minute15;
+                case AtrTimeframeChoice.H1:
+                    return TimeFrame.Hour;
+                case AtrTimeframeChoice.H4:
+                    return TimeFrame.Hour4;
+                case AtrTimeframeChoice.D1:
+                    return TimeFrame.Daily;
+                default:
+                    return TimeFrame.Minute5;
+            }
+        }
+
+        private int GetTimeFrameMinutes(TimeFrame tf)
+        {
+            if (tf == TimeFrame.Minute5) return 5;
+            if (tf == TimeFrame.Minute15) return 15;
+            if (tf == TimeFrame.Minute30) return 30;
+            if (tf == TimeFrame.Hour) return 60;
+            if (tf == TimeFrame.Hour4) return 240;
+            if (tf == TimeFrame.Daily) return 1440;
+            return 5;
+        }
+
+        // Returns Wilder ATR using only ATR bars that have completely closed
+        // at or before evaluationTime (no look-ahead).
+        private bool TryGetClosedAtrPipsAtTime(
+            AtrTimeframeChoice timeframe,
+            int period,
+            DateTime evaluationTime,
+            out double atrPips)
+        {
+            atrPips = double.NaN;
+            if (period < 2 || Symbol.PipSize <= 0 || evaluationTime == DateTime.MinValue)
+                return false;
+
+            Bars atrBars = GetAtrBars(timeframe);
+            if (atrBars == null || atrBars.Count <= period)
+                return false;
+
+            int tfMinutes = GetTimeFrameMinutes(GetAtrTimeFrame(timeframe));
+            int lastClosedIndex = -1;
+            int low = 0;
+            int high = atrBars.Count - 1;
+
+            while (low <= high)
+            {
+                int mid = low + (high - low) / 2;
+                DateTime barCloseTime = atrBars.OpenTimes[mid].AddMinutes(tfMinutes);
+                if (barCloseTime <= evaluationTime)
+                {
+                    lastClosedIndex = mid;
+                    low = mid + 1;
+                }
+                else
+                {
+                    high = mid - 1;
+                }
+            }
+
+            if (lastClosedIndex < period)
+                return false;
+
+            string cacheKey = "CLOSED_" + timeframe.ToString() + "_" + period.ToString() +
+                "_" + lastClosedIndex.ToString();
+            double atrPrice;
+            if (!_historicalAtrCache.TryGetValue(cacheKey, out atrPrice))
+            {
+                double atr = 0.0;
+                for (int i = 1; i <= period; i++)
+                {
+                    double barHigh = atrBars.HighPrices[i];
+                    double barLow = atrBars.LowPrices[i];
+                    double previousClose = atrBars.ClosePrices[i - 1];
+                    double trueRange = Math.Max(
+                        barHigh - barLow,
+                        Math.Max(Math.Abs(barHigh - previousClose),
+                            Math.Abs(barLow - previousClose)));
+                    atr += trueRange;
+                }
+                atr /= period;
+
+                for (int i = period + 1; i <= lastClosedIndex; i++)
+                {
+                    double barHigh = atrBars.HighPrices[i];
+                    double barLow = atrBars.LowPrices[i];
+                    double previousClose = atrBars.ClosePrices[i - 1];
+                    double trueRange = Math.Max(
+                        barHigh - barLow,
+                        Math.Max(Math.Abs(barHigh - previousClose),
+                            Math.Abs(barLow - previousClose)));
+                    atr = ((atr * (period - 1)) + trueRange) / period;
+                }
+
+                atrPrice = atr;
+                if (_historicalAtrCache.Count > 5000)
+                    _historicalAtrCache.Clear();
+                _historicalAtrCache[cacheKey] = atrPrice;
+            }
+
+            if (atrPrice <= 0 || double.IsNaN(atrPrice) || double.IsInfinity(atrPrice))
+                return false;
+
+            atrPips = atrPrice / Symbol.PipSize;
+            return atrPips > 0 && !double.IsNaN(atrPips) && !double.IsInfinity(atrPips);
+        }
+
+        private int FindSweepBoundaryLtfIndex(DateTime sweepTime)
+        {
+            if (sweepTime == DateTime.MinValue || Bars == null || Bars.Count == 0)
+                return -1;
+
+            int boundary = -1;
+            for (int i = Bars.Count - 2; i >= 0; i--)
+            {
+                if (Bars.OpenTimes[i] <= sweepTime)
+                {
+                    boundary = i;
+                    break;
+                }
+            }
+            return boundary;
+        }
+
+        private void InitializePreSweepStructure(SetupContext context)
+        {
+            if (context == null || InternalSwingStrength <= 0 || LtfLookback <= 0)
+                return;
+
+            if (context.Direction != 1 && context.Direction != -1)
+                return;
+
+            int sweepBoundaryIndex = FindSweepBoundaryLtfIndex(context.SweepCandleTime);
+            if (sweepBoundaryIndex < 0)
+                sweepBoundaryIndex = context.SweepLtfIndex;
+
+            if (sweepBoundaryIndex < 0)
+                return;
+
+            // Pivot and all right-side confirmation bars must form strictly before sweepCandleTime.
+            int lastConfirmedPivotBeforeSweep = sweepBoundaryIndex - InternalSwingStrength - 1;
+            int firstPivot = Math.Max(InternalSwingStrength, lastConfirmedPivotBeforeSweep - LtfLookback);
+
+            if (lastConfirmedPivotBeforeSweep < firstPivot)
+                return;
+
+            int selectedPivot = -1;
+
+            for (int i = lastConfirmedPivotBeforeSweep; i >= firstPivot; i--)
+            {
+                bool isSwing = context.Direction == 1
+                    ? IsInternalSwingHigh(Bars, i, InternalSwingStrength)
+                    : IsInternalSwingLow(Bars, i, InternalSwingStrength);
+
+                if (!isSwing)
+                    continue;
+
+                double level = context.Direction == 1
+                    ? Bars.HighPrices[i]
+                    : Bars.LowPrices[i];
+
+                // Ensure the structure was not already broken before the sweep boundary.
+                bool alreadyBrokenBeforeSweep = false;
+                for (int j = i + InternalSwingStrength + 1; j <= sweepBoundaryIndex; j++)
+                {
+                    if (context.Direction == 1 && Bars.ClosePrices[j] > level)
+                    {
+                        alreadyBrokenBeforeSweep = true;
+                        break;
+                    }
+                    if (context.Direction == -1 && Bars.ClosePrices[j] < level)
+                    {
+                        alreadyBrokenBeforeSweep = true;
+                        break;
+                    }
+                }
+
+                if (alreadyBrokenBeforeSweep)
+                    continue;
+
+                selectedPivot = i;
+                break;
+            }
+
+            if (selectedPivot >= 0)
+            {
+                context.PreSweepStructurePivotIndex = selectedPivot;
+                context.PreSweepStructureLevel = context.Direction == 1
+                    ? Bars.HighPrices[selectedPivot]
+                    : Bars.LowPrices[selectedPivot];
+
+                // Start sequential processing from the first LTF bar at or after SweepCandleTime
+                // (or right after the pivot confirmation bar if later).
+                int startBar = sweepBoundaryIndex;
+                for (int i = 0; i <= Bars.Count - 2; i++)
+                {
+                    if (Bars.OpenTimes[i] >= context.SweepCandleTime)
+                    {
+                        startBar = i;
+                        break;
+                    }
+                }
+
+                int minStart = Math.Max(startBar, selectedPivot + InternalSwingStrength + 1);
+                context.PreSweepLastProcessedIndex = minStart - 1;
+
+                Print(
+                    "PRE-SWEEP STRUCTURE INITIALIZED | Setup ID: {0} | Direction: {1} | Pivot Index: {2} ({3:yyyy-MM-dd HH:mm}) | Level: {4} | Start Bar: {5}",
+                    context.SetupId,
+                    context.Direction == 1 ? "BUY" : "SELL",
+                    selectedPivot,
+                    Bars.OpenTimes[selectedPivot],
+                    context.PreSweepStructureLevel,
+                    minStart);
+            }
+        }
+
+        private void ProcessPreSweepStructureBreaks(SetupContext context, int upToIndex)
+        {
+            if (context == null ||
+                context.PreSweepStructurePivotIndex < 0 ||
+                double.IsNaN(context.PreSweepStructureLevel))
+                return;
+
+            int ltfMinutes = GetTimeFrameMinutes(Bars.TimeFrame);
+            int startIdx = context.PreSweepLastProcessedIndex + 1;
+            int endIdx = Math.Min(upToIndex, Bars.Count - 2);
+
+            if (startIdx > endIdx)
+                return;
+
+            for (int i = startIdx; i <= endIdx; i++)
+            {
+                double barClose = Bars.ClosePrices[i];
+                DateTime barCloseTime = Bars.OpenTimes[i].AddMinutes(ltfMinutes);
+
+                double histAtrPips;
+                double breakBuffer = 0.0;
+                if (TryGetClosedAtrPipsAtTime(
+                    DisplacementAtrTimeframe,
+                    DisplacementAtrPeriod,
+                    barCloseTime,
+                    out histAtrPips))
+                {
+                    breakBuffer = histAtrPips * MssBreakBufferAtrMultiplier * Symbol.PipSize;
+                }
+
+                if (context.PreSweepBreakPending)
+                {
+                    bool invalidated = context.Direction == 1
+                        ? barClose <= context.PreSweepStructureLevel
+                        : barClose >= context.PreSweepStructureLevel;
+
+                    if (invalidated)
+                    {
+                        Print(
+                            "PRE-SWEEP MSS BREAK INVALIDATED | Setup ID: {0} | Level: {1} | Bar: {2:yyyy-MM-dd HH:mm}",
+                            context.SetupId,
+                            context.PreSweepStructureLevel,
+                            Bars.OpenTimes[i]);
+
+                        context.PreSweepBreakPending = false;
+                        context.PreSweepBreakIndex = -1;
+                    }
+                }
+
+                if (!context.PreSweepBreakPending)
+                {
+                    bool broken = context.Direction == 1
+                        ? barClose > context.PreSweepStructureLevel + breakBuffer
+                        : barClose < context.PreSweepStructureLevel - breakBuffer;
+
+                    if (broken)
+                    {
+                        context.PreSweepBreakPending = true;
+                        context.PreSweepBreakIndex = i;
+
+                        Print(
+                            "PRE-SWEEP MSS BREAK RECORDED | Setup ID: {0} | Direction: {1} | Level: {2} | Bar: {3:yyyy-MM-dd HH:mm}",
+                            context.SetupId,
+                            context.Direction == 1 ? "BUY" : "SELL",
+                            context.PreSweepStructureLevel,
+                            Bars.OpenTimes[i]);
+                    }
+                }
+
+                context.PreSweepLastProcessedIndex = i;
+            }
         }
 
         private void LoadSetupContext(SetupContext context)
@@ -1090,8 +1400,20 @@ namespace cAlgo.Robots
 
         private bool CanAcceptAnotherSetup()
         {
-            return !HasOpenPosition() &&
-                _activeSetups.Count + GetMatchingPendingOrders().Length < MaximumActiveSetups;
+            // Do not accept another sweep while any setup,
+            // pending order or open position already exists.
+
+            if (_activeSetups.Count > 0)
+            {
+                return false;
+            }
+
+            if (HasExposure())
+            {
+                return false;
+            }
+
+            return true;
         }
 
         private PendingOrder[] GetMatchingPendingOrders()
@@ -2898,12 +3220,12 @@ namespace cAlgo.Robots
 
                 // Buy: будущая цель — High.
                 if (direction == 1 &&
-                    _m5.HighPrices[i] >= targetPrice)
+                    _m5.HighPrices[i] > targetPrice)
                     return true;
 
                 // Sell: будущая цель — Low.
                 if (direction == -1 &&
-                    _m5.LowPrices[i] <= targetPrice)
+                    _m5.LowPrices[i] < targetPrice)
                     return true;
             }
 
@@ -2915,9 +3237,6 @@ namespace cAlgo.Robots
             double entry,
             double minimumDistancePips)
         {
-            if (direction != 1 && direction != -1)
-                return double.NaN;
-
             if (!EnableLiquidityTargets || _htf == null)
                 return double.NaN;
 
@@ -3434,170 +3753,211 @@ namespace cAlgo.Robots
             return false;
         }
 
-        // DISPLACEMENT + MSS: validate the latest confirmed post-sweep structure only.
-        private bool CheckDisplacementAndMSS(int index, int direction)
+        // DISPLACEMENT + MSS: pre-sweep and post-sweep structure break with displacement confirmation.
+        private bool CheckDisplacementAndMSS(
+            int index,
+            SetupContext context)
         {
-            if (_sweepLtfIndex < 0 ||
-                index <= _sweepLtfIndex ||
+            if (context == null ||
+                context.SweepLtfIndex < 0 ||
+                index <= context.SweepLtfIndex ||
                 index >= Bars.Count - 1 ||
                 AverageBodyPeriod <= 0 ||
                 InternalSwingStrength <= 0)
                 return false;
 
+            // Process pre-sweep structure sequentially across historical bars inside/after sweep and current bar.
+            ProcessPreSweepStructureBreaks(context, index);
+
+            double atrPips;
+
+            if (!TryGetAtrPips(
+                DisplacementAtrTimeframe,
+                DisplacementAtrPeriod,
+                out atrPips))
+                return false;
+
+            double breakBuffer =
+                atrPips *
+                MssBreakBufferAtrMultiplier *
+                Symbol.PipSize;
+
+            double close = Bars.ClosePrices[index];
+            double open = Bars.OpenPrices[index];
+
+            // 1. Invalidate a remembered post-sweep structure break if price
+            // closes back through the broken level.
+            if (context.MssBreakPending)
+            {
+                bool invalidated = context.Direction == 1
+                    ? close <= context.MssBreakLevel
+                    : close >= context.MssBreakLevel;
+
+                if (invalidated)
+                {
+                    Print(
+                        "MSS STRUCTURE BREAK INVALIDATED | Setup ID: {0} | Level: {1}",
+                        context.SetupId,
+                        context.MssBreakLevel);
+
+                    context.MssBreakPending = false;
+                    context.MssBreakIndex = -1;
+                    context.MssBreakLevel = double.NaN;
+                }
+            }
+
+            // 2. Find and record the latest confirmed post-sweep swing break.
+            if (!context.MssBreakPending)
+            {
+                int lastConfirmedPivot =
+                    index - InternalSwingStrength - 1;
+
+                int from = Math.Max(
+                    context.SweepLtfIndex + 1,
+                    index - LtfLookback);
+
+                if (from <= lastConfirmedPivot)
+                {
+                    int structureIndex = -1;
+
+                    for (int i = lastConfirmedPivot; i >= from; i--)
+                    {
+                        bool isStructure = context.Direction == 1
+                            ? IsInternalSwingHigh(
+                                Bars, i, InternalSwingStrength)
+                            : IsInternalSwingLow(
+                                Bars, i, InternalSwingStrength);
+
+                        if (isStructure)
+                        {
+                            structureIndex = i;
+                            break;
+                        }
+                    }
+
+                    if (structureIndex >= 0)
+                    {
+                        double level = context.Direction == 1
+                            ? Bars.HighPrices[structureIndex]
+                            : Bars.LowPrices[structureIndex];
+
+                        bool broken = context.Direction == 1
+                            ? close > level + breakBuffer
+                            : close < level - breakBuffer;
+
+                        if (broken)
+                        {
+                            context.MssBreakPending = true;
+                            context.MssBreakIndex = index;
+                            context.MssBreakLevel = level;
+
+                            Print(
+                                "MSS STRUCTURE BREAK RECORDED | Setup ID: {0} | Direction: {1} | Level: {2} | Time: {3}",
+                                context.SetupId,
+                                context.Direction == 1 ? "BUY" : "SELL",
+                                level,
+                                Bars.OpenTimes[index]);
+                        }
+                    }
+                }
+            }
+
+            bool hasPreSweepBreak = context.PreSweepBreakPending &&
+                context.PreSweepStructurePivotIndex >= 0 &&
+                !double.IsNaN(context.PreSweepStructureLevel);
+            bool hasPostSweepBreak = context.MssBreakPending &&
+                !double.IsNaN(context.MssBreakLevel);
+
+            if (!hasPreSweepBreak && !hasPostSweepBreak)
+                return false;
+
+            double activeStructureLevel = hasPreSweepBreak
+                ? context.PreSweepStructureLevel
+                : context.MssBreakLevel;
+
+            int activeBreakIndex = hasPreSweepBreak
+                ? context.PreSweepBreakIndex
+                : context.MssBreakIndex;
+
+            // 3. Wait for a qualifying displacement candle.
             int firstAverageIndex = index - AverageBodyPeriod;
+
             if (firstAverageIndex < 0)
                 return false;
 
             double averageBody = 0.0;
 
             for (int i = index - 1; i >= firstAverageIndex; i--)
+            {
                 averageBody += Math.Abs(
                     Bars.ClosePrices[i] - Bars.OpenPrices[i]);
+            }
 
             averageBody /= AverageBodyPeriod;
 
             if (averageBody <= 0)
                 return false;
 
-            double open = Bars.OpenPrices[index];
-            double close = Bars.ClosePrices[index];
             double body = Math.Abs(close - open);
 
-            double displacementAtrPips;
-
-            if (!TryGetAtrPips(
-                DisplacementAtrTimeframe,
-                DisplacementAtrPeriod,
-                out displacementAtrPips))
-                return false;
-
-            double minimumDisplacementPrice =
-                displacementAtrPips *
+            double minimumDisplacement =
+                atrPips *
                 DisplacementAtrMultiplier *
                 Symbol.PipSize;
 
             if (body < averageBody * DisplacementMultiplier ||
-                body < minimumDisplacementPrice)
+                body < minimumDisplacement)
                 return false;
 
-            // Используем только подтверждённые внутренние Swing,
-            // сформированные после подтверждения Sweep.
-            int lastConfirmedPivot =
-                index - InternalSwingStrength - 1;
-
-            int from = Math.Max(
-                _sweepLtfIndex + 1,
-                index - LtfLookback);
-
-            if (from > lastConfirmedPivot)
-                return false;
-
-            double breakBuffer =
-                displacementAtrPips *
-                MssBreakBufferAtrMultiplier *
-                Symbol.PipSize;
-
-            double previousClose = Bars.ClosePrices[index - 1];
-
-            double candleRange =
+            double range =
                 Bars.HighPrices[index] - Bars.LowPrices[index];
 
-            if (candleRange <= Symbol.TickSize)
+            if (range <= Symbol.TickSize)
                 return false;
 
             double closePosition =
-                (close - Bars.LowPrices[index]) / candleRange;
+                (close - Bars.LowPrices[index]) / range;
 
-            if (direction == 1)
+            // 4. Bullish MSS confirmation.
+            if (context.Direction == 1)
             {
                 if (close <= open ||
-                    closePosition < MssMinimumClosePosition)
-                    return false;
-
-                // Последний подтверждённый внутренний Swing High.
-                int structureHighIndex = -1;
-
-                for (int i = lastConfirmedPivot; i >= from; i--)
-                {
-                    if (IsInternalSwingHigh(
-                        Bars, i, InternalSwingStrength))
-                    {
-                        structureHighIndex = i;
-                        break;
-                    }
-                }
-
-                if (structureHighIndex < 0)
-                    return false;
-
-                double structureHigh =
-                    Bars.HighPrices[structureHighIndex];
-
-                bool freshBreak =
-                    previousClose <= structureHigh + breakBuffer &&
-                    close > structureHigh + breakBuffer;
-
-                if (!freshBreak)
+                    closePosition < MssMinimumClosePosition ||
+                    close <= activeStructureLevel)
                     return false;
 
                 Print(
-                    "BULLISH MSS CONFIRMED | Sweep low: {0} | " +
-                    "Latest structure high broken: {1} | " +
-                    "Body: {2:F2} pips | Avg body: {3:F2} pips",
-                    _sweepExtreme,
-                    structureHigh,
-                    body / Symbol.PipSize,
-                    averageBody / Symbol.PipSize);
+                    "BULLISH MSS CONFIRMED ({0}) | Sweep low: {1} | Structure: {2} | Break bar: {3} | Displacement bar: {4}",
+                    hasPreSweepBreak ? "PRE-SWEEP" : "POST-SWEEP",
+                    context.SweepExtreme,
+                    activeStructureLevel,
+                    activeBreakIndex >= 0 && activeBreakIndex < Bars.Count ? Bars.OpenTimes[activeBreakIndex] : Bars.OpenTimes[index],
+                    Bars.OpenTimes[index]);
 
                 DrawDisplacementAndMssVisualization(
-                    index, direction, structureHigh);
+                    index, context.Direction, activeStructureLevel);
 
                 return true;
             }
 
-            if (direction == -1)
+            // 5. Bearish MSS confirmation.
+            if (context.Direction == -1)
             {
                 if (close >= open ||
-                    closePosition > (1.0 - MssMinimumClosePosition))
-                    return false;
-
-                // Последний подтверждённый внутренний Swing Low.
-                int structureLowIndex = -1;
-
-                for (int i = lastConfirmedPivot; i >= from; i--)
-                {
-                    if (IsInternalSwingLow(
-                        Bars, i, InternalSwingStrength))
-                    {
-                        structureLowIndex = i;
-                        break;
-                    }
-                }
-
-                if (structureLowIndex < 0)
-                    return false;
-
-                double structureLow =
-                    Bars.LowPrices[structureLowIndex];
-
-                bool freshBreak =
-                    previousClose >= structureLow - breakBuffer &&
-                    close < structureLow - breakBuffer;
-
-                if (!freshBreak)
+                    closePosition > (1.0 - MssMinimumClosePosition) ||
+                    close >= activeStructureLevel)
                     return false;
 
                 Print(
-                    "BEARISH MSS CONFIRMED | Sweep high: {0} | " +
-                    "Latest structure low broken: {1} | " +
-                    "Body: {2:F2} pips | Avg body: {3:F2} pips",
-                    _sweepExtreme,
-                    structureLow,
-                    body / Symbol.PipSize,
-                    averageBody / Symbol.PipSize);
+                    "BEARISH MSS CONFIRMED ({0}) | Sweep high: {1} | Structure: {2} | Break bar: {3} | Displacement bar: {4}",
+                    hasPreSweepBreak ? "PRE-SWEEP" : "POST-SWEEP",
+                    context.SweepExtreme,
+                    activeStructureLevel,
+                    activeBreakIndex >= 0 && activeBreakIndex < Bars.Count ? Bars.OpenTimes[activeBreakIndex] : Bars.OpenTimes[index],
+                    Bars.OpenTimes[index]);
 
                 DrawDisplacementAndMssVisualization(
-                    index, direction, structureLow);
+                    index, context.Direction, activeStructureLevel);
 
                 return true;
             }
