@@ -395,9 +395,9 @@ namespace cAlgo.Robots
             public double ExpectedStopLoss;
         }
 
-        // Only one active trading idea is allowed at a time.
-        private const int MaximumActiveSetups = 1;
-        private const int MaximumPendingOrders = 1;
+        // Allow up to two independent trading opportunities.
+        private const int MaximumActiveSetups = 2;
+        private const int MaximumPendingOrders = 2;
         private int _nextSetupId = 1;
         private int _lastPlacedPendingOrderId = -1;
         private readonly List<SetupContext> _activeSetups = new List<SetupContext>();
@@ -1400,18 +1400,18 @@ namespace cAlgo.Robots
 
         private bool CanAcceptAnotherSetup()
         {
-            // Do not accept another sweep while any setup,
-            // pending order or open position already exists.
-
-            if (_activeSetups.Count > 0)
-            {
+            // Never accept new setups while a position is open.
+            if (HasOpenPosition())
                 return false;
-            }
 
-            if (HasExposure())
-            {
+            // Count both active setups and already placed pending orders.
+            int activeSetups = _activeSetups.Count;
+            int pendingOrders = GetMatchingPendingOrders().Length;
+
+            int totalOpportunities = activeSetups + pendingOrders;
+
+            if (totalOpportunities >= MaximumActiveSetups)
                 return false;
-            }
 
             return true;
         }
@@ -5094,6 +5094,14 @@ namespace cAlgo.Robots
             {
                 Print("ORDER REJECTED: Maximum pending-order count ({0}) reached.",
                     MaximumPendingOrders);
+                ResetSetup(true);
+                return;
+            }
+
+            // Never place another order if a position is already open.
+            if (HasOpenPosition())
+            {
+                Print("ORDER REJECTED: Position is already open. Only one position is allowed.");
                 ResetSetup(true);
                 return;
             }
