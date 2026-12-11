@@ -421,6 +421,10 @@ namespace cAlgo.Robots
         // A liquidity pool may trigger only one sweep per level identity.
         private readonly HashSet<string> _usedLiquidityLevels = new HashSet<string>();
 
+        // Prevent multiple setups from the same sweep candle and direction.
+        private readonly HashSet<string> _acceptedSweepEvents =
+            new HashSet<string>();
+
         private DateTime _lastHtfBarTime = DateTime.MinValue;
         private DateTime _lastLtfBarTime = DateTime.MinValue;
 
@@ -653,10 +657,12 @@ namespace cAlgo.Robots
 
             EnforceMissingStopLossProtection();
             ManageOpenPositions();
+            Positions.Opened += OnPositionOpened;
         }
 
         protected override void OnStop()
         {
+            Positions.Opened -= OnPositionOpened;
             Print("========================================");
             Print("ICT BALANCED v2.0 DIAGNOSTICS SUMMARY");
             Print("Sweeps detected: {0}", _sweepsDetected);
@@ -718,6 +724,40 @@ namespace cAlgo.Robots
             ClearRetainedSweepVisualizationWhenFlat();
 
             EnforceSpreadProtection();
+        }
+
+        private void OnPositionOpened(PositionOpenedEventArgs args)
+        {
+            Position position = args.Position;
+
+            // React only to positions opened by this cBot on this symbol.
+            if (position.SymbolName != SymbolName ||
+                position.Label != BotLabel)
+                return;
+
+            Print("POSITION OPENED | ID: {0} | Cancelling sibling pending orders.",
+                position.Id);
+
+            // No unfilled setup should remain after a position is opened.
+            ClearUnfilledSetupContexts();
+
+            foreach (var order in GetMatchingPendingOrders())
+            {
+                var result = CancelPendingOrder(order);
+
+                if (result.IsSuccessful)
+                {
+                    RemovePendingOrderStateAndSave(order.Id);
+
+                    Print("FILL PROTECTION: Pending order cancelled after position opened. ID: {0}",
+                        order.Id);
+                }
+                else
+                {
+                    Print("FILL PROTECTION ERROR | Order: {0} | Error: {1}",
+                        order.Id, result.Error);
+                }
+            }
         }
 
         private void SavePendingOrderStates()
@@ -933,10 +973,28 @@ namespace cAlgo.Robots
                 if (_direction != 0 && _sweepsAccepted > acceptedBefore)
                 {
                     SetupContext context = CaptureCurrentSetup();
-                    _activeSetups.Add(context);
-                    Print("SETUP CONTEXT CREATED | ID: {0} | Direction: {1} | Active: {2} | Pending: {3}",
-                        context.SetupId, context.Direction == 1 ? "BUY" : "SELL",
-                        _activeSetups.Count, GetMatchingPendingOrders().Length);
+
+                    // One sweep candle in one direction = one independent setup.
+                    // Different sweep candles can still create new setups.
+                    string sweepEventKey =
+                        context.Direction + "|" + context.SweepCandleTime.Ticks;
+
+                    if (_acceptedSweepEvents.Add(sweepEventKey))
+                    {
+                        _activeSetups.Add(context);
+
+                        Print("SETUP CONTEXT CREATED | ID: {0} | Direction: {1} | Active: {2} | Pending: {3}",
+                            context.SetupId,
+                            context.Direction == 1 ? "BUY" : "SELL",
+                            _activeSetups.Count,
+                            GetMatchingPendingOrders().Length);
+                    }
+                    else
+                    {
+                        Print("DUPLICATE SWEEP BLOCKED | Direction: {0} | Sweep time: {1:yyyy-MM-dd HH:mm}",
+                            context.Direction == 1 ? "BUY" : "SELL",
+                            context.SweepCandleTime);
+                    }
                 }
                 ClearCurrentSetupFields();
             }
