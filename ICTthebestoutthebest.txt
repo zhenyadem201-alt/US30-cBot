@@ -125,8 +125,21 @@ namespace cAlgo.Robots
         [Parameter("Enable Swing Trailing", DefaultValue = true)]
         public bool EnableSwingTrailing { get; set; }
 
-        [Parameter("Trailing Start at RR", DefaultValue = 1.5, MinValue = 0.1)]
-        public double TrailingStartAtRR { get; set; }
+        [Parameter("Trailing Structure Timeframe",
+            DefaultValue = LiquidityTimeframeChoice.M15)]
+        public LiquidityTimeframeChoice TrailingStructureTimeframe { get; set; }
+
+        [Parameter("Trailing Structure Strength",
+            DefaultValue = 2, MinValue = 1, MaxValue = 10)]
+        public int TrailingStructureStrength { get; set; }
+
+        [Parameter("Trailing Structure Lookback",
+            DefaultValue = 30, MinValue = 5, MaxValue = 200)]
+        public int TrailingStructureLookback { get; set; }
+
+        [Parameter("Trailing Structure Break Buffer (Pips)",
+            DefaultValue = 0, MinValue = 0)]
+        public double TrailingStructureBreakBufferPips { get; set; }
 
         [Parameter("Trailing Swing Lookback", DefaultValue = 12, MinValue = 3)]
         public int TrailingSwingLookback { get; set; }
@@ -346,6 +359,7 @@ namespace cAlgo.Robots
         private Bars _h1;
         private Bars _h4;
         private Bars _d1;
+        private Bars _trailingStructureBars;
 
         private class AtrCache
         {
@@ -522,6 +536,33 @@ namespace cAlgo.Robots
             }
         }
 
+        private TimeFrame GetTrailingStructureTimeFrame()
+        {
+            switch (TrailingStructureTimeframe)
+            {
+                case LiquidityTimeframeChoice.M5:
+                    return TimeFrame.Minute5;
+
+                case LiquidityTimeframeChoice.M15:
+                    return TimeFrame.Minute15;
+
+                case LiquidityTimeframeChoice.M30:
+                    return TimeFrame.Minute30;
+
+                case LiquidityTimeframeChoice.H1:
+                    return TimeFrame.Hour;
+
+                case LiquidityTimeframeChoice.H4:
+                    return TimeFrame.Hour4;
+
+                case LiquidityTimeframeChoice.D1:
+                    return TimeFrame.Daily;
+
+                default:
+                    return TimeFrame.Minute15;
+            }
+        }
+
         private TimeFrame GetMajorSwingTimeFrame()
         {
             switch (MajorSwingTimeframe)
@@ -603,6 +644,9 @@ namespace cAlgo.Robots
             _h1 = MarketData.GetBars(TimeFrame.Hour, SymbolName);
             _h4 = MarketData.GetBars(TimeFrame.Hour4, SymbolName);
             _d1 = MarketData.GetBars(TimeFrame.Daily, SymbolName);
+            _trailingStructureBars = MarketData.GetBars(
+                GetTrailingStructureTimeFrame(),
+                SymbolName);
 
             ClearChartVisualizationObjects();
 
@@ -626,6 +670,11 @@ namespace cAlgo.Robots
             Print("Break Even: {0}", EnableBreakEven);
             Print("BE Trigger RR: {0}", BreakEvenAtRR);
             Print("Swing Trailing: {0}", EnableSwingTrailing);
+            Print("Trailing Structure Timeframe: {0}", TrailingStructureTimeframe);
+            Print("Trailing Structure Strength: {0}", TrailingStructureStrength);
+            Print("Trailing Structure Lookback: {0}", TrailingStructureLookback);
+            Print("Trailing Structure Break Buffer: {0} pips",
+                TrailingStructureBreakBufferPips);
             Print("H4 Bias: {0}", EnableH4Bias);
             Print("H1 Bias: {0}", EnableH1Bias);
             Print("Premium/Discount: {0}", EnablePremiumDiscount);
@@ -5667,19 +5716,26 @@ namespace cAlgo.Robots
 
             if (EnableSwingTrailing)
             {
-                if (state != null &&
-                    !state.SwingTrailingStarted &&
-                    currentRR >= TrailingStartAtRR)
+                if (state != null && !state.SwingTrailingStarted)
                 {
-                    state.SwingTrailingStarted = true;
-                    SavePositionManagementState(position.Id, state);
+                    if (HasPostEntryStructureBreak(position))
+                    {
+                        state.SwingTrailingStarted = true;
 
-                    Print("SWING TRAILING ACTIVATED | Position={0} | RR={1:F2}",
-                        position.Id, currentRR);
+                        SavePositionManagementState(position.Id, state);
+
+                        Print(
+                            "SWING TRAILING ACTIVATED BY BOS | Position={0} | TF={1} | RR={2:F2}",
+                            position.Id,
+                            TrailingStructureTimeframe,
+                            currentRR);
+                    }
                 }
 
                 if (state != null && state.SwingTrailingStarted)
+                {
                     TrySwingTrailing(position);
+                }
             }
         }
 
@@ -5759,6 +5815,107 @@ namespace cAlgo.Robots
             Print("New SL: {0}", newStopLoss);
             Print("Buffer: {0:F2} pips", totalBufferPips);
             Print("========================================");
+        }
+
+        private bool HasPostEntryStructureBreak(Position position)
+        {
+            if (_trailingStructureBars == null)
+                return false;
+
+            Bars structureBars = _trailingStructureBars;
+
+            int strength = TrailingStructureStrength;
+            int lastClosed = structureBars.Count - 2;
+
+            if (lastClosed <= strength * 2)
+                return false;
+
+            int lastConfirmedPivot = lastClosed - strength;
+
+            int firstPivot = Math.Max(
+                strength,
+                lastConfirmedPivot - TrailingStructureLookback + 1);
+
+            double buffer =
+                TrailingStructureBreakBufferPips * Symbol.PipSize;
+
+            // Search the most recent confirmed structure pivots.
+            for (int pivotIndex = lastConfirmedPivot;
+                 pivotIndex >= firstPivot;
+                 pivotIndex--)
+            {
+                double structureLevel;
+
+                if (position.TradeType == TradeType.Buy)
+                {
+                    if (!IsPivotHigh(structureBars, pivotIndex, strength))
+                        continue;
+
+                    structureLevel =
+                        structureBars.HighPrices[pivotIndex] + buffer;
+                }
+                else
+                {
+                    if (!IsPivotLow(structureBars, pivotIndex, strength))
+                        continue;
+
+                    structureLevel =
+                        structureBars.LowPrices[pivotIndex] - buffer;
+                }
+
+                // A structure break must happen after the position entry
+                // and after the pivot has been confirmed.
+                int firstBreakBar = Math.Max(
+                    pivotIndex + strength + 1,
+                    1);
+
+                for (int breakIndex = firstBreakBar;
+                     breakIndex <= lastClosed;
+                     breakIndex++)
+                {
+                    if (structureBars.OpenTimes[breakIndex] <= position.EntryTime)
+                        continue;
+
+                    double previousClose =
+                        structureBars.ClosePrices[breakIndex - 1];
+
+                    double currentClose =
+                        structureBars.ClosePrices[breakIndex];
+
+                    if (position.TradeType == TradeType.Buy)
+                    {
+                        if (previousClose <= structureLevel &&
+                            currentClose > structureLevel)
+                        {
+                            Print(
+                                "BULLISH STRUCTURE BREAK | Position={0} | TF={1} | Level={2} | Close={3}",
+                                position.Id,
+                                TrailingStructureTimeframe,
+                                structureLevel,
+                                currentClose);
+
+                            return true;
+                        }
+                    }
+                    else
+                    {
+                        if (previousClose >= structureLevel &&
+                            currentClose < structureLevel)
+                        {
+                            Print(
+                                "BEARISH STRUCTURE BREAK | Position={0} | TF={1} | Level={2} | Close={3}",
+                                position.Id,
+                                TrailingStructureTimeframe,
+                                structureLevel,
+                                currentClose);
+
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
         }
 
         // SWING TRAILING STOP
