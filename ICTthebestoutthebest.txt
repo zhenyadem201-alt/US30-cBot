@@ -1155,27 +1155,15 @@ namespace cAlgo.Robots
                         }
                         else
                         {
-                            int obIndex = FindOrderBlock(
+                            double? selectedEntryOverride = null;
+
+                            bool useDisplacement50 = ShouldUseDisplacementMidpoint(
                                 context.MssIndex,
-                                ltfIndex,
                                 context.Direction);
-                            if (obIndex < 0)
-                            {
-                                _obRejected++;
-                                Print("SETUP REJECTED | ID: {0} | No valid Order Block for confirmed MSS.", context.SetupId);
-                                ResetSetup();
-                                removeContext = true;
-                            }
-                            else
-                            {
-                                double? selectedEntryOverride = null;
 
-                                bool useDisplacement50 = ShouldUseDisplacementMidpoint(
-                                    context.MssIndex,
-                                    context.Direction);
-
-                                if (useDisplacement50 &&
-                                    context.MssIndex >= 0 &&
+                            if (useDisplacement50)
+                            {
+                                if (context.MssIndex >= 0 &&
                                     context.MssIndex < Bars.Count - 1)
                                 {
                                     double displacementHigh =
@@ -1196,21 +1184,70 @@ namespace cAlgo.Robots
 
                                         selectedEntryOverride = midpoint;
 
-                                        Print("ENTRY MODE: Displacement 50% | Setup ID: {0} | Mode: {1} | Midpoint: {2}",
-                                            context.SetupId, EntryMode, midpoint);
+                                        Print(
+                                            "ENTRY MODE: Displacement 50% | Setup ID: {0} | Mode: {1} | Midpoint: {2}",
+                                            context.SetupId,
+                                            EntryMode,
+                                            midpoint);
                                     }
+                                }
+
+                                // В режиме Displacement50Only нельзя незаметно
+                                // переключаться на OB, если midpoint рассчитать нельзя.
+                                if (!selectedEntryOverride.HasValue &&
+                                    EntryMode == OrderEntryMode.Displacement50Only)
+                                {
+                                    Print(
+                                        "SETUP REJECTED | ID: {0} | Invalid displacement candle for 50% entry.",
+                                        context.SetupId);
+
+                                    ResetSetup();
+                                    removeContext = true;
+                                }
+                            }
+                            else
+                            {
+                                Print(
+                                    "ENTRY MODE: Order Block ({0}%) | Setup ID: {1} | Mode: {2}",
+                                    EntryPercent,
+                                    context.SetupId,
+                                    EntryMode);
+                            }
+
+                            // Ищем OB уже с учётом выбранной цены входа.
+                            if (!removeContext)
+                            {
+                                int obIndex = FindOrderBlock(
+                                    context.MssIndex,
+                                    ltfIndex,
+                                    context.Direction,
+                                    selectedEntryOverride);
+
+                                if (obIndex < 0)
+                                {
+                                    _obRejected++;
+
+                                    Print(
+                                        "SETUP REJECTED | ID: {0} | No valid Order Block for confirmed MSS.",
+                                        context.SetupId);
+
+                                    ResetSetup();
+                                    removeContext = true;
                                 }
                                 else
                                 {
-                                    Print("ENTRY MODE: Order Block ({0}%) | Setup ID: {1} | Mode: {2}",
-                                        EntryPercent, context.SetupId, EntryMode);
-                                }
+                                    _lastPlacedPendingOrderId = -1;
 
-                                _lastPlacedPendingOrderId = -1;
-                                PlaceObOrder(obIndex, context.Direction, selectedEntryOverride);
-                                if (_lastPlacedPendingOrderId >= 0)
-                                    context.Stage = SetupStage.PendingOrderPlaced;
-                                removeContext = true;
+                                    PlaceObOrder(
+                                        obIndex,
+                                        context.Direction,
+                                        selectedEntryOverride);
+
+                                    if (_lastPlacedPendingOrderId >= 0)
+                                        context.Stage = SetupStage.PendingOrderPlaced;
+
+                                    removeContext = true;
+                                }
                             }
                         }
                     }
@@ -4565,7 +4602,8 @@ namespace cAlgo.Robots
         private int FindOrderBlock(
             int mssIndex,
             int validationIndex,
-            int direction)
+            int direction,
+            double? entryOverride = null)
         {
             if (mssIndex < 0 ||
                 validationIndex < mssIndex ||
@@ -4722,7 +4760,8 @@ namespace cAlgo.Robots
                     out candidateBufferAtr,
                     out candidateBufferPips,
                     out candidateSpread,
-                    out geometryReason))
+                    out geometryReason,
+                    entryOverride))
                 {
                     _obGeometryRejected++;
 
