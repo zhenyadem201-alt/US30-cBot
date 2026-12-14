@@ -21,6 +21,8 @@ namespace cAlgo.Robots
         PDL,
         AsianHigh,
         AsianLow,
+        EuropeanHigh,
+        EuropeanLow,
         EqualHighs,
         EqualLows
     }
@@ -167,6 +169,9 @@ namespace cAlgo.Robots
         // 4. ASIAN SESSION
         [Parameter("Use Asian High / Low", DefaultValue = true)]
         public bool UseAsianLevels { get; set; }
+
+        [Parameter("Use European High / Low", DefaultValue = true)]
+        public bool UseEuropeanLevels { get; set; }
 
         [Parameter("Asian Start Hour UTC", DefaultValue = 0, MinValue = 0, MaxValue = 23)]
         public int AsianStartHour { get; set; }
@@ -2201,6 +2206,107 @@ namespace cAlgo.Robots
             return found && pdh > pdl;
         }
 
+        private bool GetEuropeanSessionWindowUtc(
+            DateTime utcDate,
+            out DateTime startUtc,
+            out DateTime endUtc)
+        {
+            startUtc = DateTime.MinValue;
+            endUtc = DateTime.MinValue;
+
+            try
+            {
+                // Windows time zones automatically account for DST.
+                TimeZoneInfo london =
+                    TimeZoneInfo.FindSystemTimeZoneById("GMT Standard Time");
+
+                TimeZoneInfo newYork =
+                    TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time");
+
+                // London session starts at 08:00 local time.
+                DateTime londonOpenLocal = DateTime.SpecifyKind(
+                    utcDate.Date.AddHours(8),
+                    DateTimeKind.Unspecified);
+
+                // NY cash session opens at 09:30 local time.
+                DateTime nyOpenLocal = DateTime.SpecifyKind(
+                    utcDate.Date.AddHours(9).AddMinutes(30),
+                    DateTimeKind.Unspecified);
+
+                startUtc = TimeZoneInfo.ConvertTimeToUtc(
+                    londonOpenLocal, london);
+
+                endUtc = TimeZoneInfo.ConvertTimeToUtc(
+                    nyOpenLocal, newYork).AddHours(-1);
+
+                return endUtc > startUtc;
+            }
+            catch (Exception ex)
+            {
+                Print("EUROPEAN SESSION TIMEZONE ERROR: {0}", ex.Message);
+                return false;
+            }
+        }
+
+        private bool GetEuropeanLevels(
+            int htfIndex,
+            out double europeanHigh,
+            out double europeanLow)
+        {
+            europeanHigh = double.MinValue;
+            europeanLow = double.MaxValue;
+
+            if (_m5 == null || _htf == null ||
+                htfIndex < 0 || htfIndex >= _htf.Count)
+                return false;
+
+            DateTime date = _htf.OpenTimes[htfIndex].Date;
+
+            DateTime startUtc;
+            DateTime endUtc;
+
+            if (!GetEuropeanSessionWindowUtc(
+                date, out startUtc, out endUtc))
+                return false;
+
+            DateTime liquidityBarEnd = _htf.OpenTimes[htfIndex]
+                .AddMinutes(GetLiquidityTimeframeMinutes());
+
+            // Do not use the range until the European session has finished.
+            if (liquidityBarEnd < endUtc)
+                return false;
+
+            bool found = false;
+
+            // Calculate the range from completed M5 candles only.
+            for (int i = _m5.Count - 1; i >= 0; i--)
+            {
+                DateTime candleStart = _m5.OpenTimes[i];
+                DateTime candleEnd = candleStart.AddMinutes(5);
+
+                if (candleStart >= liquidityBarEnd)
+                    continue;
+
+                if (candleStart < startUtc)
+                    break;
+
+                if (candleStart >= startUtc &&
+                    candleEnd <= endUtc &&
+                    candleEnd <= liquidityBarEnd)
+                {
+                    europeanHigh = Math.Max(
+                        europeanHigh, _m5.HighPrices[i]);
+
+                    europeanLow = Math.Min(
+                        europeanLow, _m5.LowPrices[i]);
+
+                    found = true;
+                }
+            }
+
+            return found && europeanHigh > europeanLow;
+        }
+
         private bool GetAsianLevels(int htfIndex, out double asianHigh, out double asianLow)
         {
             asianHigh = double.MinValue;
@@ -2911,7 +3017,9 @@ namespace cAlgo.Robots
                 case LiquiditySource.EqualHighs:
                 case LiquiditySource.EqualLows: return 2;
                 case LiquiditySource.AsianHigh:
-                case LiquiditySource.AsianLow: return 1;
+                case LiquiditySource.AsianLow:
+                case LiquiditySource.EuropeanHigh:
+                case LiquiditySource.EuropeanLow: return 1;
                 default: return 0;
             }
         }
@@ -3214,6 +3322,65 @@ namespace cAlgo.Robots
                 }
             }
 
+            // EUROPEAN HIGH / LOW
+            if (UseEuropeanLevels &&
+                LiquiditySearchTimeframe != LiquidityTimeframeChoice.D1)
+            {
+                double europeanHigh;
+                double europeanLow;
+
+                DateTime sessionStartUtc;
+                DateTime sessionEndUtc;
+
+                if (GetEuropeanLevels(
+                        htfIndex,
+                        out europeanHigh,
+                        out europeanLow) &&
+                    GetEuropeanSessionWindowUtc(
+                        _htf.OpenTimes[htfIndex].Date,
+                        out sessionStartUtc,
+                        out sessionEndUtc))
+                {
+                    int validFrom = -1;
+
+                    for (int i = 0; i <= htfIndex; i++)
+                    {
+                        if (_htf.OpenTimes[i] >= sessionEndUtc)
+                        {
+                            validFrom = i;
+                            break;
+                        }
+                    }
+
+                    if (validFrom >= 0 && validFrom <= htfIndex)
+                    {
+                        DateTime validFromTime =
+                            _htf.OpenTimes[validFrom];
+
+                        if (bullish)
+                        {
+                            consider(
+                                europeanLow,
+                                LiquiditySource.EuropeanLow,
+                                -1,
+                                DateTime.MinValue,
+                                validFrom,
+                                validFromTime);
+                        }
+                        else
+                        {
+                            consider(
+                                europeanHigh,
+                                LiquiditySource.EuropeanHigh,
+                                -1,
+                                DateTime.MinValue,
+                                validFrom,
+                                validFromTime);
+                        }
+                    }
+                }
+            }
+
             // EQUAL HIGHS / LOWS
             if (UseEqualLevels)
             {
@@ -3493,6 +3660,41 @@ namespace cAlgo.Robots
                             asianLow,
                             LiquiditySource.AsianLow,
                             validFromTime);
+                    }
+                }
+            }
+
+            // EUROPEAN HIGH / LOW TARGETS
+            if (UseEuropeanLevels)
+            {
+                double europeanHigh;
+                double europeanLow;
+
+                DateTime sessionStartUtc;
+                DateTime sessionEndUtc;
+
+                if (GetEuropeanLevels(
+                        index,
+                        out europeanHigh,
+                        out europeanLow) &&
+                    GetEuropeanSessionWindowUtc(
+                        _htf.OpenTimes[index].Date,
+                        out sessionStartUtc,
+                        out sessionEndUtc))
+                {
+                    if (direction == 1)
+                    {
+                        consider(
+                            europeanHigh,
+                            LiquiditySource.EuropeanHigh,
+                            sessionEndUtc);
+                    }
+                    else if (direction == -1)
+                    {
+                        consider(
+                            europeanLow,
+                            LiquiditySource.EuropeanLow,
+                            sessionEndUtc);
                     }
                 }
             }
