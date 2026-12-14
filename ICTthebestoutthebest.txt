@@ -1,3 +1,2949 @@
+
+Gemini
+New chat
+Library
+Images
+Scheduled
+Students
+
+More
+New notebook
+Условия для оптимизации робота
+Шаблон параметров для бэктестинга
+Почему люди раньше были стройнее
+Conversation with Gemini
+внеси изменения и дай файл для скачивания Шаг 1. Найди OnStart().
+
+
+
+В самом конце этого метода, непосредственно перед закрывающей скобкой }, добавь:
+
+Positions.Opened += OnPositionOpened;
+
+
+
+
+
+Шаг 2. Найди OnStop().
+
+
+
+В начале метода, сразу после открывающей скобки {, добавь:
+
+Positions.Opened -= OnPositionOpened;
+
+
+
+
+
+Шаг 3. Найди OnTick().
+
+
+
+Сразу после закрывающей скобки OnTick() и перед следующим методом вставь:
+
+private void OnPositionOpened(PositionOpenedEventArgs args)
+
+{
+
+Position position = args.Position;
+
+
+
+// React only to positions opened by this cBot on this symbol.
+
+if (position.SymbolName != SymbolName ||
+
+position.Label != BotLabel)
+
+return;
+
+
+
+Print("POSITION OPENED | ID: {0} | Cancelling sibling pending orders.",
+
+position.Id);
+
+
+
+// No unfilled setup should remain after a position is opened.
+
+ClearUnfilledSetupContexts();
+
+
+
+foreach (var order in GetMatchingPendingOrders())
+
+{
+
+var result = CancelPendingOrder(order);
+
+
+
+if (result.IsSuccessful)
+
+{
+
+RemovePendingOrderStateAndSave(order.Id);
+
+
+
+Print("FILL PROTECTION: Pending order cancelled after position opened. ID: {0}",
+
+order.Id);
+
+}
+
+else
+
+{
+
+Print("FILL PROTECTION ERROR | Order: {0} | Error: {1}",
+
+order.Id, result.Error);
+
+}
+
+}
+
+}
+
+
+
+
+
+Это позволит реагировать на открытие позиции сразу через событие, а не ждать следующего тика. Уже существующий вызов CancelOtherPendingOrdersWhenPositionIsOpen() в OnTick() оставляем как дополнительную страховку.
+
+2. Не создавать два SetupContext на одном Sweep
+
+Это защита от ситуации, когда один и тот же Sweep связан с несколькими пулами ликвидности, например Major Swing и PDL.
+
+
+
+Шаг 1. Найди объявление:
+
+private readonly HashSet<string> _usedLiquidityLevels = new HashSet<string>();
+
+
+
+
+
+Сразу после него добавь:
+
+// Prevent multiple setups from the same sweep candle and direction.
+
+private readonly HashSet<string> _acceptedSweepEvents =
+
+new HashSet<string>();
+
+
+
+
+
+Шаг 2. Найди в основном обработчике участок:
+
+SetupContext context = CaptureCurrentSetup();
+
+_activeSetups.Add(context);
+
+Print("SETUP CONTEXT CREATED | ID: {0} | Direction: {1} | Active: {2} | Pending: {3}",
+
+context.SetupId, context.Direction == 1 ? "BUY" : "SELL",
+
+_activeSetups.Count, GetMatchingPendingOrders().Length);
+
+
+
+
+
+Замени весь этот участок на:
+
+SetupContext context = CaptureCurrentSetup();
+
+
+
+// One sweep candle in one direction = one independent setup.
+
+// Different sweep candles can still create new setups.
+
+string sweepEventKey =
+
+context.Direction + "|" + context.SweepCandleTime.Ticks;
+
+
+
+if (_acceptedSweepEvents.Add(sweepEventKey))
+
+{
+
+_activeSetups.Add(context);
+
+
+
+Print("SETUP CONTEXT CREATED | ID: {0} | Direction: {1} | Active: {2} | Pending: {3}",
+
+context.SetupId,
+
+context.Direction == 1 ? "BUY" : "SELL",
+
+_activeSetups.Count,
+
+GetMatchingPendingOrders().Length);
+
+}
+
+else
+
+{
+
+Print("DUPLICATE SWEEP BLOCKED | Direction: {0} | Sweep time: {1:yyyy-MM-dd HH:mm}",
+
+context.Direction == 1 ? "BUY" : "SELL",
+
+context.SweepCandleTime);
+
+}
+
+Your CS file is ready
+
+CS icon
+LiquiditySweepMSS_ICT_Balanced_v2_0_two_opportunities_2
+ CS 
+Все указанные изменения внесены в код советника (LiquiditySweepMSS_ICT_Balanced_v2_0_two_opportunities_2.cs):
+
+Подписка и отписка от события открытия позиции: добавлены Positions.Opened += OnPositionOpened; в конец OnStart() и Positions.Opened -= OnPositionOpened; в начало OnStop().
+
+Обработчик OnPositionOpened: добавлен сразу после закрывающей скобки OnTick() для мгновенной очистки неисполненных SetupContext и отмены оставшихся отложенных ордеров при открытии позиции по текущему символу и метке BotLabel (страховка CancelOtherPendingOrdersWhenPositionIsOpen() в OnTick() сохранена).
+
+Дедупликация SetupContext по Sweep: добавлено поле _acceptedSweepEvents после _usedLiquidityLevels и обновлено создание SetupContext в OnBar() с проверкой ключа context.Direction + "|" + context.SweepCandleTime.Ticks и логированием DUPLICATE SWEEP BLOCKED при повторе.
+
+
+LiquiditySweepMSS_ICT_Balanced_v2_0_two_opportunities.cs
+Какой следующий шаг планируете — прогон на бэктесте/оптимизации или дальнейшая доработка логики?
+
+внеси изменения и дай файл для скачивания Добавить EuropeanHigh и EuropeanLow в enum
+Найди в начале файла:
+
+public enum LiquiditySource
+
+{
+
+None,
+
+MajorSwing,
+
+PDH,
+
+PDL,
+
+AsianHigh,
+
+AsianLow,
+
+EqualHighs,
+
+EqualLows
+
+}
+
+Замени на:
+
+public enum LiquiditySource
+
+{
+
+None,
+
+MajorSwing,
+
+PDH,
+
+PDL,
+
+AsianHigh,
+
+AsianLow,
+
+EuropeanHigh,
+
+EuropeanLow,
+
+EqualHighs,
+
+EqualLows
+
+}
+
+2. Добавить параметр включения европейской ликвидности
+
+Найди блок параметров // 4. ASIAN SESSION:
+
+[Parameter("Use Asian High / Low", DefaultValue = true)]
+
+public bool UseAsianLevels { get; set; }
+
+Сразу после него вставь:
+
+[Parameter("Use European High / Low", DefaultValue = true)]
+
+public bool UseEuropeanLevels { get; set; }
+
+3. Добавить расчёт европейской сессии с DST
+
+Найди метод:
+
+private bool GetAsianLevels(int htfIndex, out double asianHigh, out double asianLow)
+
+Перед ним, не внутри метода, вставь следующий код:
+
+private bool GetEuropeanSessionWindowUtc(
+
+DateTime utcDate,
+
+out DateTime startUtc,
+
+out DateTime endUtc)
+
+{
+
+startUtc = DateTime.MinValue;
+
+endUtc = DateTime.MinValue;
+
+
+
+try
+
+{
+
+// Windows time zones automatically account for DST.
+
+TimeZoneInfo london =
+
+TimeZoneInfo.FindSystemTimeZoneById("GMT Standard Time");
+
+
+
+TimeZoneInfo newYork =
+
+TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time");
+
+
+
+// London session starts at 08:00 local time.
+
+DateTime londonOpenLocal = DateTime.SpecifyKind(
+
+utcDate.Date.AddHours(8),
+
+DateTimeKind.Unspecified);
+
+
+
+// NY cash session opens at 09:30 local time.
+
+DateTime nyOpenLocal = DateTime.SpecifyKind(
+
+utcDate.Date.AddHours(9).AddMinutes(30),
+
+DateTimeKind.Unspecified);
+
+
+
+startUtc = TimeZoneInfo.ConvertTimeToUtc(
+
+londonOpenLocal, london);
+
+
+
+endUtc = TimeZoneInfo.ConvertTimeToUtc(
+
+nyOpenLocal, newYork).AddHours(-1);
+
+
+
+return endUtc > startUtc;
+
+}
+
+catch (Exception ex)
+
+{
+
+Print("EUROPEAN SESSION TIMEZONE ERROR: {0}", ex.Message);
+
+return false;
+
+}
+
+}
+
+
+
+private bool GetEuropeanLevels(
+
+int htfIndex,
+
+out double europeanHigh,
+
+out double europeanLow)
+
+{
+
+europeanHigh = double.MinValue;
+
+europeanLow = double.MaxValue;
+
+
+
+if (_m5 == null || _htf == null ||
+
+htfIndex < 0 || htfIndex >= _htf.Count)
+
+return false;
+
+
+
+DateTime date = _htf.OpenTimes[htfIndex].Date;
+
+
+
+DateTime startUtc;
+
+DateTime endUtc;
+
+
+
+if (!GetEuropeanSessionWindowUtc(
+
+date, out startUtc, out endUtc))
+
+return false;
+
+
+
+DateTime liquidityBarEnd = _htf.OpenTimes[htfIndex]
+
+.AddMinutes(GetLiquidityTimeframeMinutes());
+
+
+
+// Do not use the range until the European session has finished.
+
+if (liquidityBarEnd < endUtc)
+
+return false;
+
+
+
+bool found = false;
+
+
+
+// Calculate the range from completed M5 candles only.
+
+for (int i = _m5.Count - 1; i >= 0; i--)
+
+{
+
+DateTime candleStart = _m5.OpenTimes[i];
+
+DateTime candleEnd = candleStart.AddMinutes(5);
+
+
+
+if (candleStart >= liquidityBarEnd)
+
+continue;
+
+
+
+if (candleStart < startUtc)
+
+break;
+
+
+
+if (candleStart >= startUtc &&
+
+candleEnd <= endUtc &&
+
+candleEnd <= liquidityBarEnd)
+
+{
+
+europeanHigh = Math.Max(
+
+europeanHigh, _m5.HighPrices[i]);
+
+
+
+europeanLow = Math.Min(
+
+europeanLow, _m5.LowPrices[i]);
+
+
+
+found = true;
+
+}
+
+}
+
+
+
+return found && europeanHigh > europeanLow;
+
+}
+
+4. Добавить европейские уровни в приоритет ликвидности
+
+Найди метод:
+
+private int GetLiquiditySourcePriority(LiquiditySource source)
+
+Внутри switch найди:
+
+case LiquiditySource.AsianHigh:
+
+case LiquiditySource.AsianLow: return 1;
+
+Замени на:
+
+case LiquiditySource.AsianHigh:
+
+case LiquiditySource.AsianLow:
+
+case LiquiditySource.EuropeanHigh:
+
+case LiquiditySource.EuropeanLow: return 1;
+
+5. Добавить European High / Low в поиск Sweep
+
+Найди блок // ASIAN HIGH / LOW внутри метода поиска кандидатов ликвидности. Он заканчивается перед комментарием:
+
+// EQUAL HIGHS / LOWS
+
+Между азиатским блоком и // EQUAL HIGHS / LOWS вставь:
+
+// EUROPEAN HIGH / LOW
+
+if (UseEuropeanLevels &&
+
+LiquiditySearchTimeframe != LiquidityTimeframeChoice.D1)
+
+{
+
+double europeanHigh;
+
+double europeanLow;
+
+
+
+DateTime sessionStartUtc;
+
+DateTime sessionEndUtc;
+
+
+
+if (GetEuropeanLevels(
+
+htfIndex,
+
+out europeanHigh,
+
+out europeanLow) &&
+
+GetEuropeanSessionWindowUtc(
+
+_htf.OpenTimes[htfIndex].Date,
+
+out sessionStartUtc,
+
+out sessionEndUtc))
+
+{
+
+int validFrom = -1;
+
+
+
+for (int i = 0; i <= htfIndex; i++)
+
+{
+
+if (_htf.OpenTimes[i] >= sessionEndUtc)
+
+{
+
+validFrom = i;
+
+break;
+
+}
+
+}
+
+
+
+if (validFrom >= 0 && validFrom <= htfIndex)
+
+{
+
+DateTime validFromTime =
+
+_htf.OpenTimes[validFrom];
+
+
+
+if (bullish)
+
+{
+
+consider(
+
+europeanLow,
+
+LiquiditySource.EuropeanLow,
+
+-1,
+
+DateTime.MinValue,
+
+validFrom,
+
+validFromTime);
+
+}
+
+else
+
+{
+
+consider(
+
+europeanHigh,
+
+LiquiditySource.EuropeanHigh,
+
+-1,
+
+DateTime.MinValue,
+
+validFrom,
+
+validFromTime);
+
+}
+
+}
+
+}
+
+}
+
+Логика будет следующая:
+
+Для bullish Sweep робот будет искать снятие European Low.
+Для bearish Sweep — снятие European High.
+Уровни не будут доступны до завершения европейского диапазона.
+До завершения диапазона незакрытые M5 свечи не учитываются.
+6. Добавить европейские уровни в Liquidity Targets
+
+Найди метод:
+
+private double GetLiquidityTargetPrice(
+
+int direction,
+
+double entry,
+
+double minimumDistancePips)
+
+Внутри него найди блок:
+
+// 4. EQUAL HIGHS / EQUAL LOWS
+
+Вставь следующий код перед этим блоком:
+
+// EUROPEAN HIGH / LOW TARGETS
+
+if (UseEuropeanLevels)
+
+{
+
+double europeanHigh;
+
+double europeanLow;
+
+
+
+DateTime sessionStartUtc;
+
+DateTime sessionEndUtc;
+
+
+
+if (GetEuropeanLevels(
+
+index,
+
+out europeanHigh,
+
+out europeanLow) &&
+
+GetEuropeanSessionWindowUtc(
+
+_htf.OpenTimes[index].Date,
+
+out sessionStartUtc,
+
+out sessionEndUtc))
+
+{
+
+if (direction == 1)
+
+{
+
+consider(
+
+europeanHigh,
+
+LiquiditySource.EuropeanHigh,
+
+sessionEndUtc);
+
+}
+
+else if (direction == -1)
+
+{
+
+consider(
+
+europeanLow,
+
+LiquiditySource.EuropeanLow,
+
+sessionEndUtc);
+
+}
+
+}
+
+}
+
+Ваш обновлённый файл с кодом готов:
+
+TXT icon
+ICTthebestoutthebest_updated
+ TXT 
+Все 6 изменений внесены в исходный код LiquiditySweepMSS_ICT_Balanced_v2_0:
+
+В enum LiquiditySource добавлены значения EuropeanHigh и EuropeanLow.
+
+Добавлен параметр UseEuropeanLevels (Use European High / Low, по умолчанию true).
+
+Перед GetAsianLevels добавлены методы GetEuropeanSessionWindowUtc и GetEuropeanLevels с учётом перехода на летнее/зимнее время (DST) для Лондона и Нью-Йорка и расчётом только по закрытым свечам M5.
+
+В GetLiquiditySourcePriority для EuropeanHigh и EuropeanLow установлен приоритет 1.
+
+В GetNearestLiquidityLevel добавлена проверка снятия европейских уровней (EuropeanLow для бычьего Sweep, EuropeanHigh для медвежьего) после завершения сессии.
+
+В GetLiquidityTargetPrice добавлен выбор EuropeanHigh / EuropeanLow в качестве целей по ликвидности.
+
+внеси изменения и дай файл для скачивания Добавить параметры активации по структуре
+Найди блок // 1C. SWING TRAILING, примерно строки 124–140.
+
+
+
+Сразу после:
+
+[Parameter("Enable Swing Trailing", DefaultValue = true)]
+
+public bool EnableSwingTrailing { get; set; }
+
+
+
+
+
+добавь:
+
+[Parameter("Trailing Structure Timeframe",
+
+DefaultValue = LiquidityTimeframeChoice.M15)]
+
+public LiquidityTimeframeChoice TrailingStructureTimeframe { get; set; }
+
+
+
+[Parameter("Trailing Structure Strength",
+
+DefaultValue = 2, MinValue = 1, MaxValue = 10)]
+
+public int TrailingStructureStrength { get; set; }
+
+
+
+[Parameter("Trailing Structure Lookback",
+
+DefaultValue = 30, MinValue = 5, MaxValue = 200)]
+
+public int TrailingStructureLookback { get; set; }
+
+
+
+[Parameter("Trailing Structure Break Buffer (Pips)",
+
+DefaultValue = 0, MinValue = 0)]
+
+public double TrailingStructureBreakBufferPips { get; set; }
+
+
+
+
+
+Параметр Trailing Start at RR после этого больше не нужен. Его можно удалить, чтобы не вводить в заблуждение при настройках и оптимизации.
+
+2. Добавить отдельный источник баров для структуры
+
+Найди блок // INTERNAL STATE, примерно строка 340:
+
+private Bars _htf;
+
+private Bars _majorSwingBars;
+
+private Bars _m5;
+
+private Bars _m15;
+
+private Bars _h1;
+
+private Bars _h4;
+
+private Bars _d1;
+
+
+
+
+
+Добавь в него:
+
+private Bars _trailingStructureBars;
+
+
+
+
+
+Теперь найди метод GetLiquidityTimeFrame() и после него добавь отдельный метод:
+
+private TimeFrame GetTrailingStructureTimeFrame()
+
+{
+
+switch (TrailingStructureTimeframe)
+
+{
+
+case LiquidityTimeframeChoice.M5:
+
+return TimeFrame.Minute5;
+
+
+
+case LiquidityTimeframeChoice.M15:
+
+return TimeFrame.Minute15;
+
+
+
+case LiquidityTimeframeChoice.M30:
+
+return TimeFrame.Minute30;
+
+
+
+case LiquidityTimeframeChoice.H1:
+
+return TimeFrame.Hour;
+
+
+
+case LiquidityTimeframeChoice.H4:
+
+return TimeFrame.Hour4;
+
+
+
+case LiquidityTimeframeChoice.D1:
+
+return TimeFrame.Daily;
+
+
+
+default:
+
+return TimeFrame.Minute15;
+
+}
+
+}
+
+
+
+
+
+3. Загрузить выбранный таймфрейм в OnStart
+
+Найди в OnStart() блок загрузки баров:
+
+_m15 = MarketData.GetBars(TimeFrame.Minute15, SymbolName);
+
+_htf = MarketData.GetBars(GetLiquidityTimeFrame(), SymbolName);
+
+_majorSwingBars = MarketData.GetBars(GetMajorSwingTimeFrame(), SymbolName);
+
+_m5 = MarketData.GetBars(TimeFrame.Minute5, SymbolName);
+
+_h1 = MarketData.GetBars(TimeFrame.Hour, SymbolName);
+
+_h4 = MarketData.GetBars(TimeFrame.Hour4, SymbolName);
+
+_d1 = MarketData.GetBars(TimeFrame.Daily, SymbolName);
+
+
+
+
+
+Сразу после него добавь:
+
+_trailingStructureBars = MarketData.GetBars(
+
+GetTrailingStructureTimeFrame(),
+
+SymbolName);
+
+
+
+
+
+И в блок логирования параметров OnStart() добавь:
+
+Print("Trailing Structure Timeframe: {0}", TrailingStructureTimeframe);
+
+Print("Trailing Structure Strength: {0}", TrailingStructureStrength);
+
+Print("Trailing Structure Lookback: {0}", TrailingStructureLookback);
+
+Print("Trailing Structure Break Buffer: {0} pips",
+
+TrailingStructureBreakBufferPips);
+
+
+
+
+
+4. Добавить проверку пробития структуры
+
+Вставь следующий метод перед // SWING TRAILING STOP (перед методом TrySwingTrailing).
+
+
+
+Он ищет подтверждённый swing-уровень на выбранном таймфрейме и проверяет, было ли его пробитие закрытой свечой уже после открытия позиции.
+
+private bool HasPostEntryStructureBreak(Position position)
+
+{
+
+if (_trailingStructureBars == null)
+
+return false;
+
+
+
+Bars structureBars = _trailingStructureBars;
+
+
+
+int strength = TrailingStructureStrength;
+
+int lastClosed = structureBars.Count - 2;
+
+
+
+if (lastClosed <= strength * 2)
+
+return false;
+
+
+
+int lastConfirmedPivot = lastClosed - strength;
+
+
+
+int firstPivot = Math.Max(
+
+strength,
+
+lastConfirmedPivot - TrailingStructureLookback + 1);
+
+
+
+double buffer =
+
+TrailingStructureBreakBufferPips * Symbol.PipSize;
+
+
+
+// Search the most recent confirmed structure pivots.
+
+for (int pivotIndex = lastConfirmedPivot;
+
+pivotIndex >= firstPivot;
+
+pivotIndex--)
+
+{
+
+double structureLevel;
+
+
+
+if (position.TradeType == TradeType.Buy)
+
+{
+
+if (!IsPivotHigh(structureBars, pivotIndex, strength))
+
+continue;
+
+
+
+structureLevel =
+
+structureBars.HighPrices[pivotIndex] + buffer;
+
+}
+
+else
+
+{
+
+if (!IsPivotLow(structureBars, pivotIndex, strength))
+
+continue;
+
+
+
+structureLevel =
+
+structureBars.LowPrices[pivotIndex] - buffer;
+
+}
+
+
+
+// A structure break must happen after the position entry
+
+// and after the pivot has been confirmed.
+
+int firstBreakBar = Math.Max(
+
+pivotIndex + strength + 1,
+
+1);
+
+
+
+for (int breakIndex = firstBreakBar;
+
+breakIndex <= lastClosed;
+
+breakIndex++)
+
+{
+
+if (structureBars.OpenTimes[breakIndex] <= position.EntryTime)
+
+continue;
+
+
+
+double previousClose =
+
+structureBars.ClosePrices[breakIndex - 1];
+
+
+
+double currentClose =
+
+structureBars.ClosePrices[breakIndex];
+
+
+
+if (position.TradeType == TradeType.Buy)
+
+{
+
+if (previousClose <= structureLevel &&
+
+currentClose > structureLevel)
+
+{
+
+Print(
+
+"BULLISH STRUCTURE BREAK | Position={0} | TF={1} | Level={2} | Close={3}",
+
+position.Id,
+
+TrailingStructureTimeframe,
+
+structureLevel,
+
+currentClose);
+
+
+
+return true;
+
+}
+
+}
+
+else
+
+{
+
+if (previousClose >= structureLevel &&
+
+currentClose < structureLevel)
+
+{
+
+Print(
+
+"BEARISH STRUCTURE BREAK | Position={0} | TF={1} | Level={2} | Close={3}",
+
+position.Id,
+
+TrailingStructureTimeframe,
+
+structureLevel,
+
+currentClose);
+
+
+
+return true;
+
+}
+
+}
+
+}
+
+}
+
+
+
+return false;
+
+}
+
+
+
+
+
+5. Заменить старую активацию по RR
+
+Найди в методе управления позицией этот блок:
+
+if (EnableSwingTrailing)
+
+{
+
+if (state != null &&
+
+!state.SwingTrailingStarted &&
+
+currentRR >= TrailingStartAtRR)
+
+{
+
+state.SwingTrailingStarted = true;
+
+SavePositionManagementState(position.Id, state);
+
+
+
+Print("SWING TRAILING ACTIVATED | Position={0} | RR={1:F2}",
+
+position.Id, currentRR);
+
+}
+
+
+
+if (state != null && state.SwingTrailingStarted)
+
+TrySwingTrailing(position);
+
+}
+
+
+
+
+
+Замени его полностью на:
+
+if (EnableSwingTrailing)
+
+{
+
+if (state != null && !state.SwingTrailingStarted)
+
+{
+
+if (HasPostEntryStructureBreak(position))
+
+{
+
+state.SwingTrailingStarted = true;
+
+
+
+SavePositionManagementState(position.Id, state);
+
+
+
+Print(
+
+"SWING TRAILING ACTIVATED BY BOS | Position={0} | TF={1} | RR={2:F2}",
+
+position.Id,
+
+TrailingStructureTimeframe,
+
+currentRR);
+
+}
+
+}
+
+
+
+if (state != null && state.SwingTrailingStarted)
+
+{
+
+TrySwingTrailing(position);
+
+}
+
+}
+
+Your CS file is ready
+
+CS icon
+ICTthebestoutthebest_updated_3
+ CS 
+Все 5 изменений внесены в код cBot:
+
+Блок // 1C. SWING TRAILING: добавлены параметры TrailingStructureTimeframe, TrailingStructureStrength, TrailingStructureLookback и TrailingStructureBreakBufferPips; параметр TrailingStartAtRR удалён.
+
+Источник баров и таймфрейм: в // INTERNAL STATE добавлено поле _trailingStructureBars, а после GetLiquidityTimeFrame() добавлен метод GetTrailingStructureTimeFrame().
+
+Инициализация в OnStart(): добавлена загрузка _trailingStructureBars через MarketData.GetBars(...) и вывод всех новых параметров в лог при старте робота.
+
+Проверка пробития структуры: перед // SWING TRAILING STOP добавлен метод HasPostEntryStructureBreak(Position position).
+
+Активация трейлинга: в ManageSinglePosition условие активации по TrailingStartAtRR заменено на проверку HasPostEntryStructureBreak(position) с логированием SWING TRAILING ACTIVATED BY BOS.
+
+внеси изменения и дай файл для скачивания
+
+Замени метод HasPostEntryStructureBreak() целиком на эту версию:
+
+private bool HasPostEntryStructureBreak(Position position)
+
+{
+
+if (_trailingStructureBars == null)
+
+return false;
+
+
+
+Bars structureBars = _trailingStructureBars;
+
+
+
+int strength = TrailingStructureStrength;
+
+int lastClosed = structureBars.Count - 2;
+
+
+
+if (lastClosed <= strength * 2)
+
+return false;
+
+
+
+double buffer =
+
+TrailingStructureBreakBufferPips * Symbol.PipSize;
+
+
+
+// Process closed candles chronologically.
+
+for (int breakIndex = 1;
+
+breakIndex <= lastClosed;
+
+breakIndex++)
+
+{
+
+// The breakout candle must start after position entry.
+
+if (structureBars.OpenTimes[breakIndex] <= position.EntryTime)
+
+continue;
+
+
+
+// Only pivots already confirmed before this breakout candle.
+
+int latestPossiblePivot = breakIndex - strength - 1;
+
+
+
+if (latestPossiblePivot < strength)
+
+continue;
+
+
+
+int firstPivot = Math.Max(
+
+strength,
+
+latestPossiblePivot - TrailingStructureLookback + 1);
+
+
+
+double structureLevel = double.NaN;
+
+
+
+// Find the most recent confirmed structural pivot.
+
+for (int pivotIndex = latestPossiblePivot;
+
+pivotIndex >= firstPivot;
+
+pivotIndex--)
+
+{
+
+if (position.TradeType == TradeType.Buy)
+
+{
+
+if (!IsPivotHigh(structureBars, pivotIndex, strength))
+
+continue;
+
+
+
+structureLevel =
+
+structureBars.HighPrices[pivotIndex] + buffer;
+
+
+
+break;
+
+}
+
+else
+
+{
+
+if (!IsPivotLow(structureBars, pivotIndex, strength))
+
+continue;
+
+
+
+structureLevel =
+
+structureBars.LowPrices[pivotIndex] - buffer;
+
+
+
+break;
+
+}
+
+}
+
+
+
+if (double.IsNaN(structureLevel))
+
+continue;
+
+
+
+double previousClose =
+
+structureBars.ClosePrices[breakIndex - 1];
+
+
+
+double currentClose =
+
+structureBars.ClosePrices[breakIndex];
+
+
+
+if (position.TradeType == TradeType.Buy)
+
+{
+
+if (previousClose <= structureLevel &&
+
+currentClose > structureLevel)
+
+{
+
+Print(
+
+"BULLISH BOS CONFIRMED | Position={0} | TF={1} | Level={2} | Close={3}",
+
+position.Id,
+
+TrailingStructureTimeframe,
+
+structureLevel,
+
+currentClose);
+
+
+
+return true;
+
+}
+
+}
+
+else
+
+{
+
+if (previousClose >= structureLevel &&
+
+currentClose < structureLevel)
+
+{
+
+Print(
+
+"BEARISH BOS CONFIRMED | Position={0} | TF={1} | Level={2} | Close={3}",
+
+position.Id,
+
+TrailingStructureTimeframe,
+
+structureLevel,
+
+currentClose);
+
+
+
+return true;
+
+}
+
+}
+
+}
+
+
+
+return false;
+
+}
+
+Автоматическое создание файла для скачивания на этом шаге не завершилось из-за технического ограничения на количество вызовов инструментов.
+
+Ниже приведён обновлённый фрагмент кода с заменённым методом HasPostEntryStructureBreak(), который можно сразу вставить в ваш файл ICTthebestoutthebest_updated_3_2.cs (вместо старой версии метода непосредственно перед блоком // SWING TRAILING STOP):
+
+C#
+        private bool HasPostEntryStructureBreak(Position position)
+        {
+            if (_trailingStructureBars == null)
+                return false;
+
+            Bars structureBars = _trailingStructureBars;
+
+            int strength = TrailingStructureStrength;
+            int lastClosed = structureBars.Count - 2;
+
+            if (lastClosed <= strength * 2)
+                return false;
+
+            double buffer =
+                TrailingStructureBreakBufferPips * Symbol.PipSize;
+
+            // Process closed candles chronologically.
+            for (int breakIndex = 1;
+                 breakIndex <= lastClosed;
+                 breakIndex++)
+            {
+                // The breakout candle must start after position entry.
+                if (structureBars.OpenTimes[breakIndex] <= position.EntryTime)
+                    continue;
+
+                // Only pivots already confirmed before this breakout candle.
+                int latestPossiblePivot = breakIndex - strength - 1;
+
+                if (latestPossiblePivot < strength)
+                    continue;
+
+                int firstPivot = Math.Max(
+                    strength,
+                    latestPossiblePivot - TrailingStructureLookback + 1);
+
+                double structureLevel = double.NaN;
+
+                // Find the most recent confirmed structural pivot.
+                for (int pivotIndex = latestPossiblePivot;
+                     pivotIndex >= firstPivot;
+                     pivotIndex--)
+                {
+                    if (position.TradeType == TradeType.Buy)
+                    {
+                        if (!IsPivotHigh(structureBars, pivotIndex, strength))
+                            continue;
+
+                        structureLevel =
+                            structureBars.HighPrices[pivotIndex] + buffer;
+
+                        break;
+                    }
+                    else
+                    {
+                        if (!IsPivotLow(structureBars, pivotIndex, strength))
+                            continue;
+
+                        structureLevel =
+                            structureBars.LowPrices[pivotIndex] - buffer;
+
+                        break;
+                    }
+                }
+
+                if (double.IsNaN(structureLevel))
+                    continue;
+
+                double previousClose =
+                    structureBars.ClosePrices[breakIndex - 1];
+
+                double currentClose =
+                    structureBars.ClosePrices[breakIndex];
+
+                if (position.TradeType == TradeType.Buy)
+                {
+                    if (previousClose <= structureLevel &&
+                        currentClose > structureLevel)
+                    {
+                        Print(
+                            "BULLISH BOS CONFIRMED | Position={0} | TF={1} | Level={2} | Close={3}",
+                            position.Id,
+                            TrailingStructureTimeframe,
+                            structureLevel,
+                            currentClose);
+
+                        return true;
+                    }
+                }
+                else
+                {
+                    if (previousClose >= structureLevel &&
+                        currentClose < structureLevel)
+                    {
+                        Print(
+                            "BEARISH BOS CONFIRMED | Position={0} | TF={1} | Level={2} | Close={3}",
+                            position.Id,
+                            TrailingStructureTimeframe,
+                            structureLevel,
+                            currentClose);
+
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+Если вам нужен готовый .cs файл для прямого скачивания одним кликом, напишите «Сгенерируй файл», и я сразу соберу его в следующем ответе.
+
+сгенерируй файл и дай файл для скачивания
+
+Your C# file is ready
+
+CS icon
+ICTthebestoutthebest_updated_3_3
+ CS 
+Обновлённый код сохранён в файл ICTthebestoutthebest_updated_3_3.cs — метод HasPostEntryStructureBreak(Position position) полностью заменён на вашу новую версию с хронологическим проходом по закрытым свечам после position.EntryTime и проверкой подтверждённых пивотов.
+
+внеси изменения и дай файл для скачивания Добавить enum режимов
+Найди в начале файла:
+
+public enum LiquidityTimeframeChoice
+
+{
+
+M5,
+
+M15,
+
+M30,
+
+H1,
+
+H4,
+
+D1
+
+}
+
+
+
+
+
+Сразу после него вставь:
+
+public enum SwingTrailingActivationMode
+
+{
+
+BOS,
+
+HL_LH,
+
+BOS_And_HL_LH
+
+}
+
+
+
+
+
+2. Добавить параметр выбора режима
+
+Найди блок параметров SWING TRAILING, в котором уже есть:
+
+[Parameter("Enable Swing Trailing", DefaultValue = true)]
+
+public bool EnableSwingTrailing { get; set; }
+
+
+
+
+
+Сразу после него вставь:
+
+[Parameter("Swing Trailing Activation Mode",
+
+DefaultValue = SwingTrailingActivationMode.BOS)]
+
+public SwingTrailingActivationMode SwingTrailingMode { get; set; }
+
+
+
+
+
+Не удаляй существующие параметры Trailing Structure Timeframe, Trailing Structure Strength, Trailing Structure Lookback и Trailing Structure Break Buffer.
+
+3. Заменить блок активации Swing Trailing
+
+Найди в методе управления открытыми позициями старый блок, начинающийся так:
+
+if (EnableSwingTrailing)
+
+{
+
+if (state != null && !state.SwingTrailingStarted)
+
+
+
+
+
+И заканчивающийся:
+
+if (state != null && state.SwingTrailingStarted)
+
+{
+
+TrySwingTrailing(position);
+
+}
+
+}
+
+
+
+
+
+Замени весь этот блок целиком на:
+
+
+
+if (EnableSwingTrailing && state != null)
+
+{
+
+bool bosConfirmed =
+
+SwingTrailingMode != SwingTrailingActivationMode.HL_LH &&
+
+HasPostEntryStructureBreak(position);
+
+
+
+int hlLhPivotIndex;
+
+double hlLhStopPrice;
+
+
+
+bool hlLhConfirmed =
+
+SwingTrailingMode != SwingTrailingActivationMode.BOS &&
+
+TryGetLatestPostEntryHLorLH(
+
+position,
+
+out hlLhPivotIndex,
+
+out hlLhStopPrice);
+
+
+
+if (!state.SwingTrailingStarted &&
+
+(bosConfirmed || hlLhConfirmed))
+
+{
+
+state.SwingTrailingStarted = true;
+
+SavePositionManagementState(position.Id, state);
+
+
+
+string activationReason = bosConfirmed && hlLhConfirmed
+
+? "BOS + HL/LH"
+
+: (bosConfirmed ? "BOS" : "HL/LH");
+
+
+
+Print(
+
+"SWING TRAILING ACTIVATED | Position={0} | Mode={1} | Trigger={2} | TF={3} | RR={4:F2}",
+
+position.Id,
+
+SwingTrailingMode,
+
+activationReason,
+
+TrailingStructureTimeframe,
+
+currentRR);
+
+}
+
+
+
+if (state.SwingTrailingStarted)
+
+{
+
+if (SwingTrailingMode == SwingTrailingActivationMode.BOS ||
+
+SwingTrailingMode == SwingTrailingActivationMode.BOS_And_HL_LH)
+
+{
+
+TrySwingTrailing(position);
+
+}
+
+
+
+if ((SwingTrailingMode == SwingTrailingActivationMode.HL_LH ||
+
+SwingTrailingMode == SwingTrailingActivationMode.BOS_And_HL_LH) &&
+
+hlLhConfirmed)
+
+{
+
+TryMoveStopToStructureHLorLH(
+
+position,
+
+hlLhPivotIndex,
+
+hlLhStopPrice);
+
+}
+
+}
+
+}
+
+
+
+
+
+
+
+4. Добавить два новых метода
+
+Найди в коде существующий метод:
+
+private void TrySwingTrailing(Position position)
+
+
+
+
+
+Вставь следующие два метода непосредственно перед ним, не удаляя и не меняя сам TrySwingTrailing().
+
+
+
+private bool TryGetLatestPostEntryHLorLH(
+
+Position position,
+
+out int selectedPivotIndex,
+
+out double candidateStop)
+
+{
+
+selectedPivotIndex = -1;
+
+candidateStop = double.NaN;
+
+
+
+if (_trailingStructureBars == null)
+
+return false;
+
+
+
+Bars bars = _trailingStructureBars;
+
+
+
+int strength = TrailingStructureStrength;
+
+int lastClosed = bars.Count - 2;
+
+int lastConfirmedPivot = lastClosed - strength;
+
+
+
+if (lastConfirmedPivot < strength * 2)
+
+return false;
+
+
+
+int firstPivot = Math.Max(
+
+strength,
+
+lastConfirmedPivot - TrailingStructureLookback + 1);
+
+
+
+int latestPivot = -1;
+
+int previousPivot = -1;
+
+
+
+// Ищем два последних подтверждённых pivot.
+
+for (int i = lastConfirmedPivot; i >= firstPivot; i--)
+
+{
+
+bool isPivot = position.TradeType == TradeType.Buy
+
+? IsPivotLow(bars, i, strength)
+
+: IsPivotHigh(bars, i, strength);
+
+
+
+if (!isPivot)
+
+continue;
+
+
+
+if (latestPivot < 0)
+
+{
+
+latestPivot = i;
+
+continue;
+
+}
+
+
+
+previousPivot = i;
+
+break;
+
+}
+
+
+
+if (latestPivot < 0 || previousPivot < 0)
+
+return false;
+
+
+
+// Новый pivot должен сформироваться после входа.
+
+if (bars.OpenTimes[latestPivot] <= position.EntryTime)
+
+return false;
+
+
+
+bool isHigherLow =
+
+position.TradeType == TradeType.Buy &&
+
+bars.LowPrices[latestPivot] > bars.LowPrices[previousPivot];
+
+
+
+bool isLowerHigh =
+
+position.TradeType == TradeType.Sell &&
+
+bars.HighPrices[latestPivot] < bars.HighPrices[previousPivot];
+
+
+
+if (!isHigherLow && !isLowerHigh)
+
+return false;
+
+
+
+double buffer =
+
+TrailingStructureBreakBufferPips * Symbol.PipSize;
+
+
+
+candidateStop = position.TradeType == TradeType.Buy
+
+? bars.LowPrices[latestPivot] - buffer
+
+: bars.HighPrices[latestPivot] + buffer;
+
+
+
+candidateStop = Math.Round(
+
+candidateStop / Symbol.TickSize) * Symbol.TickSize;
+
+
+
+selectedPivotIndex = latestPivot;
+
+
+
+return true;
+
+}
+
+
+
+
+
+private void TryMoveStopToStructureHLorLH(
+
+Position position,
+
+int pivotIndex,
+
+double candidateStop)
+
+{
+
+if (_trailingStructureBars == null || pivotIndex < 0)
+
+return;
+
+
+
+double currentPrice = position.TradeType == TradeType.Buy
+
+? Symbol.Bid
+
+: Symbol.Ask;
+
+
+
+if (position.TradeType == TradeType.Buy)
+
+{
+
+// SL должен оставаться ниже текущей цены.
+
+if (candidateStop >= currentPrice - Symbol.TickSize)
+
+return;
+
+
+
+// Никогда не опускаем уже установленный SL.
+
+if (position.StopLoss.HasValue &&
+
+candidateStop <= position.StopLoss.Value)
+
+return;
+
+}
+
+else
+
+{
+
+// SL должен оставаться выше текущей цены.
+
+if (candidateStop <= currentPrice + Symbol.TickSize)
+
+return;
+
+
+
+// Никогда не поднимаем уже установленный SL.
+
+if (position.StopLoss.HasValue &&
+
+candidateStop >= position.StopLoss.Value)
+
+return;
+
+}
+
+
+
+var result = ModifyPosition(
+
+position,
+
+candidateStop,
+
+position.TakeProfit,
+
+ProtectionType.Absolute);
+
+
+
+if (!result.IsSuccessful)
+
+{
+
+Print(
+
+"HL/LH TRAILING FAILED | Position={0} | SL={1} | Error={2}",
+
+position.Id,
+
+candidateStop,
+
+result.Error);
+
+
+
+return;
+
+}
+
+
+
+Print(
+
+"HL/LH STRUCTURAL TRAILING UPDATED | Position={0} | Direction={1} | TF={2} | Pivot={3} | SL={4}",
+
+position.Id,
+
+position.TradeType,
+
+TrailingStructureTimeframe,
+
+_trailingStructureBars.OpenTimes[pivotIndex],
+
+candidateStop);
+
+}
+
+Ваш обновлённый .cs файл готов:
+
+CS icon
+ICTthebestoutthebest_updated_3_3_3
+ CS 
+Внесены все четыре изменения:
+
+Добавлено перечисление SwingTrailingActivationMode (BOS, HL_LH, BOS_And_HL_LH) сразу после LiquidityTimeframeChoice.
+
+Добавлен параметр SwingTrailingMode (Swing Trailing Activation Mode) с сохранением всех существующих параметров блока SWING TRAILING.
+
+Обновлён блок активации и сопровождения позиции в ManageSinglePosition с поддержкой активации и ведения стопа по BOS, HL/LH и их комбинации.
+
+Добавлены методы TryGetLatestPostEntryHLorLH и TryMoveStopToStructureHLorLH непосредственно перед TrySwingTrailing.
+
+внеси изменения и дай файл для скачивания Исправление — одна небольшая замена.
+
+Найди в ManageOpenPositions() строки примерно 5734–5735:
+
+int hlLhPivotIndex;
+
+double hlLhStopPrice;
+
+Замени на:
+
+int hlLhPivotIndex = -1;
+
+double hlLhStopPrice = double.NaN;
+
+Так переменные будут корректно инициализированы даже тогда, когда выбран режим BOS и поиск HL/LH не вызывается.
+
+Остальная логика
+
+По проверенному коду:
+
+HL_LH ищет два последних подтверждённых Swing Low для BUY или Swing High для SELL.
+Для BUY проверяется, что новый минимум выше предыдущего; для SELL — что новый максимум ниже предыдущего.
+Новый HL/LH должен сформироваться после входа в позицию.
+Stop Loss переносится за экстремум подтверждённого HL/LH.
+Уже установленный Stop Loss не ухудшается.
+В BOS_And_HL_LH работают оба механизма.
+Ещё одно небольшое замечание: в стартовом логе пока не выводится выбранный режим активации. Это не влияет на торговлю, но полезно добавить:
+
+Print("Swing Trailing Activation Mode: {0}", SwingTrailingMode);
+
+Поставь рядом с выводом Swing Trailing: {0} в OnStart().
+
+Ваш обновлённый .cs файл готов:
+
+CS icon
+ICTthebestoutthebest_updated_3_3_3_2_v2
+ CS 
+Внесены следующие изменения:
+
+В ManageSinglePosition() переменные hlLhPivotIndex и hlLhStopPrice инициализированы значениями -1 и double.NaN соответственно, чтобы избежать использования неинициализированных переменных при работе в режиме BOS.
+
+В метод OnStart() добавлен вывод выбранного режима активации трейлинга (Print("Swing Trailing Activation Mode: {0}", SwingTrailingMode);) сразу после строки Print("Swing Trailing: {0}", EnableSwingTrailing);.   
+ICTthebestoutthebest_updated_3_3_3.cs
+
+внеси изменения и дай файл для скачивания один общий Lookback;
+один общий Strength;
+один общий таймфрейм;
+один Buffer для глубины закрытия за структурой при BOS;
+один Buffer для отступа Stop Loss за Swing, HL или LH.
+Шаг 1. Заменить блок параметров
+
+Найди блок // 1C. SWING TRAILING, примерно строки 131–162.
+
+Замени его целиком на:
+
+// 1C. SWING TRAILING
+
+[Parameter("Enable Swing Trailing", DefaultValue = true)]
+
+public bool EnableSwingTrailing { get; set; }
+
+
+
+[Parameter("Swing Trailing Activation Mode",
+
+DefaultValue = SwingTrailingActivationMode.BOS)]
+
+public SwingTrailingActivationMode SwingTrailingMode { get; set; }
+
+
+
+[Parameter("Trailing Structure Timeframe",
+
+DefaultValue = LiquidityTimeframeChoice.M15)]
+
+public LiquidityTimeframeChoice TrailingStructureTimeframe { get; set; }
+
+
+
+[Parameter("Trailing Swing Lookback", DefaultValue = 12, MinValue = 3)]
+
+public int TrailingSwingLookback { get; set; }
+
+
+
+[Parameter("Trailing Swing Strength",
+
+DefaultValue = 2, MinValue = 1, MaxValue = 10)]
+
+public int TrailingSwingStrength { get; set; }
+
+
+
+[Parameter("Trailing Structure Break Buffer (Pips)",
+
+DefaultValue = 0, MinValue = 0)]
+
+public double TrailingStructureBreakBufferPips { get; set; }
+
+
+
+[Parameter("Trailing Swing Buffer (Pips)",
+
+DefaultValue = 10, MinValue = 0)]
+
+public double TrailingSwingBufferPips { get; set; }
+
+Теперь удалены старые отдельные Trailing Structure Strength, Trailing Structure Lookback и старый Trailing Buffer Pips.
+
+Шаг 2. Исправить логирование параметров
+
+Найди в OnStart() строки примерно 685–689:
+
+Print("Trailing Structure Timeframe: {0}", TrailingStructureTimeframe);
+
+Print("Trailing Structure Strength: {0}", TrailingStructureStrength);
+
+Print("Trailing Structure Lookback: {0}", TrailingStructureLookback);
+
+Print("Trailing Structure Break Buffer: {0} pips",
+
+TrailingStructureBreakBufferPips);
+
+Замени на:
+
+Print("Trailing Structure Timeframe: {0}", TrailingStructureTimeframe);
+
+Print("Trailing Swing Lookback: {0}", TrailingSwingLookback);
+
+Print("Trailing Swing Strength: {0}", TrailingSwingStrength);
+
+Print("Trailing Structure Break Buffer: {0} pips",
+
+TrailingStructureBreakBufferPips);
+
+Print("Trailing Swing Buffer: {0} pips",
+
+TrailingSwingBufferPips);
+
+Шаг 3. Исправить метод HasPostEntryStructureBreak()
+
+Найди метод:
+
+private bool HasPostEntryStructureBreak(Position position)
+
+Внутри него найди:
+
+int strength = TrailingStructureStrength;
+
+Замени на:
+
+int strength = TrailingSwingStrength;
+
+Затем найди:
+
+latestPossiblePivot - TrailingStructureLookback + 1
+
+Замени на:
+
+latestPossiblePivot - TrailingSwingLookback + 1
+
+Важно: оставь без изменений:
+
+double buffer =
+
+TrailingStructureBreakBufferPips * Symbol.PipSize;
+
+Этот Buffer отвечает за минимальную глубину закрытия свечи за структурой при подтверждении BOS.
+
+Шаг 4. Исправить метод TryGetLatestPostEntryHLorLH()
+
+Найди:
+
+int strength = TrailingStructureStrength;
+
+Замени на:
+
+int strength = TrailingSwingStrength;
+
+Найди:
+
+lastConfirmedPivot - TrailingStructureLookback + 1
+
+Замени на:
+
+lastConfirmedPivot - TrailingSwingLookback + 1
+
+Теперь найди:
+
+double buffer =
+
+TrailingStructureBreakBufferPips * Symbol.PipSize;
+
+Замени на:
+
+double buffer =
+
+TrailingSwingBufferPips * Symbol.PipSize;
+
+Здесь важно: BOS Buffer больше не влияет на Stop Loss за HL/LH.
+
+Шаг 5. Исправить старый метод TrySwingTrailing()
+
+Здесь есть важный момент. Сейчас старый метод использует Bars, то есть таймфрейм графика, а новый HL/LH использует _trailingStructureBars.
+
+Чтобы параметр Trailing Structure Timeframe действительно был общим, нужно использовать один и тот же набор баров.
+
+Найди:
+
+private void TrySwingTrailing(Position position)
+
+В начале метода после открывающей скобки добавь:
+
+if (_trailingStructureBars == null)
+
+return;
+
+
+
+Bars trailingBars = _trailingStructureBars;
+
+Теперь внутри только этого метода замени все обращения:
+
+Было
+
+Стало
+
+Bars.Count
+
+trailingBars.Count
+
+Bars.OpenTimes
+
+trailingBars.OpenTimes
+
+Bars.LowPrices
+
+trailingBars.LowPrices
+
+Bars.HighPrices
+
+trailingBars.HighPrices
+
+IsPivotLow(Bars,
+
+IsPivotLow(trailingBars,
+
+IsPivotHigh(Bars,
+
+IsPivotHigh(trailingBars,
+
+Далее найди оба использования:
+
+TrailingBufferPips * Symbol.PipSize
+
+Замени их на:
+
+TrailingSwingBufferPips * Symbol.PipSize
+
+Это обеспечит общий отступ SL за обычным Swing и за HL/LH.
+
+Шаг 6. Проверить старые названия
+
+После изменений выполни поиск по всему файлу. Эти названия больше нигде не должны встречаться:
+
+TrailingStructureStrength
+
+TrailingStructureLookback
+
+TrailingBufferPips
+
+А эти должны остаться:
+
+TrailingSwingStrength
+
+TrailingSwingLookback
+
+TrailingStructureBreakBufferPips
+
+TrailingSwingBufferPips
+
+Ваш файл C# (.cs) с внесёнными изменениями готов:
+
+CS icon
+ICTthebestoutthebest_updated_3_3_3_2_v2_3
+ CS 
+Выполненные изменения:
+Блок параметров // 1C. SWING TRAILING: объединены настройки под общие параметры TrailingStructureTimeframe, TrailingSwingLookback, TrailingSwingStrength, TrailingStructureBreakBufferPips (для пробоя BOS) и TrailingSwingBufferPips (для отступа Stop Loss).
+
+Логирование в OnStart(): обновлены выводы актуальных параметров трейлинга.
+
+HasPostEntryStructureBreak(): переведён на общие TrailingSwingStrength и TrailingSwingLookback с сохранением TrailingStructureBreakBufferPips для фильтра глубины пробоя BOS.
+
+TryGetLatestPostEntryHLorLH(): переведён на общие TrailingSwingStrength, TrailingSwingLookback и TrailingSwingBufferPips для расчёта Stop Loss за HL/LH.
+
+TrySwingTrailing(): переведён с Bars (таймфрейма графика) на общий _trailingStructureBars (trailingBars) и отступ TrailingSwingBufferPips.
+
+Проверка по всему файлу: старые идентификаторы (TrailingStructureStrength, TrailingStructureLookback, TrailingBufferPips) полностью удалены, оставлены только унифицированные параметры.
+
+представил тебе робота он настроен на основе ict стратегии нужно составить файл со стартовыми параметрами для germany40 туту есть скрин со всей инфо онб инструменте файл нужен формате cbotset or json формат файла приложу
+
+Ваш JSON-файл со стартовыми параметрами для #Germany40 готов (при загрузке в cTrader при необходимости просто переименуйте расширение .json в .cbotset).
+
+JSON icon
+ICT_Balanced_v2_4_Germany40_start
+ JSON 
+Что учтено при адаптации под #Germany40
+Спецификация инструмента (по скриншоту): Pip position = 0 (
+1
+ pip
+=
+1.0
+ пункт индекса
+1 pip=1.0 пункт индекса), Tick size = 0.01, текущий рабочий спред на графике составляет около 2.50 пункта (25378.25 / 25380.75), лот 1 Indices (мин. 0.01, макс. 500.00).   
+2026-12-14_16-42-23.png
+
+Синхронизация с версией кода v2_4: в отличие от старого пресета для #US30, в актуальном коде параметр TrailingStartAtRR заменён на блок структурного трейлинга (SwingTrailingMode, TrailingStructureTimeframe, TrailingStructureStrength, TrailingStructureLookback, TrailingStructureBreakBufferPips), а также добавлен фильтр европейской ликвидности UseEuropeanLevels.   
+ICTthebestoutthebest_updated_3_3_3_2_v2.cs
++ 1
+
+Корректировка дистанций под DAX (#Germany40):
+
+MaxSpreadPips: снижено с 6.0 до 4.5 (с запасом к рабочему спреду ~2.5 пункта, но с отсечкой ночных расширений).   
+2026-12-14_16-42-23.png
++ 1
+
+SlippageBufferPips: 3.0 (вместо 5.0).   
+ICT_Balanced_v2.0_US30_base.cbotset
+
+MinimumLiquidityTargetPips: 25.0 пунктов.   
+ICT_Balanced_v2.0_US30_base.cbotset
+
+EqualTolerancePips и TrailingBufferPips: снижены с 10.0 до 8.0 пунктов под более плотную волатильность DAX относительно US30.   
+ICT_Balanced_v2.0_US30_base.cbotset
+
+SweepReclaimTolerancePips и MinimumFvgSizePips: снижены с 5.0 до 4.0 пунктов.   
+ICT_Balanced_v2.0_US30_base.cbotset
+
+UseEuropeanLevels: включено (true), так как европейская сессия (Франкфурт/Лондон) является основной для #Germany40.   
+ICTthebestoutthebest_updated_3_3_3_2_v2.cs
++ 1
+
+TradingStartHourUtc / TradingEndHourUtc (заготовка для фильтра сессии, если включите EnableTradingHoursFilter: true): выставлены на 07:00 – 16:30 UTC (активная европейская и перекрывающаяся американская сессия).   
+ICTthebestoutthebest_updated_3_3_3_2_v2.cs
++ 1
+
+FridayCutoffHour / FridayCutoffMinute: 20:30 UTC (закрытие перед выходными до снижения ликвидности в конце пятницы).   
+ICTthebestoutthebest_updated_3_3_3_2_v2.cs
++ 1
+
+BotLabel: обновлён на ICT_Balanced_v2.4_Germany40.   
+ICTthebestoutthebest_updated_3_3_3_2_v2.cs
++ 1
+
+Если нужно подстроить пресет под конкретный стиль торговли (например, включить строгий фильтр торговых часов только на открытие Франкфурта/Лондона 07:00–11:00 UTC или изменить RiskReward / StopLossMode), напишите — скорректирую.
+
+внеси изменения и дай файл для скачивания Добавить перечисление режима входа
+Найди в начале файла:
+
+public enum StopLossReference
+
+{
+
+LiquiditySweep,
+
+OrderBlock
+
+}
+
+
+
+
+
+Сразу после него добавь:
+
+public enum EntryPriceMode
+
+{
+
+OrderBlock,
+
+DisplacementRetracement
+
+}
+
+
+
+
+
+2. Добавить параметры
+
+Найди раздел:
+
+// 9. ORDER BLOCK
+
+
+
+
+
+Сейчас там есть:
+
+[Parameter("OB Lookback", DefaultValue = 12, MinValue = 1)]
+
+public int ObLookback { get; set; }
+
+
+
+[Parameter("OB Entry (%)", DefaultValue = 70, MinValue = 0, MaxValue = 100)]
+
+public double EntryPercent { get; set; }
+
+
+
+
+
+Замени этот фрагмент на:
+
+// 9. ENTRY SETTINGS
+
+
+
+[Parameter("Entry Price Mode", DefaultValue = EntryPriceMode.OrderBlock)]
+
+public EntryPriceMode EntryMode { get; set; }
+
+
+
+[Parameter("OB Lookback", DefaultValue = 12, MinValue = 1)]
+
+public int ObLookback { get; set; }
+
+
+
+[Parameter("OB Entry (%)", DefaultValue = 70, MinValue = 0, MaxValue = 100)]
+
+public double EntryPercent { get; set; }
+
+
+
+[Parameter("Displacement Retracement (%)",
+
+DefaultValue = 50, MinValue = 1, MaxValue = 100)]
+
+public double DisplacementRetracementPercent { get; set; }
+
+
+
+
+
+Теперь у тебя появится выбор режима и отдельная настройка процента отката.
+
+3. Передать индекс displacement candle в обработчик входа
+
+Найди примерно строку 1148:
+
+PlaceObOrder(obIndex, context.Direction);
+
+
+
+
+
+Замени на:
+
+PlaceObOrder(
+
+obIndex,
+
+context.MssIndex,
+
+context.Direction);
+
+
+
+
+
+Это важно: робот должен рассчитывать вход по той самой свече, которая подтвердила MSS и displacement, а не по произвольной последующей свече.
+
+4. Изменить сигнатуру PlaceObOrder
+
+Найди:
+
+private void PlaceObOrder(int obIndex, int direction)
+
+
+
+
+
+Замени на:
+
+private void PlaceObOrder(
+
+int obIndex,
+
+int displacementIndex,
+
+int direction)
+
+
+
+
+
+5. Изменить TryBuildOrderGeometry
+
+Найди объявление метода:
+
+private bool TryBuildOrderGeometry(
+
+int obIndex,
+
+int direction,
+
+
+
+
+
+Замени первые строки сигнатуры на:
+
+private bool TryBuildOrderGeometry(
+
+int obIndex,
+
+int displacementIndex,
+
+int direction,
+
+
+
+
+
+Остальные параметры метода оставь без изменений.
+
+
+
+Теперь внутри этого метода найди старый расчёт цены входа:
+
+double obHigh = Bars.HighPrices[obIndex];
+
+double obLow = Bars.LowPrices[obIndex];
+
+double obRange = obHigh - obLow;
+
+
+
+if (obRange <= 0)
+
+{
+
+rejectReason = "Invalid OB range";
+
+return false;
+
+}
+
+
+
+entry = direction == 1
+
+? obLow + obRange * EntryPercent / 100.0
+
+: obHigh - obRange * EntryPercent / 100.0;
+
+
+
+entry = NormalizePriceToTick(entry);
+
+
+
+
+
+Замени весь этот фрагмент следующим:
+
+double obHigh = Bars.HighPrices[obIndex];
+
+double obLow = Bars.LowPrices[obIndex];
+
+double obRange = obHigh - obLow;
+
+
+
+if (obRange <= 0)
+
+{
+
+rejectReason = "Invalid OB range";
+
+return false;
+
+}
+
+
+
+if (EntryMode == EntryPriceMode.OrderBlock)
+
+{
+
+// Старый механизм входа от OB.
+
+entry = direction == 1
+
+? obLow + obRange * EntryPercent / 100.0
+
+: obHigh - obRange * EntryPercent / 100.0;
+
+}
+
+else if (EntryMode == EntryPriceMode.DisplacementRetracement)
+
+{
+
+if (displacementIndex < 0 ||
+
+displacementIndex >= Bars.Count - 1)
+
+{
+
+rejectReason = "Invalid displacement candle index";
+
+return false;
+
+}
+
+
+
+double displacementHigh = Bars.HighPrices[displacementIndex];
+
+double displacementLow = Bars.LowPrices[displacementIndex];
+
+
+
+double displacementRange = displacementHigh - displacementLow;
+
+
+
+if (displacementRange <= 0 ||
+
+double.IsNaN(displacementRange) ||
+
+double.IsInfinity(displacementRange))
+
+{
+
+rejectReason = "Invalid displacement candle range";
+
+return false;
+
+}
+
+
+
+double retracement =
+
+DisplacementRetracementPercent / 100.0;
+
+
+
+// BUY: откат от High вниз.
+
+// SELL: откат от Low вверх.
+
+entry = direction == 1
+
+? displacementHigh - displacementRange * retracement
+
+: displacementLow + displacementRange * retracement;
+
+}
+
+else
+
+{
+
+rejectReason = "Invalid entry price mode";
+
+return false;
+
+}
+
+
+
+entry = NormalizePriceToTick(entry);
+
+
+
+
+
+6. Обновить два вызова TryBuildOrderGeometry
+
+В исходнике этот метод вызывается в двух местах.
+
+
+
+Первое место — внутри FindOrderBlock.
+
+
+
+Найди:
+
+if (!TryBuildOrderGeometry(
+
+i,
+
+direction,
+
+
+
+
+
+Замени на:
+
+if (!TryBuildOrderGeometry(
+
+i,
+
+mssIndex,
+
+direction,
+
+
+
+
+
+Второе место — внутри PlaceObOrder.
+
+
+
+Найди:
+
+if (!TryBuildOrderGeometry(
+
+obIndex, direction,
+
+
+
+
+
+Замени на:
+
+if (!TryBuildOrderGeometry(
+
+obIndex,
+
+displacementIndex,
+
+direction,
+
+
+
+
+
+Другие аргументы обоих вызовов оставь прежними.
+
+7. Добавить логирование режима входа
+
+В PlaceObOrder найди блок логирования перед размещением ордера, около строки:
+
+Print("Direction: {0}", tradeType);
+
+Print("Entry: {0}", entry);
+
+
+
+
+
+Перед Print("Entry: {0}", entry); добавь:
+
+Print("ENTRY MODE: {0}", EntryMode);
+
+
+
+if (EntryMode == EntryPriceMode.DisplacementRetracement)
+
+{
+
+Print("DISPLACEMENT ENTRY | Candle time: {0} | High: {1} | Low: {2} | Retracement: {3}%",
+
+Bars.OpenTimes[displacementIndex],
+
+Bars.HighPrices[displacementIndex],
+
+Bars.LowPrices[displacementIndex],
+
+DisplacementRetracementPercent);
+
+}
+
+Ваш обновлённый файл .cs готов:
+
+CS icon
+ICTthebestoutthebest_updated_3_3_3_2_v2_3_3
+ CS 
+Все 7 пунктов внесены в код без отклонений:
+
+Добавлено перечисление EntryPriceMode (OrderBlock, DisplacementRetracement) сразу после StopLossReference.
+
+Обновлён блок параметров на // 9. ENTRY SETTINGS с параметрами Entry Price Mode и Displacement Retracement (%).
+
+В вызов PlaceObOrder из OnBar передан индекс context.MssIndex.
+
+Изменена сигнатура PlaceObOrder(int obIndex, int displacementIndex, int direction).
+
+Обновлена сигнатура TryBuildOrderGeometry и добавлен расчёт цены входа по откату от свечи displacement (DisplacementRetracement).
+
+Обновлены оба вызова TryBuildOrderGeometry в методах FindOrderBlock и PlaceObOrder.
+
+Добавлено логирование выбранного режима входа (ENTRY MODE) и параметров свечи displacement (DISPLACEMENT ENTRY) перед выставлением лимитного ордера.
+
+
+
+
+
+
+
+Gemini is AI and can make mistakes.
+
 using System;
 using System.Linq;
 using System.Collections.Generic;
@@ -11,6 +2957,12 @@ namespace cAlgo.Robots
     {
         LiquiditySweep,
         OrderBlock
+    }
+
+    public enum EntryPriceMode
+    {
+        OrderBlock,
+        DisplacementRetracement
     }
 
     public enum LiquiditySource
@@ -51,6 +3003,13 @@ namespace cAlgo.Robots
         H1,
         H4,
         D1
+    }
+
+    public enum SwingTrailingActivationMode
+    {
+        BOS,
+        HL_LH,
+        BOS_And_HL_LH
     }
 
     [Robot(TimeZone = TimeZones.UTC, AccessRights = AccessRights.None)]
@@ -125,30 +3084,28 @@ namespace cAlgo.Robots
         [Parameter("Enable Swing Trailing", DefaultValue = true)]
         public bool EnableSwingTrailing { get; set; }
 
+        [Parameter("Swing Trailing Activation Mode",
+            DefaultValue = SwingTrailingActivationMode.BOS)]
+        public SwingTrailingActivationMode SwingTrailingMode { get; set; }
+
         [Parameter("Trailing Structure Timeframe",
             DefaultValue = LiquidityTimeframeChoice.M15)]
         public LiquidityTimeframeChoice TrailingStructureTimeframe { get; set; }
 
-        [Parameter("Trailing Structure Strength",
-            DefaultValue = 2, MinValue = 1, MaxValue = 10)]
-        public int TrailingStructureStrength { get; set; }
+        [Parameter("Trailing Swing Lookback", DefaultValue = 12, MinValue = 3)]
+        public int TrailingSwingLookback { get; set; }
 
-        [Parameter("Trailing Structure Lookback",
-            DefaultValue = 30, MinValue = 5, MaxValue = 200)]
-        public int TrailingStructureLookback { get; set; }
+        [Parameter("Trailing Swing Strength",
+            DefaultValue = 2, MinValue = 1, MaxValue = 10)]
+        public int TrailingSwingStrength { get; set; }
 
         [Parameter("Trailing Structure Break Buffer (Pips)",
             DefaultValue = 0, MinValue = 0)]
         public double TrailingStructureBreakBufferPips { get; set; }
 
-        [Parameter("Trailing Swing Lookback", DefaultValue = 12, MinValue = 3)]
-        public int TrailingSwingLookback { get; set; }
-
-        [Parameter("Trailing Swing Strength", DefaultValue = 2, MinValue = 1, MaxValue = 10)]
-        public int TrailingSwingStrength { get; set; }
-
-        [Parameter("Trailing Buffer (Pips)", DefaultValue = 10, MinValue = 0)]
-        public double TrailingBufferPips { get; set; }
+        [Parameter("Trailing Swing Buffer (Pips)",
+            DefaultValue = 10, MinValue = 0)]
+        public double TrailingSwingBufferPips { get; set; }
 
         // 2. SWING & TIMEFRAME LIQUIDITY (FROM NEWVERSION)
         [Parameter("Liquidity Search Timeframe", DefaultValue = LiquidityTimeframeChoice.M15)]
@@ -274,12 +3231,20 @@ namespace cAlgo.Robots
         [Parameter("MSS Minimum Close Position", DefaultValue = 0.70, MinValue = 0.50, MaxValue = 0.95)]
         public double MssMinimumClosePosition { get; set; }
 
-        // 9. ORDER BLOCK
+        // 9. ENTRY SETTINGS
+
+        [Parameter("Entry Price Mode", DefaultValue = EntryPriceMode.OrderBlock)]
+        public EntryPriceMode EntryMode { get; set; }
+
         [Parameter("OB Lookback", DefaultValue = 12, MinValue = 1)]
         public int ObLookback { get; set; }
 
         [Parameter("OB Entry (%)", DefaultValue = 70, MinValue = 0, MaxValue = 100)]
         public double EntryPercent { get; set; }
+
+        [Parameter("Displacement Retracement (%)",
+            DefaultValue = 50, MinValue = 1, MaxValue = 100)]
+        public double DisplacementRetracementPercent { get; set; }
 
         [Parameter("SL Buffer ATR Timeframe", DefaultValue = AtrTimeframeChoice.H1)]
         public AtrTimeframeChoice SlBufferAtrTimeframe { get; set; }
@@ -670,11 +3635,14 @@ namespace cAlgo.Robots
             Print("Break Even: {0}", EnableBreakEven);
             Print("BE Trigger RR: {0}", BreakEvenAtRR);
             Print("Swing Trailing: {0}", EnableSwingTrailing);
+            Print("Swing Trailing Activation Mode: {0}", SwingTrailingMode);
             Print("Trailing Structure Timeframe: {0}", TrailingStructureTimeframe);
-            Print("Trailing Structure Strength: {0}", TrailingStructureStrength);
-            Print("Trailing Structure Lookback: {0}", TrailingStructureLookback);
+            Print("Trailing Swing Lookback: {0}", TrailingSwingLookback);
+            Print("Trailing Swing Strength: {0}", TrailingSwingStrength);
             Print("Trailing Structure Break Buffer: {0} pips",
                 TrailingStructureBreakBufferPips);
+            Print("Trailing Swing Buffer: {0} pips",
+                TrailingSwingBufferPips);
             Print("H4 Bias: {0}", EnableH4Bias);
             Print("H1 Bias: {0}", EnableH1Bias);
             Print("Premium/Discount: {0}", EnablePremiumDiscount);
@@ -1145,7 +4113,10 @@ namespace cAlgo.Robots
                             else
                             {
                                 _lastPlacedPendingOrderId = -1;
-                                PlaceObOrder(obIndex, context.Direction);
+                                PlaceObOrder(
+                                    obIndex,
+                                    context.MssIndex,
+                                    context.Direction);
                                 if (_lastPlacedPendingOrderId >= 0)
                                     context.Stage = SetupStage.PendingOrderPlaced;
                                 removeContext = true;
@@ -4591,6 +7562,7 @@ namespace cAlgo.Robots
 
                 if (!TryBuildOrderGeometry(
                     i,
+                    mssIndex,
                     direction,
                     out candidateEntry,
                     out candidateStop,
@@ -4638,6 +7610,7 @@ namespace cAlgo.Robots
 
         private bool TryBuildOrderGeometry(
             int obIndex,
+            int displacementIndex,
             int direction,
             out double entry,
             out double stopLoss,
@@ -4671,9 +7644,50 @@ namespace cAlgo.Robots
                 return false;
             }
 
-            entry = direction == 1
-                ? obLow + obRange * EntryPercent / 100.0
-                : obHigh - obRange * EntryPercent / 100.0;
+            if (EntryMode == EntryPriceMode.OrderBlock)
+            {
+                // Старый механизм входа от OB.
+                entry = direction == 1
+                    ? obLow + obRange * EntryPercent / 100.0
+                    : obHigh - obRange * EntryPercent / 100.0;
+            }
+            else if (EntryMode == EntryPriceMode.DisplacementRetracement)
+            {
+                if (displacementIndex < 0 ||
+                    displacementIndex >= Bars.Count - 1)
+                {
+                    rejectReason = "Invalid displacement candle index";
+                    return false;
+                }
+
+                double displacementHigh = Bars.HighPrices[displacementIndex];
+                double displacementLow = Bars.LowPrices[displacementIndex];
+
+                double displacementRange = displacementHigh - displacementLow;
+
+                if (displacementRange <= 0 ||
+                    double.IsNaN(displacementRange) ||
+                    double.IsInfinity(displacementRange))
+                {
+                    rejectReason = "Invalid displacement candle range";
+                    return false;
+                }
+
+                double retracement =
+                    DisplacementRetracementPercent / 100.0;
+
+                // BUY: откат от High вниз.
+                // SELL: откат от Low вверх.
+                entry = direction == 1
+                    ? displacementHigh - displacementRange * retracement
+                    : displacementLow + displacementRange * retracement;
+            }
+            else
+            {
+                rejectReason = "Invalid entry price mode";
+                return false;
+            }
+
             entry = NormalizePriceToTick(entry);
 
             double stopReference;
@@ -5167,7 +8181,10 @@ namespace cAlgo.Robots
         }
 
         // ORDER EXECUTION
-        private void PlaceObOrder(int obIndex, int direction)
+        private void PlaceObOrder(
+            int obIndex,
+            int displacementIndex,
+            int direction)
         {
             if (!IsDirectionAllowedByBias(direction))
             {
@@ -5212,7 +8229,9 @@ namespace cAlgo.Robots
             string geometryReason;
 
             if (!TryBuildOrderGeometry(
-                obIndex, direction,
+                obIndex,
+                displacementIndex,
+                direction,
                 out entry,
                 out stopLoss,
                 out stopLossPips,
@@ -5374,6 +8393,17 @@ namespace cAlgo.Robots
             Print("Dealing range: {0} - {1}", _dealingRangeLow, _dealingRangeHigh);
             Print("Equilibrium: {0}", _equilibrium);
             Print("Direction: {0}", tradeType);
+            Print("ENTRY MODE: {0}", EntryMode);
+
+            if (EntryMode == EntryPriceMode.DisplacementRetracement)
+            {
+                Print("DISPLACEMENT ENTRY | Candle time: {0} | High: {1} | Low: {2} | Retracement: {3}%",
+                    Bars.OpenTimes[displacementIndex],
+                    Bars.HighPrices[displacementIndex],
+                    Bars.LowPrices[displacementIndex],
+                    DisplacementRetracementPercent);
+            }
+
             Print("Entry: {0}", entry);
             Print("SL: {0}", stopLoss);
             Print("SL distance: {0:F2} pips", stopLossPips);
@@ -5714,27 +8744,58 @@ namespace cAlgo.Robots
                 TryMoveToBreakEven(position, state);
             }
 
-            if (EnableSwingTrailing)
+            if (EnableSwingTrailing && state != null)
             {
-                if (state != null && !state.SwingTrailingStarted)
+                bool bosConfirmed =
+                    SwingTrailingMode != SwingTrailingActivationMode.HL_LH &&
+                    HasPostEntryStructureBreak(position);
+
+                int hlLhPivotIndex = -1;
+                double hlLhStopPrice = double.NaN;
+
+                bool hlLhConfirmed =
+                    SwingTrailingMode != SwingTrailingActivationMode.BOS &&
+                    TryGetLatestPostEntryHLorLH(
+                        position,
+                        out hlLhPivotIndex,
+                        out hlLhStopPrice);
+
+                if (!state.SwingTrailingStarted &&
+                    (bosConfirmed || hlLhConfirmed))
                 {
-                    if (HasPostEntryStructureBreak(position))
-                    {
-                        state.SwingTrailingStarted = true;
+                    state.SwingTrailingStarted = true;
+                    SavePositionManagementState(position.Id, state);
 
-                        SavePositionManagementState(position.Id, state);
+                    string activationReason = bosConfirmed && hlLhConfirmed
+                        ? "BOS + HL/LH"
+                        : (bosConfirmed ? "BOS" : "HL/LH");
 
-                        Print(
-                            "SWING TRAILING ACTIVATED BY BOS | Position={0} | TF={1} | RR={2:F2}",
-                            position.Id,
-                            TrailingStructureTimeframe,
-                            currentRR);
-                    }
+                    Print(
+                        "SWING TRAILING ACTIVATED | Position={0} | Mode={1} | Trigger={2} | TF={3} | RR={4:F2}",
+                        position.Id,
+                        SwingTrailingMode,
+                        activationReason,
+                        TrailingStructureTimeframe,
+                        currentRR);
                 }
 
-                if (state != null && state.SwingTrailingStarted)
+                if (state.SwingTrailingStarted)
                 {
-                    TrySwingTrailing(position);
+                    if (SwingTrailingMode == SwingTrailingActivationMode.BOS ||
+                        SwingTrailingMode == SwingTrailingActivationMode.BOS_And_HL_LH)
+                    {
+                        TrySwingTrailing(position);
+                    }
+
+                    if ((SwingTrailingMode == SwingTrailingActivationMode.HL_LH ||
+                         SwingTrailingMode == SwingTrailingActivationMode.BOS_And_HL_LH) &&
+                        hlLhConfirmed)
+                    {
+                        TryMoveStopToStructureHLorLH(
+                            position,
+                            hlLhPivotIndex,
+                            hlLhStopPrice);
+                    }
                 }
             }
         }
@@ -5824,7 +8885,7 @@ namespace cAlgo.Robots
 
             Bars structureBars = _trailingStructureBars;
 
-            int strength = TrailingStructureStrength;
+            int strength = TrailingSwingStrength;
             int lastClosed = structureBars.Count - 2;
 
             if (lastClosed <= strength * 2)
@@ -5850,7 +8911,7 @@ namespace cAlgo.Robots
 
                 int firstPivot = Math.Max(
                     strength,
-                    latestPossiblePivot - TrailingStructureLookback + 1);
+                    latestPossiblePivot - TrailingSwingLookback + 1);
 
                 double structureLevel = double.NaN;
 
@@ -5925,12 +8986,158 @@ namespace cAlgo.Robots
             return false;
         }
 
+        private bool TryGetLatestPostEntryHLorLH(
+            Position position,
+            out int selectedPivotIndex,
+            out double candidateStop)
+        {
+            selectedPivotIndex = -1;
+            candidateStop = double.NaN;
+
+            if (_trailingStructureBars == null)
+                return false;
+
+            Bars bars = _trailingStructureBars;
+
+            int strength = TrailingSwingStrength;
+            int lastClosed = bars.Count - 2;
+            int lastConfirmedPivot = lastClosed - strength;
+
+            if (lastConfirmedPivot < strength * 2)
+                return false;
+
+            int firstPivot = Math.Max(
+                strength,
+                lastConfirmedPivot - TrailingSwingLookback + 1);
+
+            int latestPivot = -1;
+            int previousPivot = -1;
+
+            // Ищем два последних подтверждённых pivot.
+            for (int i = lastConfirmedPivot; i >= firstPivot; i--)
+            {
+                bool isPivot = position.TradeType == TradeType.Buy
+                    ? IsPivotLow(bars, i, strength)
+                    : IsPivotHigh(bars, i, strength);
+
+                if (!isPivot)
+                    continue;
+
+                if (latestPivot < 0)
+                {
+                    latestPivot = i;
+                    continue;
+                }
+
+                previousPivot = i;
+                break;
+            }
+
+            if (latestPivot < 0 || previousPivot < 0)
+                return false;
+
+            // Новый pivot должен сформироваться после входа.
+            if (bars.OpenTimes[latestPivot] <= position.EntryTime)
+                return false;
+
+            bool isHigherLow =
+                position.TradeType == TradeType.Buy &&
+                bars.LowPrices[latestPivot] > bars.LowPrices[previousPivot];
+
+            bool isLowerHigh =
+                position.TradeType == TradeType.Sell &&
+                bars.HighPrices[latestPivot] < bars.HighPrices[previousPivot];
+
+            if (!isHigherLow && !isLowerHigh)
+                return false;
+
+            double buffer =
+                TrailingSwingBufferPips * Symbol.PipSize;
+
+            candidateStop = position.TradeType == TradeType.Buy
+                ? bars.LowPrices[latestPivot] - buffer
+                : bars.HighPrices[latestPivot] + buffer;
+
+            candidateStop = Math.Round(
+                candidateStop / Symbol.TickSize) * Symbol.TickSize;
+
+            selectedPivotIndex = latestPivot;
+
+            return true;
+        }
+
+        private void TryMoveStopToStructureHLorLH(
+            Position position,
+            int pivotIndex,
+            double candidateStop)
+        {
+            if (_trailingStructureBars == null || pivotIndex < 0)
+                return;
+
+            double currentPrice = position.TradeType == TradeType.Buy
+                ? Symbol.Bid
+                : Symbol.Ask;
+
+            if (position.TradeType == TradeType.Buy)
+            {
+                // SL должен оставаться ниже текущей цены.
+                if (candidateStop >= currentPrice - Symbol.TickSize)
+                    return;
+
+                // Никогда не опускаем уже установленный SL.
+                if (position.StopLoss.HasValue &&
+                    candidateStop <= position.StopLoss.Value)
+                    return;
+            }
+            else
+            {
+                // SL должен оставаться выше текущей цены.
+                if (candidateStop <= currentPrice + Symbol.TickSize)
+                    return;
+
+                // Никогда не поднимаем уже установленный SL.
+                if (position.StopLoss.HasValue &&
+                    candidateStop >= position.StopLoss.Value)
+                    return;
+            }
+
+            var result = ModifyPosition(
+                position,
+                candidateStop,
+                position.TakeProfit,
+                ProtectionType.Absolute);
+
+            if (!result.IsSuccessful)
+            {
+                Print(
+                    "HL/LH TRAILING FAILED | Position={0} | SL={1} | Error={2}",
+                    position.Id,
+                    candidateStop,
+                    result.Error);
+
+                return;
+            }
+
+            Print(
+                "HL/LH STRUCTURAL TRAILING UPDATED | Position={0} | Direction={1} | TF={2} | Pivot={3} | SL={4}",
+                position.Id,
+                position.TradeType,
+                TrailingStructureTimeframe,
+                _trailingStructureBars.OpenTimes[pivotIndex],
+                candidateStop);
+        }
+
         // SWING TRAILING STOP
         private void TrySwingTrailing(Position position)
         {
+            if (_trailingStructureBars == null)
+                return;
+
+            Bars trailingBars = _trailingStructureBars;
+
             int strength = TrailingSwingStrength;
 
-            int lastClosed = Bars.Count - 2;
+            int lastClosed = trailingBars.Count - 2;
             int lastConfirmedPivot = lastClosed - strength;
 
             if (lastConfirmedPivot < strength)
@@ -5942,9 +9149,9 @@ namespace cAlgo.Robots
 
             int entryBarIndex = -1;
 
-            for (int i = Bars.Count - 1; i >= 0; i--)
+            for (int i = trailingBars.Count - 1; i >= 0; i--)
             {
-                if (Bars.OpenTimes[i] <= position.EntryTime)
+                if (trailingBars.OpenTimes[i] <= position.EntryTime)
                 {
                     entryBarIndex = i;
                     break;
@@ -5964,10 +9171,10 @@ namespace cAlgo.Robots
 
                 if (position.TradeType == TradeType.Buy)
                 {
-                    if (IsPivotLow(Bars, i, strength))
+                    if (IsPivotLow(trailingBars, i, strength))
                     {
-                        candidateStop = Bars.LowPrices[i]
-                            - TrailingBufferPips * Symbol.PipSize;
+                        candidateStop = trailingBars.LowPrices[i]
+                            - TrailingSwingBufferPips * Symbol.PipSize;
 
                         selectedPivotIndex = i;
                         break;
@@ -5975,10 +9182,10 @@ namespace cAlgo.Robots
                 }
                 else
                 {
-                    if (IsPivotHigh(Bars, i, strength))
+                    if (IsPivotHigh(trailingBars, i, strength))
                     {
-                        candidateStop = Bars.HighPrices[i]
-                            + TrailingBufferPips * Symbol.PipSize;
+                        candidateStop = trailingBars.HighPrices[i]
+                            + TrailingSwingBufferPips * Symbol.PipSize;
 
                         selectedPivotIndex = i;
                         break;
@@ -6025,7 +9232,7 @@ namespace cAlgo.Robots
                 Print(
                     "STRUCTURAL TRAILING FAILED | Position: {0} | Pivot: {1} | SL: {2} | Error: {3}",
                     position.Id,
-                    Bars.OpenTimes[selectedPivotIndex],
+                    trailingBars.OpenTimes[selectedPivotIndex],
                     candidateStop,
                     result.Error);
 
@@ -6043,7 +9250,7 @@ namespace cAlgo.Robots
             Print("STRUCTURAL SWING TRAILING UPDATED | Position: {0} | Direction: {1} | Pivot: {2} | SL: {3} | Strength: {4}",
                 position.Id,
                 position.TradeType,
-                Bars.OpenTimes[selectedPivotIndex],
+                trailingBars.OpenTimes[selectedPivotIndex],
                 candidateStop,
                 strength);
         }
@@ -6238,3 +9445,5 @@ namespace cAlgo.Robots
         }
     }
 }
+ICTthebestoutthebest_updated_3_3_3_2_v2_3_3.cs
+Displaying ICTthebestoutthebest_updated_3_3_3_2_v2_3_3.cs.
