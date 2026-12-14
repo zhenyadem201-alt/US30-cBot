@@ -53,6 +53,13 @@ namespace cAlgo.Robots
         D1
     }
 
+    public enum SwingTrailingActivationMode
+    {
+        BOS,
+        HL_LH,
+        BOS_And_HL_LH
+    }
+
     [Robot(TimeZone = TimeZones.UTC, AccessRights = AccessRights.None)]
     public class LiquiditySweepMSS_ICT_Balanced_v2_0 : Robot
     {
@@ -124,6 +131,10 @@ namespace cAlgo.Robots
         // 1C. SWING TRAILING
         [Parameter("Enable Swing Trailing", DefaultValue = true)]
         public bool EnableSwingTrailing { get; set; }
+
+        [Parameter("Swing Trailing Activation Mode",
+            DefaultValue = SwingTrailingActivationMode.BOS)]
+        public SwingTrailingActivationMode SwingTrailingMode { get; set; }
 
         [Parameter("Trailing Structure Timeframe",
             DefaultValue = LiquidityTimeframeChoice.M15)]
@@ -5714,27 +5725,58 @@ namespace cAlgo.Robots
                 TryMoveToBreakEven(position, state);
             }
 
-            if (EnableSwingTrailing)
+            if (EnableSwingTrailing && state != null)
             {
-                if (state != null && !state.SwingTrailingStarted)
+                bool bosConfirmed =
+                    SwingTrailingMode != SwingTrailingActivationMode.HL_LH &&
+                    HasPostEntryStructureBreak(position);
+
+                int hlLhPivotIndex;
+                double hlLhStopPrice;
+
+                bool hlLhConfirmed =
+                    SwingTrailingMode != SwingTrailingActivationMode.BOS &&
+                    TryGetLatestPostEntryHLorLH(
+                        position,
+                        out hlLhPivotIndex,
+                        out hlLhStopPrice);
+
+                if (!state.SwingTrailingStarted &&
+                    (bosConfirmed || hlLhConfirmed))
                 {
-                    if (HasPostEntryStructureBreak(position))
-                    {
-                        state.SwingTrailingStarted = true;
+                    state.SwingTrailingStarted = true;
+                    SavePositionManagementState(position.Id, state);
 
-                        SavePositionManagementState(position.Id, state);
+                    string activationReason = bosConfirmed && hlLhConfirmed
+                        ? "BOS + HL/LH"
+                        : (bosConfirmed ? "BOS" : "HL/LH");
 
-                        Print(
-                            "SWING TRAILING ACTIVATED BY BOS | Position={0} | TF={1} | RR={2:F2}",
-                            position.Id,
-                            TrailingStructureTimeframe,
-                            currentRR);
-                    }
+                    Print(
+                        "SWING TRAILING ACTIVATED | Position={0} | Mode={1} | Trigger={2} | TF={3} | RR={4:F2}",
+                        position.Id,
+                        SwingTrailingMode,
+                        activationReason,
+                        TrailingStructureTimeframe,
+                        currentRR);
                 }
 
-                if (state != null && state.SwingTrailingStarted)
+                if (state.SwingTrailingStarted)
                 {
-                    TrySwingTrailing(position);
+                    if (SwingTrailingMode == SwingTrailingActivationMode.BOS ||
+                        SwingTrailingMode == SwingTrailingActivationMode.BOS_And_HL_LH)
+                    {
+                        TrySwingTrailing(position);
+                    }
+
+                    if ((SwingTrailingMode == SwingTrailingActivationMode.HL_LH ||
+                         SwingTrailingMode == SwingTrailingActivationMode.BOS_And_HL_LH) &&
+                        hlLhConfirmed)
+                    {
+                        TryMoveStopToStructureHLorLH(
+                            position,
+                            hlLhPivotIndex,
+                            hlLhStopPrice);
+                    }
                 }
             }
         }
@@ -5923,6 +5965,147 @@ namespace cAlgo.Robots
             }
 
             return false;
+        }
+
+        private bool TryGetLatestPostEntryHLorLH(
+            Position position,
+            out int selectedPivotIndex,
+            out double candidateStop)
+        {
+            selectedPivotIndex = -1;
+            candidateStop = double.NaN;
+
+            if (_trailingStructureBars == null)
+                return false;
+
+            Bars bars = _trailingStructureBars;
+
+            int strength = TrailingStructureStrength;
+            int lastClosed = bars.Count - 2;
+            int lastConfirmedPivot = lastClosed - strength;
+
+            if (lastConfirmedPivot < strength * 2)
+                return false;
+
+            int firstPivot = Math.Max(
+                strength,
+                lastConfirmedPivot - TrailingStructureLookback + 1);
+
+            int latestPivot = -1;
+            int previousPivot = -1;
+
+            // Ищем два последних подтверждённых pivot.
+            for (int i = lastConfirmedPivot; i >= firstPivot; i--)
+            {
+                bool isPivot = position.TradeType == TradeType.Buy
+                    ? IsPivotLow(bars, i, strength)
+                    : IsPivotHigh(bars, i, strength);
+
+                if (!isPivot)
+                    continue;
+
+                if (latestPivot < 0)
+                {
+                    latestPivot = i;
+                    continue;
+                }
+
+                previousPivot = i;
+                break;
+            }
+
+            if (latestPivot < 0 || previousPivot < 0)
+                return false;
+
+            // Новый pivot должен сформироваться после входа.
+            if (bars.OpenTimes[latestPivot] <= position.EntryTime)
+                return false;
+
+            bool isHigherLow =
+                position.TradeType == TradeType.Buy &&
+                bars.LowPrices[latestPivot] > bars.LowPrices[previousPivot];
+
+            bool isLowerHigh =
+                position.TradeType == TradeType.Sell &&
+                bars.HighPrices[latestPivot] < bars.HighPrices[previousPivot];
+
+            if (!isHigherLow && !isLowerHigh)
+                return false;
+
+            double buffer =
+                TrailingStructureBreakBufferPips * Symbol.PipSize;
+
+            candidateStop = position.TradeType == TradeType.Buy
+                ? bars.LowPrices[latestPivot] - buffer
+                : bars.HighPrices[latestPivot] + buffer;
+
+            candidateStop = Math.Round(
+                candidateStop / Symbol.TickSize) * Symbol.TickSize;
+
+            selectedPivotIndex = latestPivot;
+
+            return true;
+        }
+
+        private void TryMoveStopToStructureHLorLH(
+            Position position,
+            int pivotIndex,
+            double candidateStop)
+        {
+            if (_trailingStructureBars == null || pivotIndex < 0)
+                return;
+
+            double currentPrice = position.TradeType == TradeType.Buy
+                ? Symbol.Bid
+                : Symbol.Ask;
+
+            if (position.TradeType == TradeType.Buy)
+            {
+                // SL должен оставаться ниже текущей цены.
+                if (candidateStop >= currentPrice - Symbol.TickSize)
+                    return;
+
+                // Никогда не опускаем уже установленный SL.
+                if (position.StopLoss.HasValue &&
+                    candidateStop <= position.StopLoss.Value)
+                    return;
+            }
+            else
+            {
+                // SL должен оставаться выше текущей цены.
+                if (candidateStop <= currentPrice + Symbol.TickSize)
+                    return;
+
+                // Никогда не поднимаем уже установленный SL.
+                if (position.StopLoss.HasValue &&
+                    candidateStop >= position.StopLoss.Value)
+                    return;
+            }
+
+            var result = ModifyPosition(
+                position,
+                candidateStop,
+                position.TakeProfit,
+                ProtectionType.Absolute);
+
+            if (!result.IsSuccessful)
+            {
+                Print(
+                    "HL/LH TRAILING FAILED | Position={0} | SL={1} | Error={2}",
+                    position.Id,
+                    candidateStop,
+                    result.Error);
+
+                return;
+            }
+
+            Print(
+                "HL/LH STRUCTURAL TRAILING UPDATED | Position={0} | Direction={1} | TF={2} | Pivot={3} | SL={4}",
+                position.Id,
+                position.TradeType,
+                TrailingStructureTimeframe,
+                _trailingStructureBars.OpenTimes[pivotIndex],
+                candidateStop);
         }
 
         // SWING TRAILING STOP
