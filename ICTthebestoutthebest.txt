@@ -13,12 +13,6 @@ namespace cAlgo.Robots
         OrderBlock
     }
 
-    public enum EntryPriceMode
-    {
-        OrderBlock,
-        DisplacementRetracement
-    }
-
     public enum LiquiditySource
     {
         None,
@@ -285,20 +279,12 @@ namespace cAlgo.Robots
         [Parameter("MSS Minimum Close Position", DefaultValue = 0.70, MinValue = 0.50, MaxValue = 0.95)]
         public double MssMinimumClosePosition { get; set; }
 
-        // 9. ENTRY SETTINGS
-
-        [Parameter("Entry Price Mode", DefaultValue = EntryPriceMode.OrderBlock)]
-        public EntryPriceMode EntryMode { get; set; }
-
+        // 9. ORDER BLOCK
         [Parameter("OB Lookback", DefaultValue = 12, MinValue = 1)]
         public int ObLookback { get; set; }
 
         [Parameter("OB Entry (%)", DefaultValue = 70, MinValue = 0, MaxValue = 100)]
         public double EntryPercent { get; set; }
-
-        [Parameter("Displacement Retracement (%)",
-            DefaultValue = 50, MinValue = 1, MaxValue = 100)]
-        public double DisplacementRetracementPercent { get; set; }
 
         [Parameter("SL Buffer ATR Timeframe", DefaultValue = AtrTimeframeChoice.H1)]
         public AtrTimeframeChoice SlBufferAtrTimeframe { get; set; }
@@ -1167,10 +1153,7 @@ namespace cAlgo.Robots
                             else
                             {
                                 _lastPlacedPendingOrderId = -1;
-                                PlaceObOrder(
-                                    obIndex,
-                                    context.MssIndex,
-                                    context.Direction);
+                                PlaceObOrder(obIndex, context.Direction);
                                 if (_lastPlacedPendingOrderId >= 0)
                                     context.Stage = SetupStage.PendingOrderPlaced;
                                 removeContext = true;
@@ -4616,7 +4599,6 @@ namespace cAlgo.Robots
 
                 if (!TryBuildOrderGeometry(
                     i,
-                    mssIndex,
                     direction,
                     out candidateEntry,
                     out candidateStop,
@@ -4664,7 +4646,6 @@ namespace cAlgo.Robots
 
         private bool TryBuildOrderGeometry(
             int obIndex,
-            int displacementIndex,
             int direction,
             out double entry,
             out double stopLoss,
@@ -4698,50 +4679,9 @@ namespace cAlgo.Robots
                 return false;
             }
 
-            if (EntryMode == EntryPriceMode.OrderBlock)
-            {
-                // Старый механизм входа от OB.
-                entry = direction == 1
-                    ? obLow + obRange * EntryPercent / 100.0
-                    : obHigh - obRange * EntryPercent / 100.0;
-            }
-            else if (EntryMode == EntryPriceMode.DisplacementRetracement)
-            {
-                if (displacementIndex < 0 ||
-                    displacementIndex >= Bars.Count - 1)
-                {
-                    rejectReason = "Invalid displacement candle index";
-                    return false;
-                }
-
-                double displacementHigh = Bars.HighPrices[displacementIndex];
-                double displacementLow = Bars.LowPrices[displacementIndex];
-
-                double displacementRange = displacementHigh - displacementLow;
-
-                if (displacementRange <= 0 ||
-                    double.IsNaN(displacementRange) ||
-                    double.IsInfinity(displacementRange))
-                {
-                    rejectReason = "Invalid displacement candle range";
-                    return false;
-                }
-
-                double retracement =
-                    DisplacementRetracementPercent / 100.0;
-
-                // BUY: откат от High вниз.
-                // SELL: откат от Low вверх.
-                entry = direction == 1
-                    ? displacementHigh - displacementRange * retracement
-                    : displacementLow + displacementRange * retracement;
-            }
-            else
-            {
-                rejectReason = "Invalid entry price mode";
-                return false;
-            }
-
+            entry = direction == 1
+                ? obLow + obRange * EntryPercent / 100.0
+                : obHigh - obRange * EntryPercent / 100.0;
             entry = NormalizePriceToTick(entry);
 
             double stopReference;
@@ -5235,10 +5175,7 @@ namespace cAlgo.Robots
         }
 
         // ORDER EXECUTION
-        private void PlaceObOrder(
-            int obIndex,
-            int displacementIndex,
-            int direction)
+        private void PlaceObOrder(int obIndex, int direction)
         {
             if (!IsDirectionAllowedByBias(direction))
             {
@@ -5283,9 +5220,7 @@ namespace cAlgo.Robots
             string geometryReason;
 
             if (!TryBuildOrderGeometry(
-                obIndex,
-                displacementIndex,
-                direction,
+                obIndex, direction,
                 out entry,
                 out stopLoss,
                 out stopLossPips,
@@ -5447,17 +5382,6 @@ namespace cAlgo.Robots
             Print("Dealing range: {0} - {1}", _dealingRangeLow, _dealingRangeHigh);
             Print("Equilibrium: {0}", _equilibrium);
             Print("Direction: {0}", tradeType);
-            Print("ENTRY MODE: {0}", EntryMode);
-
-            if (EntryMode == EntryPriceMode.DisplacementRetracement)
-            {
-                Print("DISPLACEMENT ENTRY | Candle time: {0} | High: {1} | Low: {2} | Retracement: {3}%",
-                    Bars.OpenTimes[displacementIndex],
-                    Bars.HighPrices[displacementIndex],
-                    Bars.LowPrices[displacementIndex],
-                    DisplacementRetracementPercent);
-            }
-
             Print("Entry: {0}", entry);
             Print("SL: {0}", stopLoss);
             Print("SL distance: {0:F2} pips", stopLossPips);
