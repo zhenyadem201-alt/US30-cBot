@@ -5830,87 +5830,94 @@ namespace cAlgo.Robots
             if (lastClosed <= strength * 2)
                 return false;
 
-            int lastConfirmedPivot = lastClosed - strength;
-
-            int firstPivot = Math.Max(
-                strength,
-                lastConfirmedPivot - TrailingStructureLookback + 1);
-
             double buffer =
                 TrailingStructureBreakBufferPips * Symbol.PipSize;
 
-            // Search the most recent confirmed structure pivots.
-            for (int pivotIndex = lastConfirmedPivot;
-                 pivotIndex >= firstPivot;
-                 pivotIndex--)
+            // Process closed candles chronologically.
+            for (int breakIndex = 1;
+                 breakIndex <= lastClosed;
+                 breakIndex++)
             {
-                double structureLevel;
+                // The breakout candle must start after position entry.
+                if (structureBars.OpenTimes[breakIndex] <= position.EntryTime)
+                    continue;
 
-                if (position.TradeType == TradeType.Buy)
+                // Only pivots already confirmed before this breakout candle.
+                int latestPossiblePivot = breakIndex - strength - 1;
+
+                if (latestPossiblePivot < strength)
+                    continue;
+
+                int firstPivot = Math.Max(
+                    strength,
+                    latestPossiblePivot - TrailingStructureLookback + 1);
+
+                double structureLevel = double.NaN;
+
+                // Find the most recent confirmed structural pivot.
+                for (int pivotIndex = latestPossiblePivot;
+                     pivotIndex >= firstPivot;
+                     pivotIndex--)
                 {
-                    if (!IsPivotHigh(structureBars, pivotIndex, strength))
-                        continue;
-
-                    structureLevel =
-                        structureBars.HighPrices[pivotIndex] + buffer;
-                }
-                else
-                {
-                    if (!IsPivotLow(structureBars, pivotIndex, strength))
-                        continue;
-
-                    structureLevel =
-                        structureBars.LowPrices[pivotIndex] - buffer;
-                }
-
-                // A structure break must happen after the position entry
-                // and after the pivot has been confirmed.
-                int firstBreakBar = Math.Max(
-                    pivotIndex + strength + 1,
-                    1);
-
-                for (int breakIndex = firstBreakBar;
-                     breakIndex <= lastClosed;
-                     breakIndex++)
-                {
-                    if (structureBars.OpenTimes[breakIndex] <= position.EntryTime)
-                        continue;
-
-                    double previousClose =
-                        structureBars.ClosePrices[breakIndex - 1];
-
-                    double currentClose =
-                        structureBars.ClosePrices[breakIndex];
-
                     if (position.TradeType == TradeType.Buy)
                     {
-                        if (previousClose <= structureLevel &&
-                            currentClose > structureLevel)
-                        {
-                            Print(
-                                "BULLISH STRUCTURE BREAK | Position={0} | TF={1} | Level={2} | Close={3}",
-                                position.Id,
-                                TrailingStructureTimeframe,
-                                structureLevel,
-                                currentClose);
+                        if (!IsPivotHigh(structureBars, pivotIndex, strength))
+                            continue;
 
-                            return true;
-                        }
+                        structureLevel =
+                            structureBars.HighPrices[pivotIndex] + buffer;
+
+                        break;
                     }
                     else
                     {
-                        if (previousClose >= structureLevel &&
-                            currentClose < structureLevel)
-                        {
-                            Print(
-                                "BEARISH STRUCTURE BREAK | Position={0} | TF={1} | Level={2} | Close={3}",
-                                position.Id,
-                                TrailingStructureTimeframe,
-                                structureLevel,
-                                currentClose);
+                        if (!IsPivotLow(structureBars, pivotIndex, strength))
+                            continue;
 
-                            return true;
-                        }
+                        structureLevel =
+                            structureBars.LowPrices[pivotIndex] - buffer;
+
+                        break;
+                    }
+                }
+
+                if (double.IsNaN(structureLevel))
+                    continue;
+
+                double previousClose =
+                    structureBars.ClosePrices[breakIndex - 1];
+
+                double currentClose =
+                    structureBars.ClosePrices[breakIndex];
+
+                if (position.TradeType == TradeType.Buy)
+                {
+                    if (previousClose <= structureLevel &&
+                        currentClose > structureLevel)
+                    {
+                        Print(
+                            "BULLISH BOS CONFIRMED | Position={0} | TF={1} | Level={2} | Close={3}",
+                            position.Id,
+                            TrailingStructureTimeframe,
+                            structureLevel,
+                            currentClose);
+
+                        return true;
+                    }
+                }
+                else
+                {
+                    if (previousClose >= structureLevel &&
+                        currentClose < structureLevel)
+                    {
+                        Print(
+                            "BEARISH BOS CONFIRMED | Position={0} | TF={1} | Level={2} | Close={3}",
+                            position.Id,
+                            TrailingStructureTimeframe,
+                            structureLevel,
+                            currentClose);
+
+                        return true;
                     }
                 }
             }
