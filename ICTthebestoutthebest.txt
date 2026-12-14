@@ -140,26 +140,20 @@ namespace cAlgo.Robots
             DefaultValue = LiquidityTimeframeChoice.M15)]
         public LiquidityTimeframeChoice TrailingStructureTimeframe { get; set; }
 
-        [Parameter("Trailing Structure Strength",
-            DefaultValue = 2, MinValue = 1, MaxValue = 10)]
-        public int TrailingStructureStrength { get; set; }
+        [Parameter("Trailing Swing Lookback", DefaultValue = 12, MinValue = 3)]
+        public int TrailingSwingLookback { get; set; }
 
-        [Parameter("Trailing Structure Lookback",
-            DefaultValue = 30, MinValue = 5, MaxValue = 200)]
-        public int TrailingStructureLookback { get; set; }
+        [Parameter("Trailing Swing Strength",
+            DefaultValue = 2, MinValue = 1, MaxValue = 10)]
+        public int TrailingSwingStrength { get; set; }
 
         [Parameter("Trailing Structure Break Buffer (Pips)",
             DefaultValue = 0, MinValue = 0)]
         public double TrailingStructureBreakBufferPips { get; set; }
 
-        [Parameter("Trailing Swing Lookback", DefaultValue = 12, MinValue = 3)]
-        public int TrailingSwingLookback { get; set; }
-
-        [Parameter("Trailing Swing Strength", DefaultValue = 2, MinValue = 1, MaxValue = 10)]
-        public int TrailingSwingStrength { get; set; }
-
-        [Parameter("Trailing Buffer (Pips)", DefaultValue = 10, MinValue = 0)]
-        public double TrailingBufferPips { get; set; }
+        [Parameter("Trailing Swing Buffer (Pips)",
+            DefaultValue = 10, MinValue = 0)]
+        public double TrailingSwingBufferPips { get; set; }
 
         // 2. SWING & TIMEFRAME LIQUIDITY (FROM NEWVERSION)
         [Parameter("Liquidity Search Timeframe", DefaultValue = LiquidityTimeframeChoice.M15)]
@@ -683,10 +677,12 @@ namespace cAlgo.Robots
             Print("Swing Trailing: {0}", EnableSwingTrailing);
             Print("Swing Trailing Activation Mode: {0}", SwingTrailingMode);
             Print("Trailing Structure Timeframe: {0}", TrailingStructureTimeframe);
-            Print("Trailing Structure Strength: {0}", TrailingStructureStrength);
-            Print("Trailing Structure Lookback: {0}", TrailingStructureLookback);
+            Print("Trailing Swing Lookback: {0}", TrailingSwingLookback);
+            Print("Trailing Swing Strength: {0}", TrailingSwingStrength);
             Print("Trailing Structure Break Buffer: {0} pips",
                 TrailingStructureBreakBufferPips);
+            Print("Trailing Swing Buffer: {0} pips",
+                TrailingSwingBufferPips);
             Print("H4 Bias: {0}", EnableH4Bias);
             Print("H1 Bias: {0}", EnableH1Bias);
             Print("Premium/Discount: {0}", EnablePremiumDiscount);
@@ -5867,7 +5863,7 @@ namespace cAlgo.Robots
 
             Bars structureBars = _trailingStructureBars;
 
-            int strength = TrailingStructureStrength;
+            int strength = TrailingSwingStrength;
             int lastClosed = structureBars.Count - 2;
 
             if (lastClosed <= strength * 2)
@@ -5893,7 +5889,7 @@ namespace cAlgo.Robots
 
                 int firstPivot = Math.Max(
                     strength,
-                    latestPossiblePivot - TrailingStructureLookback + 1);
+                    latestPossiblePivot - TrailingSwingLookback + 1);
 
                 double structureLevel = double.NaN;
 
@@ -5981,7 +5977,7 @@ namespace cAlgo.Robots
 
             Bars bars = _trailingStructureBars;
 
-            int strength = TrailingStructureStrength;
+            int strength = TrailingSwingStrength;
             int lastClosed = bars.Count - 2;
             int lastConfirmedPivot = lastClosed - strength;
 
@@ -5990,7 +5986,7 @@ namespace cAlgo.Robots
 
             int firstPivot = Math.Max(
                 strength,
-                lastConfirmedPivot - TrailingStructureLookback + 1);
+                lastConfirmedPivot - TrailingSwingLookback + 1);
 
             int latestPivot = -1;
             int previousPivot = -1;
@@ -6034,7 +6030,7 @@ namespace cAlgo.Robots
                 return false;
 
             double buffer =
-                TrailingStructureBreakBufferPips * Symbol.PipSize;
+                TrailingSwingBufferPips * Symbol.PipSize;
 
             candidateStop = position.TradeType == TradeType.Buy
                 ? bars.LowPrices[latestPivot] - buffer
@@ -6112,9 +6108,14 @@ namespace cAlgo.Robots
         // SWING TRAILING STOP
         private void TrySwingTrailing(Position position)
         {
+            if (_trailingStructureBars == null)
+                return;
+
+            Bars trailingBars = _trailingStructureBars;
+
             int strength = TrailingSwingStrength;
 
-            int lastClosed = Bars.Count - 2;
+            int lastClosed = trailingBars.Count - 2;
             int lastConfirmedPivot = lastClosed - strength;
 
             if (lastConfirmedPivot < strength)
@@ -6126,9 +6127,9 @@ namespace cAlgo.Robots
 
             int entryBarIndex = -1;
 
-            for (int i = Bars.Count - 1; i >= 0; i--)
+            for (int i = trailingBars.Count - 1; i >= 0; i--)
             {
-                if (Bars.OpenTimes[i] <= position.EntryTime)
+                if (trailingBars.OpenTimes[i] <= position.EntryTime)
                 {
                     entryBarIndex = i;
                     break;
@@ -6148,10 +6149,10 @@ namespace cAlgo.Robots
 
                 if (position.TradeType == TradeType.Buy)
                 {
-                    if (IsPivotLow(Bars, i, strength))
+                    if (IsPivotLow(trailingBars, i, strength))
                     {
-                        candidateStop = Bars.LowPrices[i]
-                            - TrailingBufferPips * Symbol.PipSize;
+                        candidateStop = trailingBars.LowPrices[i]
+                            - TrailingSwingBufferPips * Symbol.PipSize;
 
                         selectedPivotIndex = i;
                         break;
@@ -6159,10 +6160,10 @@ namespace cAlgo.Robots
                 }
                 else
                 {
-                    if (IsPivotHigh(Bars, i, strength))
+                    if (IsPivotHigh(trailingBars, i, strength))
                     {
-                        candidateStop = Bars.HighPrices[i]
-                            + TrailingBufferPips * Symbol.PipSize;
+                        candidateStop = trailingBars.HighPrices[i]
+                            + TrailingSwingBufferPips * Symbol.PipSize;
 
                         selectedPivotIndex = i;
                         break;
@@ -6209,7 +6210,7 @@ namespace cAlgo.Robots
                 Print(
                     "STRUCTURAL TRAILING FAILED | Position: {0} | Pivot: {1} | SL: {2} | Error: {3}",
                     position.Id,
-                    Bars.OpenTimes[selectedPivotIndex],
+                    trailingBars.OpenTimes[selectedPivotIndex],
                     candidateStop,
                     result.Error);
 
@@ -6227,7 +6228,7 @@ namespace cAlgo.Robots
             Print("STRUCTURAL SWING TRAILING UPDATED | Position: {0} | Direction: {1} | Pivot: {2} | SL: {3} | Strength: {4}",
                 position.Id,
                 position.TradeType,
-                Bars.OpenTimes[selectedPivotIndex],
+                trailingBars.OpenTimes[selectedPivotIndex],
                 candidateStop,
                 strength);
         }
