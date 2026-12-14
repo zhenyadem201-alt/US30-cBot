@@ -53,13 +53,6 @@ namespace cAlgo.Robots
         D1
     }
 
-    public enum SwingTrailingActivationMode
-    {
-        BOS,
-        HL_LH,
-        BOS_And_HL_LH
-    }
-
     [Robot(TimeZone = TimeZones.UTC, AccessRights = AccessRights.None)]
     public class LiquiditySweepMSS_ICT_Balanced_v2_0 : Robot
     {
@@ -132,28 +125,30 @@ namespace cAlgo.Robots
         [Parameter("Enable Swing Trailing", DefaultValue = true)]
         public bool EnableSwingTrailing { get; set; }
 
-        [Parameter("Swing Trailing Activation Mode",
-            DefaultValue = SwingTrailingActivationMode.BOS)]
-        public SwingTrailingActivationMode SwingTrailingMode { get; set; }
-
         [Parameter("Trailing Structure Timeframe",
             DefaultValue = LiquidityTimeframeChoice.M15)]
         public LiquidityTimeframeChoice TrailingStructureTimeframe { get; set; }
 
-        [Parameter("Trailing Swing Lookback", DefaultValue = 12, MinValue = 3)]
-        public int TrailingSwingLookback { get; set; }
-
-        [Parameter("Trailing Swing Strength",
+        [Parameter("Trailing Structure Strength",
             DefaultValue = 2, MinValue = 1, MaxValue = 10)]
-        public int TrailingSwingStrength { get; set; }
+        public int TrailingStructureStrength { get; set; }
+
+        [Parameter("Trailing Structure Lookback",
+            DefaultValue = 30, MinValue = 5, MaxValue = 200)]
+        public int TrailingStructureLookback { get; set; }
 
         [Parameter("Trailing Structure Break Buffer (Pips)",
             DefaultValue = 0, MinValue = 0)]
         public double TrailingStructureBreakBufferPips { get; set; }
 
-        [Parameter("Trailing Swing Buffer (Pips)",
-            DefaultValue = 10, MinValue = 0)]
-        public double TrailingSwingBufferPips { get; set; }
+        [Parameter("Trailing Swing Lookback", DefaultValue = 12, MinValue = 3)]
+        public int TrailingSwingLookback { get; set; }
+
+        [Parameter("Trailing Swing Strength", DefaultValue = 2, MinValue = 1, MaxValue = 10)]
+        public int TrailingSwingStrength { get; set; }
+
+        [Parameter("Trailing Buffer (Pips)", DefaultValue = 10, MinValue = 0)]
+        public double TrailingBufferPips { get; set; }
 
         // 2. SWING & TIMEFRAME LIQUIDITY (FROM NEWVERSION)
         [Parameter("Liquidity Search Timeframe", DefaultValue = LiquidityTimeframeChoice.M15)]
@@ -675,14 +670,11 @@ namespace cAlgo.Robots
             Print("Break Even: {0}", EnableBreakEven);
             Print("BE Trigger RR: {0}", BreakEvenAtRR);
             Print("Swing Trailing: {0}", EnableSwingTrailing);
-            Print("Swing Trailing Activation Mode: {0}", SwingTrailingMode);
             Print("Trailing Structure Timeframe: {0}", TrailingStructureTimeframe);
-            Print("Trailing Swing Lookback: {0}", TrailingSwingLookback);
-            Print("Trailing Swing Strength: {0}", TrailingSwingStrength);
+            Print("Trailing Structure Strength: {0}", TrailingStructureStrength);
+            Print("Trailing Structure Lookback: {0}", TrailingStructureLookback);
             Print("Trailing Structure Break Buffer: {0} pips",
                 TrailingStructureBreakBufferPips);
-            Print("Trailing Swing Buffer: {0} pips",
-                TrailingSwingBufferPips);
             Print("H4 Bias: {0}", EnableH4Bias);
             Print("H1 Bias: {0}", EnableH1Bias);
             Print("Premium/Discount: {0}", EnablePremiumDiscount);
@@ -5722,58 +5714,27 @@ namespace cAlgo.Robots
                 TryMoveToBreakEven(position, state);
             }
 
-            if (EnableSwingTrailing && state != null)
+            if (EnableSwingTrailing)
             {
-                bool bosConfirmed =
-                    SwingTrailingMode != SwingTrailingActivationMode.HL_LH &&
-                    HasPostEntryStructureBreak(position);
-
-                int hlLhPivotIndex = -1;
-                double hlLhStopPrice = double.NaN;
-
-                bool hlLhConfirmed =
-                    SwingTrailingMode != SwingTrailingActivationMode.BOS &&
-                    TryGetLatestPostEntryHLorLH(
-                        position,
-                        out hlLhPivotIndex,
-                        out hlLhStopPrice);
-
-                if (!state.SwingTrailingStarted &&
-                    (bosConfirmed || hlLhConfirmed))
+                if (state != null && !state.SwingTrailingStarted)
                 {
-                    state.SwingTrailingStarted = true;
-                    SavePositionManagementState(position.Id, state);
+                    if (HasPostEntryStructureBreak(position))
+                    {
+                        state.SwingTrailingStarted = true;
 
-                    string activationReason = bosConfirmed && hlLhConfirmed
-                        ? "BOS + HL/LH"
-                        : (bosConfirmed ? "BOS" : "HL/LH");
+                        SavePositionManagementState(position.Id, state);
 
-                    Print(
-                        "SWING TRAILING ACTIVATED | Position={0} | Mode={1} | Trigger={2} | TF={3} | RR={4:F2}",
-                        position.Id,
-                        SwingTrailingMode,
-                        activationReason,
-                        TrailingStructureTimeframe,
-                        currentRR);
+                        Print(
+                            "SWING TRAILING ACTIVATED BY BOS | Position={0} | TF={1} | RR={2:F2}",
+                            position.Id,
+                            TrailingStructureTimeframe,
+                            currentRR);
+                    }
                 }
 
-                if (state.SwingTrailingStarted)
+                if (state != null && state.SwingTrailingStarted)
                 {
-                    if (SwingTrailingMode == SwingTrailingActivationMode.BOS ||
-                        SwingTrailingMode == SwingTrailingActivationMode.BOS_And_HL_LH)
-                    {
-                        TrySwingTrailing(position);
-                    }
-
-                    if ((SwingTrailingMode == SwingTrailingActivationMode.HL_LH ||
-                         SwingTrailingMode == SwingTrailingActivationMode.BOS_And_HL_LH) &&
-                        hlLhConfirmed)
-                    {
-                        TryMoveStopToStructureHLorLH(
-                            position,
-                            hlLhPivotIndex,
-                            hlLhStopPrice);
-                    }
+                    TrySwingTrailing(position);
                 }
             }
         }
@@ -5863,7 +5824,7 @@ namespace cAlgo.Robots
 
             Bars structureBars = _trailingStructureBars;
 
-            int strength = TrailingSwingStrength;
+            int strength = TrailingStructureStrength;
             int lastClosed = structureBars.Count - 2;
 
             if (lastClosed <= strength * 2)
@@ -5889,7 +5850,7 @@ namespace cAlgo.Robots
 
                 int firstPivot = Math.Max(
                     strength,
-                    latestPossiblePivot - TrailingSwingLookback + 1);
+                    latestPossiblePivot - TrailingStructureLookback + 1);
 
                 double structureLevel = double.NaN;
 
@@ -5964,158 +5925,12 @@ namespace cAlgo.Robots
             return false;
         }
 
-        private bool TryGetLatestPostEntryHLorLH(
-            Position position,
-            out int selectedPivotIndex,
-            out double candidateStop)
-        {
-            selectedPivotIndex = -1;
-            candidateStop = double.NaN;
-
-            if (_trailingStructureBars == null)
-                return false;
-
-            Bars bars = _trailingStructureBars;
-
-            int strength = TrailingSwingStrength;
-            int lastClosed = bars.Count - 2;
-            int lastConfirmedPivot = lastClosed - strength;
-
-            if (lastConfirmedPivot < strength * 2)
-                return false;
-
-            int firstPivot = Math.Max(
-                strength,
-                lastConfirmedPivot - TrailingSwingLookback + 1);
-
-            int latestPivot = -1;
-            int previousPivot = -1;
-
-            // Ищем два последних подтверждённых pivot.
-            for (int i = lastConfirmedPivot; i >= firstPivot; i--)
-            {
-                bool isPivot = position.TradeType == TradeType.Buy
-                    ? IsPivotLow(bars, i, strength)
-                    : IsPivotHigh(bars, i, strength);
-
-                if (!isPivot)
-                    continue;
-
-                if (latestPivot < 0)
-                {
-                    latestPivot = i;
-                    continue;
-                }
-
-                previousPivot = i;
-                break;
-            }
-
-            if (latestPivot < 0 || previousPivot < 0)
-                return false;
-
-            // Новый pivot должен сформироваться после входа.
-            if (bars.OpenTimes[latestPivot] <= position.EntryTime)
-                return false;
-
-            bool isHigherLow =
-                position.TradeType == TradeType.Buy &&
-                bars.LowPrices[latestPivot] > bars.LowPrices[previousPivot];
-
-            bool isLowerHigh =
-                position.TradeType == TradeType.Sell &&
-                bars.HighPrices[latestPivot] < bars.HighPrices[previousPivot];
-
-            if (!isHigherLow && !isLowerHigh)
-                return false;
-
-            double buffer =
-                TrailingSwingBufferPips * Symbol.PipSize;
-
-            candidateStop = position.TradeType == TradeType.Buy
-                ? bars.LowPrices[latestPivot] - buffer
-                : bars.HighPrices[latestPivot] + buffer;
-
-            candidateStop = Math.Round(
-                candidateStop / Symbol.TickSize) * Symbol.TickSize;
-
-            selectedPivotIndex = latestPivot;
-
-            return true;
-        }
-
-        private void TryMoveStopToStructureHLorLH(
-            Position position,
-            int pivotIndex,
-            double candidateStop)
-        {
-            if (_trailingStructureBars == null || pivotIndex < 0)
-                return;
-
-            double currentPrice = position.TradeType == TradeType.Buy
-                ? Symbol.Bid
-                : Symbol.Ask;
-
-            if (position.TradeType == TradeType.Buy)
-            {
-                // SL должен оставаться ниже текущей цены.
-                if (candidateStop >= currentPrice - Symbol.TickSize)
-                    return;
-
-                // Никогда не опускаем уже установленный SL.
-                if (position.StopLoss.HasValue &&
-                    candidateStop <= position.StopLoss.Value)
-                    return;
-            }
-            else
-            {
-                // SL должен оставаться выше текущей цены.
-                if (candidateStop <= currentPrice + Symbol.TickSize)
-                    return;
-
-                // Никогда не поднимаем уже установленный SL.
-                if (position.StopLoss.HasValue &&
-                    candidateStop >= position.StopLoss.Value)
-                    return;
-            }
-
-            var result = ModifyPosition(
-                position,
-                candidateStop,
-                position.TakeProfit,
-                ProtectionType.Absolute);
-
-            if (!result.IsSuccessful)
-            {
-                Print(
-                    "HL/LH TRAILING FAILED | Position={0} | SL={1} | Error={2}",
-                    position.Id,
-                    candidateStop,
-                    result.Error);
-
-                return;
-            }
-
-            Print(
-                "HL/LH STRUCTURAL TRAILING UPDATED | Position={0} | Direction={1} | TF={2} | Pivot={3} | SL={4}",
-                position.Id,
-                position.TradeType,
-                TrailingStructureTimeframe,
-                _trailingStructureBars.OpenTimes[pivotIndex],
-                candidateStop);
-        }
-
         // SWING TRAILING STOP
         private void TrySwingTrailing(Position position)
         {
-            if (_trailingStructureBars == null)
-                return;
-
-            Bars trailingBars = _trailingStructureBars;
-
             int strength = TrailingSwingStrength;
 
-            int lastClosed = trailingBars.Count - 2;
+            int lastClosed = Bars.Count - 2;
             int lastConfirmedPivot = lastClosed - strength;
 
             if (lastConfirmedPivot < strength)
@@ -6127,9 +5942,9 @@ namespace cAlgo.Robots
 
             int entryBarIndex = -1;
 
-            for (int i = trailingBars.Count - 1; i >= 0; i--)
+            for (int i = Bars.Count - 1; i >= 0; i--)
             {
-                if (trailingBars.OpenTimes[i] <= position.EntryTime)
+                if (Bars.OpenTimes[i] <= position.EntryTime)
                 {
                     entryBarIndex = i;
                     break;
@@ -6149,10 +5964,10 @@ namespace cAlgo.Robots
 
                 if (position.TradeType == TradeType.Buy)
                 {
-                    if (IsPivotLow(trailingBars, i, strength))
+                    if (IsPivotLow(Bars, i, strength))
                     {
-                        candidateStop = trailingBars.LowPrices[i]
-                            - TrailingSwingBufferPips * Symbol.PipSize;
+                        candidateStop = Bars.LowPrices[i]
+                            - TrailingBufferPips * Symbol.PipSize;
 
                         selectedPivotIndex = i;
                         break;
@@ -6160,10 +5975,10 @@ namespace cAlgo.Robots
                 }
                 else
                 {
-                    if (IsPivotHigh(trailingBars, i, strength))
+                    if (IsPivotHigh(Bars, i, strength))
                     {
-                        candidateStop = trailingBars.HighPrices[i]
-                            + TrailingSwingBufferPips * Symbol.PipSize;
+                        candidateStop = Bars.HighPrices[i]
+                            + TrailingBufferPips * Symbol.PipSize;
 
                         selectedPivotIndex = i;
                         break;
@@ -6210,7 +6025,7 @@ namespace cAlgo.Robots
                 Print(
                     "STRUCTURAL TRAILING FAILED | Position: {0} | Pivot: {1} | SL: {2} | Error: {3}",
                     position.Id,
-                    trailingBars.OpenTimes[selectedPivotIndex],
+                    Bars.OpenTimes[selectedPivotIndex],
                     candidateStop,
                     result.Error);
 
@@ -6228,7 +6043,7 @@ namespace cAlgo.Robots
             Print("STRUCTURAL SWING TRAILING UPDATED | Position: {0} | Direction: {1} | Pivot: {2} | SL: {3} | Strength: {4}",
                 position.Id,
                 position.TradeType,
-                trailingBars.OpenTimes[selectedPivotIndex],
+                Bars.OpenTimes[selectedPivotIndex],
                 candidateStop,
                 strength);
         }
