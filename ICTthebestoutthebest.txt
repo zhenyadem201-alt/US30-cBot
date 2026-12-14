@@ -681,6 +681,7 @@ namespace cAlgo.Robots
             Print("Break Even: {0}", EnableBreakEven);
             Print("BE Trigger RR: {0}", BreakEvenAtRR);
             Print("Swing Trailing: {0}", EnableSwingTrailing);
+            Print("Swing Trailing Activation Mode: {0}", SwingTrailingMode);
             Print("Trailing Structure Timeframe: {0}", TrailingStructureTimeframe);
             Print("Trailing Structure Strength: {0}", TrailingStructureStrength);
             Print("Trailing Structure Lookback: {0}", TrailingStructureLookback);
@@ -5731,8 +5732,8 @@ namespace cAlgo.Robots
                     SwingTrailingMode != SwingTrailingActivationMode.HL_LH &&
                     HasPostEntryStructureBreak(position);
 
-                int hlLhPivotIndex;
-                double hlLhStopPrice;
+                int hlLhPivotIndex = -1;
+                double hlLhStopPrice = double.NaN;
 
                 bool hlLhConfirmed =
                     SwingTrailingMode != SwingTrailingActivationMode.BOS &&
