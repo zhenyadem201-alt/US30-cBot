@@ -1078,7 +1078,8 @@ namespace cAlgo.Robots
                     ResetSetup();
                     removeContext = true;
                 }
-                else if (HasSweepExtremeBeenBreached(context, ltfIndex))
+                else if (!context.MssConfirmed &&
+                         HasSweepExtremeBeenBreached(context, ltfIndex))
                 {
                     Print("SETUP INVALIDATED | ID: {0} | Sweep Extreme breached by a closed M5 candle. Setup invalidated.",
                         context.SetupId);
@@ -4001,16 +4002,16 @@ namespace cAlgo.Robots
 
             for (int i = startIndex; i <= lastClosedM15; i++)
             {
-                DateTime barCloseTime =
-                    _m15.OpenTimes[i].AddMinutes(15);
+                DateTime atrEvaluationTime =
+                    _m15.OpenTimes[i];
 
                 double atrPips;
 
-                // Use historical ATR available at this exact M15 close.
+                // Use historical ATR available before the evaluated M15 bar opens.
                 if (!TryGetClosedAtrPipsAtTime(
                     AtrTimeframeChoice.M15,
                     SweepInvalidationAtrPeriod,
-                    barCloseTime,
+                    atrEvaluationTime,
                     out atrPips))
                 {
                     // Do not consume this bar if ATR is unavailable.
