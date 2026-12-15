@@ -408,6 +408,9 @@ namespace cAlgo.Robots
             public double SweepCandleLow = double.NaN;
             public DateTime SweepCandleTime = DateTime.MinValue;
             public LiquiditySource SweepSource = LiquiditySource.None;
+            public string LiquidityLockKey;
+            public double LiquidityLockPrice = double.NaN;
+            public bool LiquidityLevelLocked;
             public int CreatedLtfIndex = -1;
             public int ExpiryLtfIndex = -1;
             public SetupStage Stage = SetupStage.WaitingForMss;
@@ -457,6 +460,7 @@ namespace cAlgo.Robots
         private readonly HashSet<DateTime> _retainedSweepVisualizationTimes = new HashSet<DateTime>();
 
         private LiquiditySource _sweepSource = LiquiditySource.None;
+        private string _sweepLiquidityLockKey;
 
         // A liquidity pool may trigger only one sweep per level identity.
         private readonly HashSet<string> _usedLiquidityLevels = new HashSet<string>();
@@ -1116,6 +1120,9 @@ namespace cAlgo.Robots
                     {
                         context.MssConfirmed = true;
                         context.MssIndex = ltfIndex;
+
+                        MarkLiquidityLevelUsed(context);
+
                         _mssConfirmed++;
                         Print("MSS + DISPLACEMENT CONFIRMED | Setup ID: {0} | Direction: {1} | Source: {2} | M5 index: {3}",
                             context.SetupId, context.Direction == 1 ? "BUY" : "SELL",
@@ -1280,6 +1287,9 @@ namespace cAlgo.Robots
                 SweepCandleLow = _sweepCandleLow,
                 SweepCandleTime = _sweepCandleTime,
                 SweepSource = _sweepSource,
+                LiquidityLockKey = _sweepLiquidityLockKey,
+                LiquidityLockPrice = _sweepLevel,
+                LiquidityLevelLocked = false,
                 CreatedLtfIndex = Bars.Count - 2,
                 ExpiryLtfIndex = _sweepLtfIndex + SetupExpiryBars,
                 Stage = SetupStage.WaitingForMss
@@ -1607,6 +1617,7 @@ namespace cAlgo.Robots
             _sweepCandleLow = double.NaN;
             _sweepCandleTime = DateTime.MinValue;
             _sweepSource = LiquiditySource.None;
+            _sweepLiquidityLockKey = null;
         }
 
         private bool CanAcceptAnotherSetup()
@@ -3147,12 +3158,24 @@ namespace cAlgo.Robots
             return false;
         }
 
-        private void MarkLiquidityLevelUsed(LiquidityLevel level, DateTime sweepTime)
+        private void MarkLiquidityLevelUsed(SetupContext context)
         {
-            string key = GetLiquidityLevelKey(level, sweepTime);
-            if (_usedLiquidityLevels.Add(key))
-                Print("LIQUIDITY LEVEL LOCKED AFTER SWEEP | {0} | Price: {1} | Key: {2}",
-                    level.Source, level.Price, key);
+            if (context == null ||
+                context.LiquidityLevelLocked ||
+                string.IsNullOrEmpty(context.LiquidityLockKey))
+                return;
+
+            if (_usedLiquidityLevels.Add(context.LiquidityLockKey))
+            {
+                Print(
+                    "LIQUIDITY LEVEL LOCKED AFTER MSS + DISPLACEMENT | Setup={0} | Source={1} | Price={2} | Key={3}",
+                    context.SetupId,
+                    context.SweepSource,
+                    context.LiquidityLockPrice,
+                    context.LiquidityLockKey);
+            }
+
+            context.LiquidityLevelLocked = true;
         }
 
         private int GetLiquiditySourcePriority(LiquiditySource source)
@@ -4072,9 +4095,8 @@ namespace cAlgo.Robots
             double acceptedSweepClose =
                 _htf.ClosePrices[acceptedSweepBarIndex];
 
-            MarkLiquidityLevelUsed(
-                acceptedLevel,
-                acceptedSweepTime);
+            _sweepLiquidityLockKey =
+                GetLiquidityLevelKey(acceptedLevel, acceptedSweepTime);
 
             _sweepsAccepted++;
             _sweepLtfIndex = ltfIndex;
@@ -4279,13 +4301,18 @@ namespace cAlgo.Robots
             if (!hasPreSweepBreak && !hasPostSweepBreak)
                 return false;
 
-            double activeStructureLevel = hasPreSweepBreak
-                ? context.PreSweepStructureLevel
-                : context.MssBreakLevel;
+            // Prefer the freshest valid structure formed after the sweep.
+            bool usePostSweepStructure =
+                hasPostSweepBreak &&
+                context.MssBreakIndex >= 0;
 
-            int activeBreakIndex = hasPreSweepBreak
-                ? context.PreSweepBreakIndex
-                : context.MssBreakIndex;
+            double activeStructureLevel = usePostSweepStructure
+                ? context.MssBreakLevel
+                : context.PreSweepStructureLevel;
+
+            int activeBreakIndex = usePostSweepStructure
+                ? context.MssBreakIndex
+                : context.PreSweepBreakIndex;
 
             // 3. Wait for a qualifying displacement candle.
             int firstAverageIndex = index - AverageBodyPeriod;
@@ -4336,7 +4363,7 @@ namespace cAlgo.Robots
 
                 Print(
                     "BULLISH MSS CONFIRMED ({0}) | Sweep low: {1} | Structure: {2} | Break bar: {3} | Displacement bar: {4}",
-                    hasPreSweepBreak ? "PRE-SWEEP" : "POST-SWEEP",
+                    usePostSweepStructure ? "POST-SWEEP" : "PRE-SWEEP",
                     context.SweepExtreme,
                     activeStructureLevel,
                     activeBreakIndex >= 0 && activeBreakIndex < Bars.Count ? Bars.OpenTimes[activeBreakIndex] : Bars.OpenTimes[index],
@@ -4358,7 +4385,7 @@ namespace cAlgo.Robots
 
                 Print(
                     "BEARISH MSS CONFIRMED ({0}) | Sweep high: {1} | Structure: {2} | Break bar: {3} | Displacement bar: {4}",
-                    hasPreSweepBreak ? "PRE-SWEEP" : "POST-SWEEP",
+                    usePostSweepStructure ? "POST-SWEEP" : "PRE-SWEEP",
                     context.SweepExtreme,
                     activeStructureLevel,
                     activeBreakIndex >= 0 && activeBreakIndex < Bars.Count ? Bars.OpenTimes[activeBreakIndex] : Bars.OpenTimes[index],
