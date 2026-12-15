@@ -13,6 +13,13 @@ namespace cAlgo.Robots
         OrderBlock
     }
 
+    public enum OrderEntryMode
+    {
+        Auto,
+        OBOnly,
+        Displacement50Only
+    }
+
     public enum LiquiditySource
     {
         None,
@@ -285,6 +292,15 @@ namespace cAlgo.Robots
 
         [Parameter("OB Entry (%)", DefaultValue = 70, MinValue = 0, MaxValue = 100)]
         public double EntryPercent { get; set; }
+
+        [Parameter("Order Entry Mode", DefaultValue = OrderEntryMode.Auto)]
+        public OrderEntryMode EntryMode { get; set; }
+
+        [Parameter("Strong Displacement Min Body (%)", DefaultValue = 65, MinValue = 1, MaxValue = 100)]
+        public double StrongDisplacementMinBodyPercent { get; set; }
+
+        [Parameter("Strong Displacement Close Zone (%)", DefaultValue = 20, MinValue = 1, MaxValue = 50)]
+        public double StrongDisplacementCloseZonePercent { get; set; }
 
         [Parameter("SL Buffer ATR Timeframe", DefaultValue = AtrTimeframeChoice.H1)]
         public AtrTimeframeChoice SlBufferAtrTimeframe { get; set; }
@@ -1139,24 +1155,99 @@ namespace cAlgo.Robots
                         }
                         else
                         {
-                            int obIndex = FindOrderBlock(
+                            double? selectedEntryOverride = null;
+
+                            bool useDisplacement50 = ShouldUseDisplacementMidpoint(
                                 context.MssIndex,
-                                ltfIndex,
                                 context.Direction);
-                            if (obIndex < 0)
+
+                            if (useDisplacement50)
                             {
-                                _obRejected++;
-                                Print("SETUP REJECTED | ID: {0} | No valid Order Block for confirmed MSS.", context.SetupId);
-                                ResetSetup();
-                                removeContext = true;
+                                if (context.MssIndex >= 0 &&
+                                    context.MssIndex < Bars.Count - 1)
+                                {
+                                    double displacementHigh =
+                                        Bars.HighPrices[context.MssIndex];
+
+                                    double displacementLow =
+                                        Bars.LowPrices[context.MssIndex];
+
+                                    double displacementRange =
+                                        displacementHigh - displacementLow;
+
+                                    if (displacementRange > 0 &&
+                                        !double.IsNaN(displacementRange) &&
+                                        !double.IsInfinity(displacementRange))
+                                    {
+                                        double midpoint =
+                                            displacementLow + displacementRange * 0.50;
+
+                                        selectedEntryOverride = midpoint;
+
+                                        Print(
+                                            "ENTRY MODE: Displacement 50% | Setup ID: {0} | Mode: {1} | Midpoint: {2}",
+                                            context.SetupId,
+                                            EntryMode,
+                                            midpoint);
+                                    }
+                                }
+
+                                // В режиме Displacement50Only нельзя незаметно
+                                // переключаться на OB, если midpoint рассчитать нельзя.
+                                if (!selectedEntryOverride.HasValue &&
+                                    EntryMode == OrderEntryMode.Displacement50Only)
+                                {
+                                    Print(
+                                        "SETUP REJECTED | ID: {0} | Invalid displacement candle for 50% entry.",
+                                        context.SetupId);
+
+                                    ResetSetup();
+                                    removeContext = true;
+                                }
                             }
                             else
                             {
-                                _lastPlacedPendingOrderId = -1;
-                                PlaceObOrder(obIndex, context.Direction);
-                                if (_lastPlacedPendingOrderId >= 0)
-                                    context.Stage = SetupStage.PendingOrderPlaced;
-                                removeContext = true;
+                                Print(
+                                    "ENTRY MODE: Order Block ({0}%) | Setup ID: {1} | Mode: {2}",
+                                    EntryPercent,
+                                    context.SetupId,
+                                    EntryMode);
+                            }
+
+                            // Ищем OB уже с учётом выбранной цены входа.
+                            if (!removeContext)
+                            {
+                                int obIndex = FindOrderBlock(
+                                    context.MssIndex,
+                                    ltfIndex,
+                                    context.Direction,
+                                    selectedEntryOverride);
+
+                                if (obIndex < 0)
+                                {
+                                    _obRejected++;
+
+                                    Print(
+                                        "SETUP REJECTED | ID: {0} | No valid Order Block for confirmed MSS.",
+                                        context.SetupId);
+
+                                    ResetSetup();
+                                    removeContext = true;
+                                }
+                                else
+                                {
+                                    _lastPlacedPendingOrderId = -1;
+
+                                    PlaceObOrder(
+                                        obIndex,
+                                        context.Direction,
+                                        selectedEntryOverride);
+
+                                    if (_lastPlacedPendingOrderId >= 0)
+                                        context.Stage = SetupStage.PendingOrderPlaced;
+
+                                    removeContext = true;
+                                }
                             }
                         }
                     }
@@ -4449,10 +4540,70 @@ namespace cAlgo.Robots
             return false;
         }
 
+        private bool IsStrongDisplacementForEntry(
+            int index,
+            int direction)
+        {
+            if (index < 0 || index >= Bars.Count - 1)
+                return false;
+
+            double open = Bars.OpenPrices[index];
+            double close = Bars.ClosePrices[index];
+            double high = Bars.HighPrices[index];
+            double low = Bars.LowPrices[index];
+
+            double range = high - low;
+
+            if (range <= Symbol.TickSize)
+                return false;
+
+            double body = Math.Abs(close - open);
+            double bodyPercent = body / range * 100.0;
+
+            double closePosition = (close - low) / range;
+
+            if (bodyPercent < StrongDisplacementMinBodyPercent)
+                return false;
+
+            double closeZone = StrongDisplacementCloseZonePercent / 100.0;
+
+            if (direction == 1)
+            {
+                if (close <= open)
+                    return false;
+
+                return closePosition >= (1.0 - closeZone);
+            }
+
+            if (direction == -1)
+            {
+                if (close >= open)
+                    return false;
+
+                return closePosition <= closeZone;
+            }
+
+            return false;
+        }
+
+        private bool ShouldUseDisplacementMidpoint(
+            int index,
+            int direction)
+        {
+            if (EntryMode == OrderEntryMode.OBOnly)
+                return false;
+
+            if (EntryMode == OrderEntryMode.Displacement50Only)
+                return true;
+
+            return IsStrongDisplacementForEntry(index, direction);
+        }
+
         private int FindOrderBlock(
             int mssIndex,
             int validationIndex,
-            int direction)
+            int direction,
+            double? entryOverride = null)
         {
             if (mssIndex < 0 ||
                 validationIndex < mssIndex ||
@@ -4609,7 +4760,8 @@ namespace cAlgo.Robots
                     out candidateBufferAtr,
                     out candidateBufferPips,
                     out candidateSpread,
-                    out geometryReason))
+                    out geometryReason,
+                    entryOverride))
                 {
                     _obGeometryRejected++;
 
@@ -4656,7 +4808,8 @@ namespace cAlgo.Robots
             out double slBufferAtrPips,
             out double slBufferPips,
             out double spread,
-            out string rejectReason)
+            out string rejectReason,
+            double? entryOverride = null)
         {
             entry = double.NaN;
             stopLoss = double.NaN;
@@ -4679,10 +4832,18 @@ namespace cAlgo.Robots
                 return false;
             }
 
-            entry = direction == 1
-                ? obLow + obRange * EntryPercent / 100.0
-                : obHigh - obRange * EntryPercent / 100.0;
-            entry = NormalizePriceToTick(entry);
+            if (entryOverride.HasValue)
+            {
+                entry = NormalizePriceToTick(entryOverride.Value);
+            }
+            else
+            {
+                entry = direction == 1
+                    ? obLow + obRange * EntryPercent / 100.0
+                    : obHigh - obRange * EntryPercent / 100.0;
+
+                entry = NormalizePriceToTick(entry);
+            }
 
             double stopReference;
             if (StopLossMode == StopLossReference.LiquiditySweep)
@@ -5175,7 +5336,10 @@ namespace cAlgo.Robots
         }
 
         // ORDER EXECUTION
-        private void PlaceObOrder(int obIndex, int direction)
+        private void PlaceObOrder(
+            int obIndex,
+            int direction,
+            double? entryOverride = null)
         {
             if (!IsDirectionAllowedByBias(direction))
             {
@@ -5230,7 +5394,8 @@ namespace cAlgo.Robots
                 out slBufferAtrPips,
                 out slBufferPips,
                 out spread,
-                out geometryReason))
+                out geometryReason,
+                entryOverride))
             {
                 Print("ORDER REJECTED: {0}", geometryReason);
                 ResetSetup();
@@ -5731,15 +5896,22 @@ namespace cAlgo.Robots
                 int hlLhPivotIndex = -1;
                 double hlLhStopPrice = double.NaN;
 
+                // HL/LH проверяется во всех режимах,
+                // поскольку после активации стоп всегда движется по HL/LH.
                 bool hlLhConfirmed =
-                    SwingTrailingMode != SwingTrailingActivationMode.BOS &&
                     TryGetLatestPostEntryHLorLH(
                         position,
                         out hlLhPivotIndex,
                         out hlLhStopPrice);
 
-                if (!state.SwingTrailingStarted &&
-                    (bosConfirmed || hlLhConfirmed))
+                bool activationAllowed =
+                    SwingTrailingMode == SwingTrailingActivationMode.BOS
+                        ? bosConfirmed
+                        : SwingTrailingMode == SwingTrailingActivationMode.HL_LH
+                            ? hlLhConfirmed
+                            : (bosConfirmed || hlLhConfirmed);
+
+                if (!state.SwingTrailingStarted && activationAllowed)
                 {
                     state.SwingTrailingStarted = true;
                     SavePositionManagementState(position.Id, state);
@@ -5757,23 +5929,14 @@ namespace cAlgo.Robots
                         currentRR);
                 }
 
-                if (state.SwingTrailingStarted)
+                // После активации во всех режимах перемещаем SL
+                // только по новым подтверждённым HL/LH.
+                if (state.SwingTrailingStarted && hlLhConfirmed)
                 {
-                    if (SwingTrailingMode == SwingTrailingActivationMode.BOS ||
-                        SwingTrailingMode == SwingTrailingActivationMode.BOS_And_HL_LH)
-                    {
-                        TrySwingTrailing(position);
-                    }
-
-                    if ((SwingTrailingMode == SwingTrailingActivationMode.HL_LH ||
-                         SwingTrailingMode == SwingTrailingActivationMode.BOS_And_HL_LH) &&
-                        hlLhConfirmed)
-                    {
-                        TryMoveStopToStructureHLorLH(
-                            position,
-                            hlLhPivotIndex,
-                            hlLhStopPrice);
-                    }
+                    TryMoveStopToStructureHLorLH(
+                        position,
+                        hlLhPivotIndex,
+                        hlLhStopPrice);
                 }
             }
         }
@@ -5981,7 +6144,7 @@ namespace cAlgo.Robots
             int lastClosed = bars.Count - 2;
             int lastConfirmedPivot = lastClosed - strength;
 
-            if (lastConfirmedPivot < strength * 2)
+            if (lastConfirmedPivot < strength)
                 return false;
 
             int firstPivot = Math.Max(
@@ -6014,17 +6177,20 @@ namespace cAlgo.Robots
             if (latestPivot < 0 || previousPivot < 0)
                 return false;
 
-            // Новый pivot должен сформироваться после входа.
-            if (bars.OpenTimes[latestPivot] <= position.EntryTime)
+            // ОБА pivot должны сформироваться после открытия позиции.
+            if (bars.OpenTimes[latestPivot] <= position.EntryTime ||
+                bars.OpenTimes[previousPivot] <= position.EntryTime)
                 return false;
 
             bool isHigherLow =
                 position.TradeType == TradeType.Buy &&
-                bars.LowPrices[latestPivot] > bars.LowPrices[previousPivot];
+                bars.LowPrices[latestPivot] >
+                bars.LowPrices[previousPivot];
 
             bool isLowerHigh =
                 position.TradeType == TradeType.Sell &&
-                bars.HighPrices[latestPivot] < bars.HighPrices[previousPivot];
+                bars.HighPrices[latestPivot] <
+                bars.HighPrices[previousPivot];
 
             if (!isHigherLow && !isLowerHigh)
                 return false;
@@ -6036,8 +6202,7 @@ namespace cAlgo.Robots
                 ? bars.LowPrices[latestPivot] - buffer
                 : bars.HighPrices[latestPivot] + buffer;
 
-            candidateStop = Math.Round(
-                candidateStop / Symbol.TickSize) * Symbol.TickSize;
+            candidateStop = NormalizePriceToTick(candidateStop);
 
             selectedPivotIndex = latestPivot;
 
