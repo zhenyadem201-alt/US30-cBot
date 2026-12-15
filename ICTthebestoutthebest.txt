@@ -461,6 +461,9 @@ namespace cAlgo.Robots
 
         private LiquiditySource _sweepSource = LiquiditySource.None;
 
+        private LiquidityLevel _sweepLiquidityLevel =
+            new LiquidityLevel { Valid = false };
+
         // A liquidity pool may trigger only one sweep per level identity.
         private readonly HashSet<string> _usedLiquidityLevels = new HashSet<string>();
 
@@ -1023,34 +1026,37 @@ namespace cAlgo.Robots
             if (CanAcceptAnotherSetup())
             {
                 ClearCurrentSetupFields();
-                int acceptedBefore = _sweepsAccepted;
+
                 CheckLiquiditySweep(htfIndex, ltfIndex);
-                if (_direction != 0 && _sweepsAccepted > acceptedBefore)
+
+                if (_direction != 0)
                 {
                     SetupContext context = CaptureCurrentSetup();
 
-                    // One sweep candle in one direction = one independent setup.
-                    // Different sweep candles can still create new setups.
                     string sweepEventKey =
-                        context.Direction + "|" + context.SweepCandleTime.Ticks;
+                        context.Direction + "|" +
+                        context.SweepCandleTime.Ticks + "|" +
+                        context.SweepLevel.ToString("R");
 
-                    if (_acceptedSweepEvents.Add(sweepEventKey))
+                    if (context.SweepStartM15Index >= 0 &&
+                        context.SweepLiquidityLevel.Valid &&
+                        _acceptedSweepEvents.Add(sweepEventKey))
                     {
                         _activeSetups.Add(context);
 
-                        Print("SETUP CONTEXT CREATED | ID: {0} | Direction: {1} | Active: {2} | Pending: {3}",
+                        Print(
+                            "SWEEP OBSERVATION CONTEXT CREATED | ID: {0} | Direction: {1} | Active: {2}",
                             context.SetupId,
                             context.Direction == 1 ? "BUY" : "SELL",
-                            _activeSetups.Count,
-                            GetMatchingPendingOrders().Length);
+                            _activeSetups.Count);
                     }
                     else
                     {
-                        Print("DUPLICATE SWEEP BLOCKED | Direction: {0} | Sweep time: {1:yyyy-MM-dd HH:mm}",
-                            context.Direction == 1 ? "BUY" : "SELL",
-                            context.SweepCandleTime);
+                        Print(
+                            "SWEEP CONTEXT NOT CREATED | Invalid M15 start index or duplicate event.");
                     }
                 }
+
                 ClearCurrentSetupFields();
             }
             else if (_htf.OpenTimes[htfIndex] != _lastHtfBarTime)
@@ -1082,15 +1088,50 @@ namespace cAlgo.Robots
                 }
                 else
                 {
-                    if (!context.MssConfirmed && ltfIndex > context.SweepLtfIndex &&
+                    if (!context.MssConfirmed &&
+                        ltfIndex > context.SweepLtfIndex &&
                         CheckDisplacementAndMSS(ltfIndex, context))
                     {
                         context.MssConfirmed = true;
+                        context.SweepConfirmed = true;
                         context.MssIndex = ltfIndex;
+
+                        // Lock the liquidity level ONLY after MSS + Displacement.
+                        MarkLiquidityLevelUsed(
+                            context.SweepLiquidityLevel,
+                            context.SweepCandleTime);
+
+                        _sweepsAccepted++;
                         _mssConfirmed++;
-                        Print("MSS + DISPLACEMENT CONFIRMED | Setup ID: {0} | Direction: {1} | Source: {2} | M5 index: {3}",
-                            context.SetupId, context.Direction == 1 ? "BUY" : "SELL",
-                            context.SweepSource, context.MssIndex);
+
+                        Print(
+                            "SWEEP ACCEPTED | Setup: {0} | Direction: {1} | Level: {2} | Final extreme: {3} | Observed M15 bars: {4}",
+                            context.SetupId,
+                            context.Direction == 1 ? "BUY" : "SELL",
+                            context.SweepLevel,
+                            context.SweepExtreme,
+                            context.SweepBarsObserved);
+
+                        Print(
+                            "MSS + DISPLACEMENT CONFIRMED | Setup ID: {0} | Direction: {1} | M5 index: {2}",
+                            context.SetupId,
+                            context.Direction == 1 ? "BUY" : "SELL",
+                            context.MssIndex);
+                    }
+
+                    // The sixth M15 candle is checked for MSS first.
+                    // If no confirmation exists after that check, expire the observation.
+                    if (!context.MssConfirmed &&
+                        context.SweepBarsObserved >= SweepObservationBars)
+                    {
+                        Print(
+                            "SWEEP OBSERVATION EXPIRED | Setup: {0} | Observed: {1} M15 bars | No MSS + Displacement.",
+                            context.SetupId,
+                            context.SweepBarsObserved);
+
+                        context.Stage = SetupStage.Expired;
+                        ResetSetup();
+                        removeContext = true;
                     }
 
                     // Keep a confirmed MSS alive until execution is permitted or the setup expires/invalidates.
@@ -1195,6 +1236,18 @@ namespace cAlgo.Robots
                 SweepSource = _sweepSource,
                 CreatedLtfIndex = Bars.Count - 2,
                 ExpiryLtfIndex = _sweepLtfIndex + SetupExpiryBars,
+
+                SweepLiquidityLevel = _sweepLiquidityLevel,
+                SweepStartM15Index = FindFirstM15IndexAtOrAfter(
+                    _sweepCandleTime.AddMinutes(
+                        GetLiquidityTimeframeMinutes())),
+                LastProcessedM15Index =
+                    FindFirstM15IndexAtOrAfter(
+                        _sweepCandleTime.AddMinutes(
+                            GetLiquidityTimeframeMinutes())) - 1,
+                SweepBarsObserved = 0,
+                SweepConfirmed = false,
+
                 Stage = SetupStage.WaitingForMss
             };
 
@@ -1326,6 +1379,21 @@ namespace cAlgo.Robots
             for (int i = 0; i <= Bars.Count - 2; i++)
             {
                 if (Bars.OpenTimes[i] >= sweepTime)
+                    return i;
+            }
+
+            return -1;
+        }
+
+        private int FindFirstM15IndexAtOrAfter(DateTime startTime)
+        {
+            if (_m15 == null || _m15.Count == 0 ||
+                startTime == DateTime.MinValue)
+                return -1;
+
+            for (int i = 0; i < _m15.Count; i++)
+            {
+                if (_m15.OpenTimes[i] >= startTime)
                     return i;
             }
 
@@ -1506,6 +1574,7 @@ namespace cAlgo.Robots
             _sweepCandleLow = context.SweepCandleLow;
             _sweepCandleTime = context.SweepCandleTime;
             _sweepSource = context.SweepSource;
+            _sweepLiquidityLevel = context.SweepLiquidityLevel;
         }
 
         private void ClearCurrentSetupFields()
@@ -1519,6 +1588,8 @@ namespace cAlgo.Robots
             _sweepCandleLow = double.NaN;
             _sweepCandleTime = DateTime.MinValue;
             _sweepSource = LiquiditySource.None;
+            _sweepLiquidityLevel =
+                new LiquidityLevel { Valid = false };
         }
 
         private bool CanAcceptAnotherSetup()
@@ -3027,7 +3098,8 @@ namespace cAlgo.Robots
             int htfIndex,
             bool bullish,
             bool allowTwoCandleReclaim = false,
-            double reclaimTolerance = 0.0)
+            double reclaimTolerance = 0.0,
+            bool allowRawSweepObservation = false)
         {
             LiquidityLevel best = new LiquidityLevel
             {
@@ -3079,7 +3151,15 @@ namespace cAlgo.Robots
 
                 bool sweptOnThisCandle;
 
-                if (!allowTwoCandleReclaim)
+                if (allowRawSweepObservation)
+                {
+                    sweptOnThisCandle = bullish
+                        ? previousClose > price &&
+                          _htf.LowPrices[htfIndex] < price
+                        : previousClose < price &&
+                          _htf.HighPrices[htfIndex] > price;
+                }
+                else if (!allowTwoCandleReclaim)
                 {
                     sweptOnThisCandle = bullish
                         ? previousClose > price &&
@@ -3135,7 +3215,11 @@ namespace cAlgo.Robots
 
                 bool correctSide;
 
-                if (!allowTwoCandleReclaim)
+                if (allowRawSweepObservation)
+                {
+                    correctSide = true;
+                }
+                else if (!allowTwoCandleReclaim)
                 {
                     correctSide = bullish
                         ? currentPrice >= price
@@ -3769,6 +3853,9 @@ namespace cAlgo.Robots
         // LIQUIDITY SWEEP
         private void CheckLiquiditySweep(int htfIndex, int ltfIndex)
         {
+            if (htfIndex < 1 || _htf == null)
+                return;
+
             DateTime htfTime = _htf.OpenTimes[htfIndex];
 
             if (htfTime == _lastHtfBarTime)
@@ -3776,254 +3863,110 @@ namespace cAlgo.Robots
 
             _lastHtfBarTime = htfTime;
 
-            double candleHigh = _htf.HighPrices[htfIndex];
-            double candleLow = _htf.LowPrices[htfIndex];
             double candleClose = _htf.ClosePrices[htfIndex];
-            double previousCandleClose = _htf.ClosePrices[htfIndex - 1];
 
-            LiquidityLevel bullishLevel = GetNearestLiquidityLevel(htfIndex, true);
-            LiquidityLevel bearishLevel = GetNearestLiquidityLevel(htfIndex, false);
+            LiquidityLevel bullishLevel =
+                GetNearestLiquidityLevel(
+                    htfIndex,
+                    true,
+                    false,
+                    0.0,
+                    true);
 
-            if (bullishLevel.Valid && bullishLevel.Source == LiquiditySource.MajorSwing)
-            {
-                DateTime bullPivotTime = bullishLevel.PivotTime != DateTime.MinValue
-                    ? bullishLevel.PivotTime
-                    : (_majorSwingBars != null && bullishLevel.PivotIndex >= 0 && bullishLevel.PivotIndex < _majorSwingBars.Count
-                        ? _majorSwingBars.OpenTimes[bullishLevel.PivotIndex]
-                        : DateTime.MinValue);
-                Print("BULLISH MAJOR SWING CANDIDATE | Pivot time: {0:yyyy-MM-dd HH:mm} | Pivot low: {1} | Sweep candle: {2:yyyy-MM-dd HH:mm}",
-                    bullPivotTime, bullishLevel.Price, htfTime);
-            }
+            LiquidityLevel bearishLevel =
+                GetNearestLiquidityLevel(
+                    htfIndex,
+                    false,
+                    false,
+                    0.0,
+                    true);
 
-            if (bearishLevel.Valid && bearishLevel.Source == LiquiditySource.MajorSwing)
-            {
-                DateTime bearPivotTime = bearishLevel.PivotTime != DateTime.MinValue
-                    ? bearishLevel.PivotTime
-                    : (_majorSwingBars != null && bearishLevel.PivotIndex >= 0 && bearishLevel.PivotIndex < _majorSwingBars.Count
-                        ? _majorSwingBars.OpenTimes[bearishLevel.PivotIndex]
-                        : DateTime.MinValue);
-                Print("BEARISH MAJOR SWING CANDIDATE | Pivot time: {0:yyyy-MM-dd HH:mm} | Pivot high: {1} | Sweep candle: {2:yyyy-MM-dd HH:mm}",
-                    bearPivotTime, bearishLevel.Price, htfTime);
-            }
+            bool bullishSweep = bullishLevel.Valid;
+            bool bearishSweep = bearishLevel.Valid;
 
-            double reclaimTolerance =
-                SweepReclaimTolerancePips * Symbol.PipSize;
-
-            // По умолчанию Sweep происходит на текущей свече.
-            int acceptedSweepBarIndex = htfIndex;
-            bool usedTwoCandleSweep = false;
-
-            LiquidityLevel acceptedLevel =
-                new LiquidityLevel { Valid = false };
-
-            bool bullishSweep = bullishLevel.Valid &&
-                previousCandleClose > bullishLevel.Price &&
-                candleLow < bullishLevel.Price &&
-                candleClose > bullishLevel.Price;
-
-            bool bearishSweep = bearishLevel.Valid &&
-                previousCandleClose < bearishLevel.Price &&
-                candleHigh > bearishLevel.Price &&
-                candleClose < bearishLevel.Price;
-
-            // Сценарий 1: обычный Sweep с возвратом на той же свече.
-            if (bullishSweep)
-            {
-                acceptedLevel = bullishLevel;
-            }
-            else if (bearishSweep)
-            {
-                acceptedLevel = bearishLevel;
-            }
-            else if (htfIndex >= 2)
-            {
-                // Сценарий 2: свеча снятия закрылась за уровнем,
-                // а следующая свеча подтвердила возврат.
-
-                LiquidityLevel previousBullishLevel =
-                    GetNearestLiquidityLevel(
-                        htfIndex - 1,
-                        true,
-                        true,
-                        reclaimTolerance);
-
-                LiquidityLevel previousBearishLevel =
-                    GetNearestLiquidityLevel(
-                        htfIndex - 1,
-                        false,
-                        true,
-                        reclaimTolerance);
-
-                // BUY: первая свеча сняла Low и закрылась
-                // не дальше допуска под уровнем.
-                bool bullishTwoCandle =
-                    previousBullishLevel.Valid &&
-                    candleClose > previousBullishLevel.Price;
-
-                // SELL: первая свеча сняла High и закрылась
-                // не дальше допуска над уровнем.
-                bool bearishTwoCandle =
-                    previousBearishLevel.Valid &&
-                    candleClose < previousBearishLevel.Price;
-
-                if (bullishTwoCandle && !bearishTwoCandle)
-                {
-                    bullishSweep = true;
-                    acceptedLevel = previousBullishLevel;
-                    acceptedSweepBarIndex = htfIndex - 1;
-                    usedTwoCandleSweep = true;
-                }
-                else if (bearishTwoCandle && !bullishTwoCandle)
-                {
-                    bearishSweep = true;
-                    acceptedLevel = previousBearishLevel;
-                    acceptedSweepBarIndex = htfIndex - 1;
-                    usedTwoCandleSweep = true;
-                }
-            }
-
+            // Ambiguous sweep: do not create a setup.
             if (bullishSweep == bearishSweep)
                 return;
 
-            _sweepsDetected++;
-
             int proposedDirection = bullishSweep ? 1 : -1;
 
-            DateTime acceptedSweepTimeForValidation = _htf.OpenTimes[acceptedSweepBarIndex];
-            int firstSweepM5Index = FindSweepBoundaryLtfIndex(acceptedSweepTimeForValidation);
-            if (firstSweepM5Index < 0)
-                firstSweepM5Index = ltfIndex;
-
-            // For a two-candle reclaim, reject the sequence if any closed M5 candle
-            // during either HTF candle already closed through the first candle's extreme.
-            if (usedTwoCandleSweep)
-            {
-                bool breachedDuringConfirmation = false;
-                for (int m5 = firstSweepM5Index; m5 <= Math.Min(ltfIndex, Bars.Count - 2); m5++)
-                {
-                    double m5Close = Bars.ClosePrices[m5];
-                    bool breached = proposedDirection == 1
-                        ? m5Close < _htf.LowPrices[acceptedSweepBarIndex]
-                        : m5Close > _htf.HighPrices[acceptedSweepBarIndex];
-                    if (breached)
-                    {
-                        breachedDuringConfirmation = true;
-                        Print("TWO-CANDLE SWEEP REJECTED | M5 close crossed first-candle extreme | M5: {0} | Close: {1}",
-                            Bars.OpenTimes[m5], m5Close);
-                        break;
-                    }
-                }
-                if (breachedDuringConfirmation)
-                    return;
-            }
+            LiquidityLevel selectedLevel =
+                bullishSweep ? bullishLevel : bearishLevel;
 
             if (!IsDirectionAllowedByBias(proposedDirection))
             {
                 _biasRejected++;
-                Print("SWEEP REJECTED BY BIAS FILTER.");
-                Print("H4: {0}; H1: {1}; Direction: {2}",
-                    _h4Bias, _h1Bias,
+
+                Print(
+                    "SWEEP REJECTED BY BIAS | Direction: {0}",
                     proposedDirection == 1 ? "BUY" : "SELL");
+
                 return;
             }
 
-            if (!IsPriceInCorrectPdZone(candleClose, proposedDirection))
+            if (!IsPriceInCorrectPdZone(
+                candleClose,
+                proposedDirection))
             {
                 _pdRejected++;
-                Print("SWEEP REJECTED BY PREMIUM / DISCOUNT.");
-                Print("Price: {0}; EQ: {1}; Direction: {2}",
-                    candleClose, _equilibrium,
-                    proposedDirection == 1 ? "BUY" : "SELL");
+
+                Print(
+                    "SWEEP REJECTED BY PREMIUM / DISCOUNT | Price: {0} | EQ: {1}",
+                    candleClose,
+                    _equilibrium);
+
                 return;
             }
 
-            // Lock only after Bias and Premium/Discount accept the sweep.
-            DateTime acceptedSweepTime =
-                _htf.OpenTimes[acceptedSweepBarIndex];
+            _sweepsDetected++;
 
-            double acceptedSweepHigh =
-                _htf.HighPrices[acceptedSweepBarIndex];
+            _direction = proposedDirection;
 
-            double acceptedSweepLow =
-                _htf.LowPrices[acceptedSweepBarIndex];
-
-            double acceptedSweepClose =
-                _htf.ClosePrices[acceptedSweepBarIndex];
-
-            MarkLiquidityLevelUsed(
-                acceptedLevel,
-                acceptedSweepTime);
-
-            _sweepsAccepted++;
-            // MSS processing begins only after the full Sweep confirmation.
             _sweepLtfIndex = ltfIndex;
-            // In a two-candle setup, invalidation monitoring also covers M5 closes
-            // from the first HTF sweep candle, not just bars after confirmation.
-            _sweepValidationStartLtfIndex = usedTwoCandleSweep
-                ? firstSweepM5Index - 1
-                : ltfIndex;
-            _sweepCandleTime = acceptedSweepTime;
-            _sweepCandleHigh = acceptedSweepHigh;
-            _sweepCandleLow = acceptedSweepLow;
+            _sweepValidationStartLtfIndex = ltfIndex;
 
-            if (bullishSweep)
-            {
-                _direction = 1;
-                _sweepExtreme = acceptedSweepLow;
-                _sweepLevel = acceptedLevel.Price;
-                _sweepSource = acceptedLevel.Source;
+            _sweepLevel = selectedLevel.Price;
+            _sweepLiquidityLevel = selectedLevel;
 
-                Print("========================================");
-                Print("BULLISH LIQUIDITY SWEEP ACCEPTED");
-            }
-            else
-            {
-                _direction = -1;
-                _sweepExtreme = acceptedSweepHigh;
-                _sweepLevel = acceptedLevel.Price;
-                _sweepSource = acceptedLevel.Source;
+            _sweepCandleTime = htfTime;
+            _sweepCandleHigh = _htf.HighPrices[htfIndex];
+            _sweepCandleLow = _htf.LowPrices[htfIndex];
 
-                Print("========================================");
-                Print("BEARISH LIQUIDITY SWEEP ACCEPTED");
-            }
+            _sweepSource = selectedLevel.Source;
+
+            _sweepExtreme = proposedDirection == 1
+                ? _sweepCandleLow
+                : _sweepCandleHigh;
+
+            // Observation starts AFTER the selected liquidity candle closes.
+            DateTime observationStartTime =
+                htfTime.AddMinutes(GetLiquidityTimeframeMinutes());
+
+            int firstM15Index =
+                FindFirstM15IndexAtOrAfter(observationStartTime);
+
+            Print("========================================");
+            Print("RAW LIQUIDITY SWEEP DETECTED");
+            Print("Direction: {0}",
+                proposedDirection == 1 ? "BUY" : "SELL");
+            Print("Liquidity source: {0}", _sweepSource);
+            Print("Liquidity level: {0}", _sweepLevel);
+            Print("Sweep candle: {0:yyyy-MM-dd HH:mm}", htfTime);
+            Print("Observation starts: {0:yyyy-MM-dd HH:mm}",
+                observationStartTime);
+            Print("First M15 index: {0}", firstM15Index);
+            Print("Sweep extreme: {0}", _sweepExtreme);
+            Print("Sweep detected count: {0}", _sweepsDetected);
+            Print("Sweep accepted count: {0}", _sweepsAccepted);
+            Print("========================================");
 
             DrawSweepVisualization();
-
-            Print("Source: {0}", _sweepSource);
-            Print("Level: {0}", _sweepLevel);
-            if (_sweepSource == LiquiditySource.MajorSwing)
-            {
-                LiquidityLevel selectedLevel = acceptedLevel;
-                DateTime selectedPivotTime = selectedLevel.PivotTime != DateTime.MinValue
-                    ? selectedLevel.PivotTime
-                    : (_majorSwingBars != null && selectedLevel.PivotIndex >= 0 && selectedLevel.PivotIndex < _majorSwingBars.Count
-                        ? _majorSwingBars.OpenTimes[selectedLevel.PivotIndex]
-                        : DateTime.MinValue);
-                Print("SELECTED LAST CONFIRMED MAJOR SWING | Pivot time: {0:yyyy-MM-dd HH:mm} | Pivot price: {1}",
-                    selectedPivotTime, _sweepLevel);
-            }
-            Print("Sweep candle time ({0} UTC): {1:yyyy-MM-dd HH:mm}",
-                LiquiditySearchTimeframe, _sweepCandleTime);
-            Print("Sweep candle Open / High / Low / Close: {0} / {1} / {2} / {3}",
-                _htf.OpenPrices[acceptedSweepBarIndex],
-                _sweepCandleHigh,
-                _sweepCandleLow,
-                acceptedSweepClose);
-            Print("Previous {0} close: {1}",
-                LiquiditySearchTimeframe, _htf.ClosePrices[acceptedSweepBarIndex - 1]);
-            Print("Sweep extreme used for SL: {0}", _sweepExtreme);
-            Print("Sweep confirmation mode: {0}", usedTwoCandleSweep ? "TWO-CANDLE (M5 sequence validated)" : "ONE-CANDLE");
-            Print("H4 Bias: {0}", _h4Bias);
-            Print("H1 Bias: {0}", _h1Bias);
-            Print("H4 Range: {0} - {1}", _dealingRangeLow, _dealingRangeHigh);
-            Print("Equilibrium: {0}", _equilibrium);
-            Print("{0} time: {1}",
-                LiquiditySearchTimeframe, acceptedSweepTime);
-            Print("========================================");
         }
 
         // Closed M15 candle beyond SweepLevel by ATR threshold invalidates the setup.
-        private bool HasSweepExtremeBeenBreached(SetupContext context, int currentIndex)
+        private bool HasSweepExtremeBeenBreached(
+            SetupContext context,
+            int currentIndex)
         {
             if (context == null ||
                 _m15 == null ||
@@ -4031,61 +3974,96 @@ namespace cAlgo.Robots
                 double.IsInfinity(context.SweepLevel))
                 return false;
 
-            double atrPips;
-            if (!TryGetAtrPips(
-                AtrTimeframeChoice.M15,
-                SweepInvalidationAtrPeriod,
-                out atrPips))
-                return false;
-
-            double invalidationDistance =
-                atrPips *
-                Symbol.PipSize *
-                SweepBreakInvalidationAtrMultiplier;
-
             int lastClosedM15 = _m15.Count - 2;
+
             if (lastClosedM15 < 0)
                 return false;
 
-            int startM15 = context.SweepStartM15Index >= 0
-                ? context.SweepStartM15Index
-                : -1;
-
-            if (startM15 < 0 && context.SweepCandleTime != DateTime.MinValue)
+            if (context.SweepStartM15Index < 0)
             {
-                for (int i = lastClosedM15; i >= 0; i--)
-                {
-                    if (_m15.OpenTimes[i] <= context.SweepCandleTime)
-                    {
-                        startM15 = i;
-                        break;
-                    }
-                }
+                DateTime observationStart =
+                    context.SweepCandleTime.AddMinutes(
+                        GetLiquidityTimeframeMinutes());
+
+                context.SweepStartM15Index =
+                    FindFirstM15IndexAtOrAfter(observationStart);
+
+                if (context.SweepStartM15Index < 0)
+                    return false;
+
+                context.LastProcessedM15Index =
+                    context.SweepStartM15Index - 1;
             }
 
-            if (startM15 < 0)
-                startM15 = lastClosedM15;
+            int startIndex = Math.Max(
+                context.SweepStartM15Index,
+                context.LastProcessedM15Index + 1);
 
-            for (int i = startM15; i <= lastClosedM15; i++)
+            for (int i = startIndex; i <= lastClosedM15; i++)
             {
-                if (context.SweepCandleTime != DateTime.MinValue &&
-                    _m15.OpenTimes[i] < context.SweepCandleTime)
-                    continue;
+                DateTime barCloseTime =
+                    _m15.OpenTimes[i].AddMinutes(15);
+
+                double atrPips;
+
+                // Use historical ATR available at this exact M15 close.
+                if (!TryGetClosedAtrPipsAtTime(
+                    AtrTimeframeChoice.M15,
+                    SweepInvalidationAtrPeriod,
+                    barCloseTime,
+                    out atrPips))
+                {
+                    // Do not consume this bar if ATR is unavailable.
+                    break;
+                }
+
+                double invalidationDistance =
+                    atrPips *
+                    Symbol.PipSize *
+                    SweepBreakInvalidationAtrMultiplier;
 
                 double close = _m15.ClosePrices[i];
+
                 bool breached = context.Direction == 1
                     ? close <= context.SweepLevel - invalidationDistance
                     : close >= context.SweepLevel + invalidationDistance;
 
+                if (context.Direction == 1)
+                {
+                    context.SweepExtreme = Math.Min(
+                        context.SweepExtreme,
+                        _m15.LowPrices[i]);
+                }
+                else
+                {
+                    context.SweepExtreme = Math.Max(
+                        context.SweepExtreme,
+                        _m15.HighPrices[i]);
+                }
+
+                context.SweepBarsObserved++;
+                context.LastProcessedM15Index = i;
+
+                Print(
+                    "SWEEP OBSERVATION | Setup: {0} | M15: {1:yyyy-MM-dd HH:mm} | Bar: {2}/{3} | Close: {4} | Level: {5} | Extreme: {6} | ATR: {7:F2} pips",
+                    context.SetupId,
+                    _m15.OpenTimes[i],
+                    context.SweepBarsObserved,
+                    SweepObservationBars,
+                    close,
+                    context.SweepLevel,
+                    context.SweepExtreme,
+                    atrPips);
+
                 if (breached)
                 {
                     Print(
-                        "SWEEP LEVEL BREACHED ON M15 | Setup ID: {0} | M15 Bar: {1:yyyy-MM-dd HH:mm} | Close: {2} | Level: {3} | Distance: {4:F2} pips",
+                        "SWEEP INVALIDATED BY M15 CLOSE | Setup: {0} | Close: {1} | Level: {2} | Threshold: {3:F2} pips",
                         context.SetupId,
-                        _m15.OpenTimes[i],
                         close,
                         context.SweepLevel,
                         invalidationDistance / Symbol.PipSize);
+
                     return true;
                 }
             }
