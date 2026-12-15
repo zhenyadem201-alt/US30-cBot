@@ -67,9 +67,6 @@ namespace cAlgo.Robots
         [Parameter("Risk Reward", DefaultValue = 1.5, MinValue = 0.5)]
         public double RiskReward { get; set; }
 
-        [Parameter("Maximum Concurrent Opportunities", DefaultValue = 3, MinValue = 1, MaxValue = 10)]
-        public int MaximumConcurrentOpportunities { get; set; }
-
         [Parameter("Enable Equity Protection", DefaultValue = true)]
         public bool EnableEquityProtection { get; set; }
 
@@ -743,6 +740,18 @@ namespace cAlgo.Robots
             EnforceMissingStopLossProtection();
             ManageOpenPositions();
             Positions.Opened += OnPositionOpened;
+
+            if (Positions.Any(position =>
+                position.SymbolName == SymbolName &&
+                position.Label == BotLabel))
+            {
+                Print("STARTUP PROTECTION: Existing position detected. Cancelling pending orders.");
+
+                ClearUnfilledSetupContexts();
+
+                CancelAllMatchingPendingOrders(
+                    "Existing position detected after cBot restart.");
+            }
         }
 
         protected override void OnStop()
@@ -821,8 +830,39 @@ namespace cAlgo.Robots
                 position.Label != BotLabel)
                 return;
 
-            Print("POSITION OPENED | ID: {0} | Independent setups and pending orders remain active.",
+            Print("POSITION OPENED | ID: {0}. Cancelling all remaining pending orders.",
                 position.Id);
+
+            // Once a position is opened, remove all remaining opportunities.
+            ClearUnfilledSetupContexts();
+
+            CancelAllMatchingPendingOrders(
+                "A position has been opened. Maximum open positions: 1.");
+        }
+
+        private void CancelAllMatchingPendingOrders(string reason)
+        {
+            var orders = GetMatchingPendingOrders();
+
+            foreach (var order in orders)
+            {
+                Print("PENDING ORDER CANCELLATION | ID: {0} | Reason: {1}",
+                    order.Id, reason);
+
+                var result = CancelPendingOrder(order);
+
+                if (result.IsSuccessful)
+                {
+                    RemovePendingOrderStateAndSave(order.Id);
+
+                    Print("PENDING ORDER CANCELLED | ID: {0}", order.Id);
+                }
+                else
+                {
+                    Print("PENDING ORDER CANCELLATION FAILED | ID: {0} | Error: {1}",
+                        order.Id, result.Error);
+                }
+            }
         }
 
         private void SavePendingOrderStates()
@@ -1595,6 +1635,13 @@ namespace cAlgo.Robots
 
         private bool CanAcceptAnotherSetup()
         {
+            int currentPositions = Positions.Count(position =>
+                position.SymbolName == SymbolName &&
+                position.Label == BotLabel);
+
+            if (currentPositions >= 1)
+                return false;
+
             // Open positions do not block new independent setups.
             // Active setup and pending-order caps still prevent an unbounded queue.
             int activeSetups = _activeSetups.Count;
@@ -5454,22 +5501,23 @@ namespace cAlgo.Robots
             Print("Expiration: {0}", expiration);
             Print("========================================");
 
-            var existingPendingOrders = GetMatchingPendingOrders();
-            if (existingPendingOrders.Length >= MaximumPendingOrders)
+            int currentPositions = Positions.Count(position =>
+                position.SymbolName == SymbolName &&
+                position.Label == BotLabel);
+
+            if (currentPositions >= 1)
             {
-                Print("ORDER REJECTED: Maximum pending-order count ({0}) reached.",
-                    MaximumPendingOrders);
+                Print("ORDER REJECTED: Maximum open positions (1) reached.");
                 ResetSetup(true);
                 return;
             }
 
-            int currentPositions = Positions.Count(position =>
-                position.SymbolName == SymbolName && position.Label == BotLabel);
-            int currentPending = existingPendingOrders.Length;
-            if (currentPositions + currentPending >= MaximumConcurrentOpportunities)
+            var existingPendingOrders = GetMatchingPendingOrders();
+
+            if (existingPendingOrders.Length >= MaximumPendingOrders)
             {
-                Print("ORDER REJECTED: Maximum concurrent opportunities ({0}) reached. Open positions: {1}; pending: {2}.",
-                    MaximumConcurrentOpportunities, currentPositions, currentPending);
+                Print("ORDER REJECTED: Maximum pending-order count ({0}) reached.",
+                    MaximumPendingOrders);
                 ResetSetup(true);
                 return;
             }
