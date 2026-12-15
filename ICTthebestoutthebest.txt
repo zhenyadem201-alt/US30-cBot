@@ -688,7 +688,7 @@ namespace cAlgo.Robots
             Print("Bias Timeframes: H4 / H1");
             Print("Risk: {0}%", RiskPercent);
             Print("Fallback RR: 1:{0}", RiskReward);
-            Print("Sweep invalidation: immediate | Any closed M5 candle beyond Sweep Extreme invalidates the setup.");
+            Print("Sweep invalidation: closed M15 candle beyond Sweep Level by the configured ATR threshold.");
             Print("Equity protection: {0}", EnableEquityProtection);
             Print("Daily equity loss limit: {0}%", MaxDailyLossPercent);
             Print("Max drawdown since cBot start: {0}%", MaxEquityDrawdownPercent);
@@ -812,8 +812,8 @@ namespace cAlgo.Robots
             SyncPositionStopLossReferences();
             EnforceMissingStopLossProtection();
             ManageOpenPositions();
-            // Independent pending orders are intentionally retained when another
-            // setup fills; each opportunity has its own risk and lifecycle.
+            // Pending orders are cancelled when a position is opened.
+            // Maximum allowed: 2 pending orders and 1 open position.
             PrunePendingOrderStates();
 
             ClearRetainedSweepVisualizationWhenFlat();
@@ -833,11 +833,42 @@ namespace cAlgo.Robots
             Print("POSITION OPENED | ID: {0}. Cancelling all remaining pending orders.",
                 position.Id);
 
-            // Once a position is opened, remove all remaining opportunities.
-            ClearUnfilledSetupContexts();
-
+            // First cancel all remaining pending orders.
             CancelAllMatchingPendingOrders(
                 "A position has been opened. Maximum open positions: 1.");
+
+            // Remove all unfilled setup contexts.
+            ClearUnfilledSetupContexts();
+
+            // Count all positions belonging to this cBot on this symbol.
+            int matchingPositions = Positions.Count(p =>
+                p.SymbolName == SymbolName &&
+                p.Label == BotLabel);
+
+            // Emergency protection against two orders being filled almost simultaneously.
+            if (matchingPositions > 1)
+            {
+                Print(
+                    "SAFETY GUARD: {0} positions detected. Closing newly opened position {1}.",
+                    matchingPositions,
+                    position.Id);
+
+                var closeResult = ClosePosition(position);
+
+                if (!closeResult.IsSuccessful)
+                {
+                    Print(
+                        "SAFETY GUARD ERROR: Failed to close extra position {0}. Error: {1}",
+                        position.Id,
+                        closeResult.Error);
+                }
+                else
+                {
+                    Print(
+                        "SAFETY GUARD: Extra position {0} successfully closed.",
+                        position.Id);
+                }
+            }
         }
 
         private void CancelAllMatchingPendingOrders(string reason)
