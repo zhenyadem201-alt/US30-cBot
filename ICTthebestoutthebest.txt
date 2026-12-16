@@ -810,19 +810,68 @@ namespace cAlgo.Robots
 
         private void OnPositionOpened(PositionOpenedEventArgs args)
         {
-            Position position = args.Position;
+            Position openedPosition = args.Position;
 
-            // React only to positions opened by this cBot on this symbol.
-            if (position.SymbolName != SymbolName ||
-                position.Label != BotLabel)
+            if (openedPosition.SymbolName != SymbolName ||
+                openedPosition.Label != BotLabel)
                 return;
 
-            Print("POSITION OPENED | ID: {0} | Cancelling sibling pending orders.",
-                position.Id);
+            Print(
+                "POSITION OPENED | ID: {0} | Checking single-position protection.",
+                openedPosition.Id);
 
-            // No unfilled setup should remain after a position is opened.
+            // Получаем все позиции этого робота на текущем символе.
+            var matchingPositions = Positions
+                .Where(position =>
+                    position.SymbolName == SymbolName &&
+                    position.Label == BotLabel)
+                .OrderBy(position => position.EntryTime)
+                .ThenBy(position => position.Id)
+                .ToArray();
+
+            // Сначала регистрируем каждую позицию,
+            // чтобы даже при двойном исполнении не потерять её SL.
+            foreach (var position in matchingPositions)
+            {
+                RegisterPositionManagementState(position);
+            }
+
+            // Если брокер исполнил две заявки почти одновременно,
+            // оставляем только самую раннюю позицию.
+            if (matchingPositions.Length > 1)
+            {
+                Position positionToKeep = matchingPositions[0];
+
+                Print(
+                    "DUPLICATE POSITION DETECTED | Keeping ID: {0} | Closing additional positions.",
+                    positionToKeep.Id);
+
+                for (int i = 1; i < matchingPositions.Length; i++)
+                {
+                    Position duplicate = matchingPositions[i];
+
+                    var closeResult = ClosePosition(duplicate);
+
+                    if (closeResult.IsSuccessful)
+                    {
+                        Print(
+                            "DUPLICATE POSITION CLOSED | ID: {0}",
+                            duplicate.Id);
+                    }
+                    else
+                    {
+                        Print(
+                            "!!! CRITICAL: FAILED TO CLOSE DUPLICATE POSITION | ID: {0} | Error: {1}",
+                            duplicate.Id,
+                            closeResult.Error);
+                    }
+                }
+            }
+
+            // После открытия позиции незаполненные сетапы больше не нужны.
             ClearUnfilledSetupContexts();
 
+            // Отменяем все оставшиеся pending-заявки.
             foreach (var order in GetMatchingPendingOrders())
             {
                 var result = CancelPendingOrder(order);
@@ -831,15 +880,87 @@ namespace cAlgo.Robots
                 {
                     RemovePendingOrderStateAndSave(order.Id);
 
-                    Print("FILL PROTECTION: Pending order cancelled after position opened. ID: {0}",
+                    Print(
+                        "FILL PROTECTION: Pending order cancelled. ID: {0}",
                         order.Id);
                 }
                 else
                 {
-                    Print("FILL PROTECTION ERROR | Order: {0} | Error: {1}",
-                        order.Id, result.Error);
+                    Print(
+                        "FILL PROTECTION ERROR | Order: {0} | Error: {1}",
+                        order.Id,
+                        result.Error);
                 }
             }
+        }
+
+        private bool RegisterPositionManagementState(Position position)
+        {
+            if (position == null ||
+                position.SymbolName != SymbolName ||
+                position.Label != BotLabel)
+                return false;
+
+            // Если состояние уже зарегистрировано, повторно его не создаём.
+            if (_positionStates.ContainsKey(position.Id))
+                return true;
+
+            // Для расчёта первоначального риска нужен SL,
+            // который был установлен при открытии позиции.
+            if (!position.StopLoss.HasValue)
+            {
+                Print(
+                    "POSITION REGISTRATION FAILED | ID: {0} | Position has no Stop Loss.",
+                    position.Id);
+
+                return false;
+            }
+
+            double initialStopLoss = position.StopLoss.Value;
+
+            bool correctSide = position.TradeType == TradeType.Buy
+                ? initialStopLoss < position.EntryPrice
+                : initialStopLoss > position.EntryPrice;
+
+            if (!correctSide)
+            {
+                Print(
+                    "POSITION REGISTRATION FAILED | ID: {0} | SL is not on the protective loss side.",
+                    position.Id);
+
+                return false;
+            }
+
+            double initialRiskPips = Math.Abs(
+                position.EntryPrice - initialStopLoss) / Symbol.PipSize;
+
+            if (initialRiskPips <= 0 ||
+                double.IsNaN(initialRiskPips) ||
+                double.IsInfinity(initialRiskPips))
+                return false;
+
+            PositionManagementState state = new PositionManagementState
+            {
+                InitialRiskPips = initialRiskPips,
+                InitialStopLoss = initialStopLoss,
+                BreakEvenCompleted = false,
+                SwingTrailingStarted = false
+            };
+
+            _positionStates[position.Id] = state;
+
+            _positionExpectedStopLoss[position.Id] = initialStopLoss;
+
+            SavePositionManagementState(position.Id, state);
+
+            Print(
+                "POSITION REGISTERED FROM ACTUAL SL | ID: {0} | Entry: {1} | Initial SL: {2} | Risk: {3:F2} pips",
+                position.Id,
+                position.EntryPrice,
+                initialStopLoss,
+                initialRiskPips);
+
+            return true;
         }
 
         private void SavePendingOrderStates()
@@ -5907,6 +6028,29 @@ namespace cAlgo.Robots
                         _positionExpectedStopLoss.TryGetValue(
                             position.Id,
                             out originalStopLoss);
+
+                    // Если сохранённого SL нет, используем SL самой позиции,
+                    // но только если он ещё находится на стороне первоначального убытка.
+                    if (!hasExpectedStop && position.StopLoss.HasValue)
+                    {
+                        double actualStopLoss = position.StopLoss.Value;
+
+                        bool actualStopIsInitial =
+                            position.TradeType == TradeType.Buy
+                                ? actualStopLoss < position.EntryPrice
+                                : actualStopLoss > position.EntryPrice;
+
+                        if (actualStopIsInitial)
+                        {
+                            originalStopLoss = actualStopLoss;
+                            hasExpectedStop = true;
+
+                            Print(
+                                "POSITION RECOVERY: Initial SL recovered from position itself. ID: {0} | SL: {1}",
+                                position.Id,
+                                originalStopLoss);
+                        }
+                    }
 
                     if (hasExpectedStop)
                     {
