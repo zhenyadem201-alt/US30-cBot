@@ -4201,9 +4201,48 @@ namespace cAlgo.Robots
 
             double atrPips;
 
-            if (!TryGetAtrPips(
+            // Use the decision time immediately after the displacement candle closes.
+            DateTime decisionTime = Bars.OpenTimes[index + 1];
+
+            // Find the ATR bar containing the decision time.
+            // Its opening time becomes the cutoff, so the forming ATR bar
+            // is excluded from the historical calculation.
+            Bars atrBars = GetAtrBars(DisplacementAtrTimeframe);
+
+            if (atrBars == null || atrBars.Count < 2)
+                return false;
+
+            int currentAtrBarIndex = -1;
+
+            int left = 0;
+            int right = atrBars.Count - 1;
+
+            while (left <= right)
+            {
+                int mid = left + (right - left) / 2;
+
+                if (atrBars.OpenTimes[mid] <= decisionTime)
+                {
+                    currentAtrBarIndex = mid;
+                    left = mid + 1;
+                }
+                else
+                {
+                    right = mid - 1;
+                }
+            }
+
+            if (currentAtrBarIndex < 0)
+                return false;
+
+            DateTime atrCutoffTime =
+                atrBars.OpenTimes[currentAtrBarIndex];
+
+            // Calculate ATR using only fully closed ATR candles.
+            if (!TryGetAtrPipsAtTime(
                 DisplacementAtrTimeframe,
                 DisplacementAtrPeriod,
+                atrCutoffTime,
                 out atrPips))
                 return false;
 
