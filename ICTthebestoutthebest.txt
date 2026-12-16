@@ -4183,7 +4183,9 @@ namespace cAlgo.Robots
             return false;
         }
 
-        // DISPLACEMENT + MSS: pre-sweep and post-sweep structure break with displacement confirmation.
+        // SINGLE-CANDLE MSS + DISPLACEMENT
+        // Priority: freshest valid post-sweep structure.
+        // Fallback: preserved pre-sweep structure.
         private bool CheckDisplacementAndMSS(
             int index,
             SetupContext context)
@@ -4193,11 +4195,9 @@ namespace cAlgo.Robots
                 index <= context.SweepLtfIndex ||
                 index >= Bars.Count - 1 ||
                 AverageBodyPeriod <= 0 ||
-                InternalSwingStrength <= 0)
+                InternalSwingStrength <= 0 ||
+                LtfLookback <= 0)
                 return false;
-
-            // Process pre-sweep structure sequentially across historical bars inside/after sweep and current bar.
-            ProcessPreSweepStructureBreaks(context, index);
 
             double atrPips;
 
@@ -4212,109 +4212,12 @@ namespace cAlgo.Robots
                 MssBreakBufferAtrMultiplier *
                 Symbol.PipSize;
 
-            double close = Bars.ClosePrices[index];
             double open = Bars.OpenPrices[index];
+            double close = Bars.ClosePrices[index];
+            double high = Bars.HighPrices[index];
+            double low = Bars.LowPrices[index];
 
-            // 1. Invalidate a remembered post-sweep structure break if price
-            // closes back through the broken level.
-            if (context.MssBreakPending)
-            {
-                bool invalidated = context.Direction == 1
-                    ? close <= context.MssBreakLevel
-                    : close >= context.MssBreakLevel;
-
-                if (invalidated)
-                {
-                    Print(
-                        "MSS STRUCTURE BREAK INVALIDATED | Setup ID: {0} | Level: {1}",
-                        context.SetupId,
-                        context.MssBreakLevel);
-
-                    context.MssBreakPending = false;
-                    context.MssBreakIndex = -1;
-                    context.MssBreakLevel = double.NaN;
-                }
-            }
-
-            // 2. Find and record the latest confirmed post-sweep swing break.
-            if (!context.MssBreakPending)
-            {
-                int lastConfirmedPivot =
-                    index - InternalSwingStrength - 1;
-
-                int from = Math.Max(
-                    context.SweepLtfIndex + 1,
-                    index - LtfLookback);
-
-                if (from <= lastConfirmedPivot)
-                {
-                    int structureIndex = -1;
-
-                    for (int i = lastConfirmedPivot; i >= from; i--)
-                    {
-                        bool isStructure = context.Direction == 1
-                            ? IsInternalSwingHigh(
-                                Bars, i, InternalSwingStrength)
-                            : IsInternalSwingLow(
-                                Bars, i, InternalSwingStrength);
-
-                        if (isStructure)
-                        {
-                            structureIndex = i;
-                            break;
-                        }
-                    }
-
-                    if (structureIndex >= 0)
-                    {
-                        double level = context.Direction == 1
-                            ? Bars.HighPrices[structureIndex]
-                            : Bars.LowPrices[structureIndex];
-
-                        bool broken = context.Direction == 1
-                            ? close > level + breakBuffer
-                            : close < level - breakBuffer;
-
-                        if (broken)
-                        {
-                            context.MssBreakPending = true;
-                            context.MssBreakIndex = index;
-                            context.MssBreakLevel = level;
-
-                            Print(
-                                "MSS STRUCTURE BREAK RECORDED | Setup ID: {0} | Direction: {1} | Level: {2} | Time: {3}",
-                                context.SetupId,
-                                context.Direction == 1 ? "BUY" : "SELL",
-                                level,
-                                Bars.OpenTimes[index]);
-                        }
-                    }
-                }
-            }
-
-            bool hasPreSweepBreak = context.PreSweepBreakPending &&
-                context.PreSweepStructurePivotIndex >= 0 &&
-                !double.IsNaN(context.PreSweepStructureLevel);
-            bool hasPostSweepBreak = context.MssBreakPending &&
-                !double.IsNaN(context.MssBreakLevel);
-
-            if (!hasPreSweepBreak && !hasPostSweepBreak)
-                return false;
-
-            // Prefer the freshest valid structure formed after the sweep.
-            bool usePostSweepStructure =
-                hasPostSweepBreak &&
-                context.MssBreakIndex >= 0;
-
-            double activeStructureLevel = usePostSweepStructure
-                ? context.MssBreakLevel
-                : context.PreSweepStructureLevel;
-
-            int activeBreakIndex = usePostSweepStructure
-                ? context.MssBreakIndex
-                : context.PreSweepBreakIndex;
-
-            // 3. Wait for a qualifying displacement candle.
+            // 1. Calculate average body from previous candles only.
             int firstAverageIndex = index - AverageBodyPeriod;
 
             if (firstAverageIndex < 0)
@@ -4333,6 +4236,7 @@ namespace cAlgo.Robots
             if (averageBody <= 0)
                 return false;
 
+            // 2. Check displacement candle strength.
             double body = Math.Abs(close - open);
 
             double minimumDisplacement =
@@ -4344,55 +4248,186 @@ namespace cAlgo.Robots
                 body < minimumDisplacement)
                 return false;
 
-            double range =
-                Bars.HighPrices[index] - Bars.LowPrices[index];
+            double range = high - low;
 
             if (range <= Symbol.TickSize)
                 return false;
 
-            double closePosition =
-                (close - Bars.LowPrices[index]) / range;
+            double closePosition = (close - low) / range;
 
-            // 4. Bullish MSS confirmation.
+            // 3. Find the freshest valid post-sweep structure.
+            int structureIndex = -1;
+            double structureLevel = double.NaN;
+            bool usingPostSweep = false;
+
+            int lastConfirmedPivot =
+                index - InternalSwingStrength - 1;
+
+            int firstPivot = Math.Max(
+                context.SweepLtfIndex + 1,
+                index - LtfLookback);
+
+            for (int i = lastConfirmedPivot; i >= firstPivot; i--)
+            {
+                bool isStructure = context.Direction == 1
+                    ? IsInternalSwingHigh(
+                        Bars, i, InternalSwingStrength)
+                    : IsInternalSwingLow(
+                        Bars, i, InternalSwingStrength);
+
+                if (!isStructure)
+                    continue;
+
+                double candidateLevel = context.Direction == 1
+                    ? Bars.HighPrices[i]
+                    : Bars.LowPrices[i];
+
+                // A pivot becomes usable only after its right-side
+                // confirmation candles have closed.
+                int confirmationIndex =
+                    i + InternalSwingStrength + 1;
+
+                // Reject a pivot already broken before this candle.
+                bool alreadyBroken = false;
+
+                for (int j = confirmationIndex; j < index; j++)
+                {
+                    if (context.Direction == 1 &&
+                        Bars.ClosePrices[j] > candidateLevel)
+                    {
+                        alreadyBroken = true;
+                        break;
+                    }
+
+                    if (context.Direction == -1 &&
+                        Bars.ClosePrices[j] < candidateLevel)
+                    {
+                        alreadyBroken = true;
+                        break;
+                    }
+                }
+
+                if (alreadyBroken)
+                    continue;
+
+                structureIndex = i;
+                structureLevel = candidateLevel;
+                usingPostSweep = true;
+                break;
+            }
+
+            // 4. Fallback to the preserved pre-sweep structure
+            // if no valid post-sweep structure is available.
+            if (structureIndex < 0)
+            {
+                if (context.PreSweepStructurePivotIndex < 0 ||
+                    double.IsNaN(context.PreSweepStructureLevel))
+                    return false;
+
+                structureIndex =
+                    context.PreSweepStructurePivotIndex;
+
+                structureLevel =
+                    context.PreSweepStructureLevel;
+
+                // The pre-sweep structure must remain unbroken
+                // after the sweep and before the current candle.
+                bool alreadyBroken = false;
+
+                int startCheck = Math.Max(
+                    context.SweepLtfIndex,
+                    structureIndex + InternalSwingStrength + 1);
+
+                for (int j = startCheck; j < index; j++)
+                {
+                    if (context.Direction == 1 &&
+                        Bars.ClosePrices[j] > structureLevel)
+                    {
+                        alreadyBroken = true;
+                        break;
+                    }
+
+                    if (context.Direction == -1 &&
+                        Bars.ClosePrices[j] < structureLevel)
+                    {
+                        alreadyBroken = true;
+                        break;
+                    }
+                }
+
+                if (alreadyBroken)
+                    return false;
+            }
+
+            // 5. The same candle must:
+            // - move in the required direction;
+            // - close near the candle extreme;
+            // - break the selected structure with the buffer.
+
             if (context.Direction == 1)
             {
-                if (close <= open ||
-                    closePosition < MssMinimumClosePosition ||
-                    close <= activeStructureLevel)
+                bool bullishCandle = close > open;
+
+                bool strongClose =
+                    closePosition >= MssMinimumClosePosition;
+
+                bool structureBroken =
+                    close > structureLevel + breakBuffer;
+
+                if (!bullishCandle ||
+                    !strongClose ||
+                    !structureBroken)
                     return false;
 
                 Print(
-                    "BULLISH MSS CONFIRMED ({0}) | Sweep low: {1} | Structure: {2} | Break bar: {3} | Displacement bar: {4}",
-                    usePostSweepStructure ? "POST-SWEEP" : "PRE-SWEEP",
-                    context.SweepExtreme,
-                    activeStructureLevel,
-                    activeBreakIndex >= 0 && activeBreakIndex < Bars.Count ? Bars.OpenTimes[activeBreakIndex] : Bars.OpenTimes[index],
-                    Bars.OpenTimes[index]);
+                    "SINGLE-CANDLE BULLISH MSS + DISPLACEMENT | Setup ID: {0} | Structure: {1} | Structure Type: {2} | Pivot Time: {3} | Candle Time: {4} | Body: {5} | Average: {6} | ATR Minimum: {7}",
+                    context.SetupId,
+                    structureLevel,
+                    usingPostSweep ? "POST-SWEEP" : "PRE-SWEEP",
+                    Bars.OpenTimes[structureIndex],
+                    Bars.OpenTimes[index],
+                    body,
+                    averageBody,
+                    minimumDisplacement);
 
                 DrawDisplacementAndMssVisualization(
-                    index, context.Direction, activeStructureLevel);
+                    index,
+                    context.Direction,
+                    structureLevel);
 
                 return true;
             }
 
-            // 5. Bearish MSS confirmation.
             if (context.Direction == -1)
             {
-                if (close >= open ||
-                    closePosition > (1.0 - MssMinimumClosePosition) ||
-                    close >= activeStructureLevel)
+                bool bearishCandle = close < open;
+
+                bool strongClose =
+                    closePosition <= (1.0 - MssMinimumClosePosition);
+
+                bool structureBroken =
+                    close < structureLevel - breakBuffer;
+
+                if (!bearishCandle ||
+                    !strongClose ||
+                    !structureBroken)
                     return false;
 
                 Print(
-                    "BEARISH MSS CONFIRMED ({0}) | Sweep high: {1} | Structure: {2} | Break bar: {3} | Displacement bar: {4}",
-                    usePostSweepStructure ? "POST-SWEEP" : "PRE-SWEEP",
-                    context.SweepExtreme,
-                    activeStructureLevel,
-                    activeBreakIndex >= 0 && activeBreakIndex < Bars.Count ? Bars.OpenTimes[activeBreakIndex] : Bars.OpenTimes[index],
-                    Bars.OpenTimes[index]);
+                    "SINGLE-CANDLE BEARISH MSS + DISPLACEMENT | Setup ID: {0} | Structure: {1} | Structure Type: {2} | Pivot Time: {3} | Candle Time: {4} | Body: {5} | Average: {6} | ATR Minimum: {7}",
+                    context.SetupId,
+                    structureLevel,
+                    usingPostSweep ? "POST-SWEEP" : "PRE-SWEEP",
+                    Bars.OpenTimes[structureIndex],
+                    Bars.OpenTimes[index],
+                    body,
+                    averageBody,
+                    minimumDisplacement);
 
                 DrawDisplacementAndMssVisualization(
-                    index, context.Direction, activeStructureLevel);
+                    index,
+                    context.Direction,
+                    structureLevel);
 
                 return true;
             }
