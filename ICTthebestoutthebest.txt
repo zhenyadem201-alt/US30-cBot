@@ -263,6 +263,9 @@ namespace cAlgo.Robots
         [Parameter("Structure Break ATR Buffer", DefaultValue = 0.10, MinValue = 0.0, MaxValue = 1.0)]
         public double StructureBreakAtrBuffer { get; set; }
 
+        [Parameter("Structure ATR Period", DefaultValue = 14, MinValue = 2, MaxValue = 200)]
+        public int StructureAtrPeriod { get; set; }
+
         [Parameter("Require Fresh Structure", DefaultValue = true)]
         public bool RequireFreshStructure { get; set; }
 
@@ -2378,7 +2381,7 @@ namespace cAlgo.Robots
                     AtrTimeframeChoice atrTf = label == "H4" ? AtrTimeframeChoice.H4 : AtrTimeframeChoice.H1;
                     double atrPips;
                     // Fail closed: no ATR means no BOS/CHoCH decision. Never silently use a zero buffer.
-                    if (!TryGetClosedAtrPipsAtTime(atrTf, DisplacementAtrPeriod, evaluationTime, out atrPips))
+                    if (!TryGetClosedAtrPipsAtTime(atrTf, StructureAtrPeriod, evaluationTime, out atrPips))
                         continue;
                     buffer = atrPips * Symbol.PipSize * StructureBreakAtrBuffer;
                     if (double.IsNaN(buffer) || double.IsInfinity(buffer) || buffer < 0.0)
@@ -2598,6 +2601,64 @@ namespace cAlgo.Robots
                  (_h4Structure.Direction == MarketBias.Bearish && direction == -1));
         }
 
+        private bool IsH1ContextSupportive(int direction)
+        {
+            if (!EnableH1Bias)
+                return true;
+
+            if (direction != 1 && direction != -1)
+                return false;
+
+            if (_h1 == null || !_h1Structure.IsInitialized)
+                return false;
+
+            int lastClosed = _h1.Count - 2;
+
+            if (lastClosed < 0)
+                return false;
+
+            int freshnessAnchor = -1;
+
+            // Для Trend свежесть проверяем от последнего BOS.
+            if (_h1Structure.Phase == MarketStructurePhase.Trend)
+            {
+                freshnessAnchor = _h1Structure.LastBosIndex;
+            }
+            // Для Transition — от последнего CHoCH / события структуры.
+            else if (_h1Structure.Phase == MarketStructurePhase.Transition)
+            {
+                freshnessAnchor = _h1Structure.LastStructureEventIndex;
+            }
+            else
+            {
+                return false;
+            }
+
+            if (RequireFreshStructure)
+            {
+                if (freshnessAnchor < 0 ||
+                    lastClosed - freshnessAnchor > H1MaximumBosAge)
+                    return false;
+            }
+
+            if (_h1Structure.Phase == MarketStructurePhase.Trend)
+            {
+                return
+                    (direction == 1 &&
+                     _h1Structure.Direction == MarketBias.Bullish)
+                    ||
+                    (direction == -1 &&
+                     _h1Structure.Direction == MarketBias.Bearish);
+            }
+
+            if (_h1Structure.Phase == MarketStructurePhase.Transition)
+            {
+                return _h1Structure.TransitionDirection == direction;
+            }
+
+            return false;
+        }
+
         private bool IsSetupStructureContextValid(SetupContext context)
         {
             if (context == null)
@@ -2605,50 +2666,79 @@ namespace cAlgo.Robots
 
             if (!EnableH4Bias)
             {
-                if (!EnableH1Bias) return true;
-                return _h1Structure.Phase == MarketStructurePhase.Trend &&
-                    ((_h1Structure.Direction == MarketBias.Bullish && context.Direction == 1) ||
-                     (_h1Structure.Direction == MarketBias.Bearish && context.Direction == -1));
+                if (!EnableH1Bias)
+                    return true;
+
+                return IsH1ContextSupportive(context.Direction);
             }
 
-            if (!_h4Structure.IsInitialized || _h4Structure.Phase == MarketStructurePhase.Unknown ||
+            if (!_h4Structure.IsInitialized ||
+                _h4Structure.Phase == MarketStructurePhase.Unknown ||
                 _h4Structure.Phase == MarketStructurePhase.Range)
                 return false;
 
             bool h4Aligned = IsDirectionAlignedWithH4(context.Direction);
+
+            // CONTINUATION SETUP
             if (!context.ReversalCandidate)
             {
-                if (!h4Aligned || _h4Structure.Phase != MarketStructurePhase.Trend)
+                if (!h4Aligned ||
+                    _h4Structure.Phase != MarketStructurePhase.Trend)
                     return false;
-                // A newer opposing CHoCH/BOS invalidates a continuation setup.
+
+                // Более новое противоположное структурное событие
+                // отменяет continuation.
                 if (_h4Structure.LastStructureEventTime > context.SweepCandleTime &&
                     _h4Structure.Direction != context.SweepH4Bias)
                     return false;
-                return !RequireFreshStructure ||
-                    (_h4Structure.LastBosIndex >= 0 && _h4.Count - 2 - _h4Structure.LastBosIndex <= H4MaximumBosAge);
+
+                bool h4Fresh =
+                    !RequireFreshStructure ||
+                    (_h4Structure.LastBosIndex >= 0 &&
+                     _h4.Count - 2 - _h4Structure.LastBosIndex <= H4MaximumBosAge);
+
+                if (!h4Fresh)
+                    return false;
+
+                // Теперь H1 действительно участвует в фильтрации.
+                return IsH1ContextSupportive(context.Direction);
             }
 
-            if (!AllowCountertrendReversals || !IsExternalReversalLiquidity(context.SweepSource))
+            // REVERSAL SETUP
+            if (!AllowCountertrendReversals ||
+                !IsExternalReversalLiquidity(context.SweepSource))
                 return false;
 
-            // The sweep may be taken while the old trend is intact, after CHoCH,
-            // or after a new BOS has confirmed the reversal. A newer BOS reaffirming
-            // the old trend invalidates the candidate.
+            bool h4ReversalValid = false;
+
             if (_h4Structure.Phase == MarketStructurePhase.Transition)
-                return _h4Structure.TransitionDirection == context.Direction &&
-                    _h4Structure.LastStructureEventTime != DateTime.MinValue;
-
-            if (_h4Structure.Phase == MarketStructurePhase.Trend && h4Aligned)
-                return _h4Structure.LastConfirmedBosTime >= context.SweepCandleTime;
-
-            if (_h4Structure.Phase == MarketStructurePhase.Trend && !h4Aligned)
             {
-                bool oldTrendStillIntact = context.SweepH4Bias == _h4Structure.Direction &&
+                h4ReversalValid =
+                    _h4Structure.TransitionDirection == context.Direction &&
+                    _h4Structure.LastStructureEventTime != DateTime.MinValue;
+            }
+            else if (_h4Structure.Phase == MarketStructurePhase.Trend &&
+                     h4Aligned)
+            {
+                h4ReversalValid =
+                    _h4Structure.LastConfirmedBosTime >= context.SweepCandleTime;
+            }
+            else if (_h4Structure.Phase == MarketStructurePhase.Trend &&
+                     !h4Aligned)
+            {
+                bool oldTrendStillIntact =
+                    context.SweepH4Bias == _h4Structure.Direction &&
                     _h4Structure.LastConfirmedBosTime <= context.SweepCandleTime &&
                     _h4Structure.LastStructureEventTime <= context.SweepCandleTime;
-                return oldTrendStillIntact;
+
+                h4ReversalValid = oldTrendStillIntact;
             }
-            return false;
+
+            if (!h4ReversalValid)
+                return false;
+
+            // Разворот допускается только после подтверждения направления H1.
+            return IsH1ContextSupportive(context.Direction);
         }
 
         private bool IsExternalReversalLiquidity(LiquiditySource source)
@@ -2672,15 +2762,10 @@ namespace cAlgo.Robots
                     _h4Structure.Phase == MarketStructurePhase.Range)
                     return false;
 
-                if (_h4Structure.Phase == MarketStructurePhase.Trend && IsDirectionAlignedWithH4(direction))
+                if (_h4Structure.Phase == MarketStructurePhase.Trend &&
+                    IsDirectionAlignedWithH4(direction))
                 {
-                    // H1 is contextual only: an opposing H1 trend is a correction,
-                    // not an automatic veto of a valid H4 continuation.
-                    if (EnableH1Bias && _h1Structure.Phase == MarketStructurePhase.Trend &&
-                        _h1Structure.Direction != _h4Structure.Direction)
-                        Print("H1 CORRECTION CONTEXT | H4={0}; H1={1}; allowed direction={2}",
-                            _h4Structure.Direction, _h1Structure.Direction, direction);
-                    return true;
+                    return IsH1ContextSupportive(direction);
                 }
 
                 // Countertrend sweeps are candidates only. The complete setup context
@@ -2695,10 +2780,8 @@ namespace cAlgo.Robots
                 return false;
             }
 
-            // If H4 is disabled, H1 becomes the primary (and still directional) bias.
-            return _h1Structure.Phase == MarketStructurePhase.Trend &&
-                ((_h1Structure.Direction == MarketBias.Bullish && direction == 1) ||
-                 (_h1Structure.Direction == MarketBias.Bearish && direction == -1));
+            // Если H4 отключён, H1 становится основным направлением.
+            return IsH1ContextSupportive(direction);
         }
 
         // Dealing range follows the active H4 structural leg: protected swing to BOS extreme.
@@ -6863,7 +6946,7 @@ namespace cAlgo.Robots
             int latestPivot = -1;
             int previousPivot = -1;
 
-            // Ищем два последних подтверждённых pivot.
+            // Находим два последних подтверждённых pivot.
             for (int i = lastConfirmedPivot; i >= firstPivot; i--)
             {
                 bool isPivot = position.TradeType == TradeType.Buy
@@ -6886,16 +6969,18 @@ namespace cAlgo.Robots
             if (latestPivot < 0 || previousPivot < 0)
                 return false;
 
-            // Оба pivot должны быть сформированы после входа.
+            // Оба pivot должны сформироваться после открытия позиции.
             if (bars.OpenTimes[latestPivot] <= position.EntryTime ||
                 bars.OpenTimes[previousPivot] <= position.EntryTime)
                 return false;
 
+            // BUY: последний Low выше предыдущего Low.
             bool isHigherLow =
                 position.TradeType == TradeType.Buy &&
                 bars.LowPrices[latestPivot] >
                 bars.LowPrices[previousPivot];
 
+            // SELL: последний High ниже предыдущего High.
             bool isLowerHigh =
                 position.TradeType == TradeType.Sell &&
                 bars.HighPrices[latestPivot] <
@@ -6904,71 +6989,8 @@ namespace cAlgo.Robots
             if (!isHigherLow && !isLowerHigh)
                 return false;
 
-            double breakBuffer =
-                TrailingStructureBreakBufferPips * Symbol.PipSize;
-
-            double structureLevel = double.NaN;
-            int structurePivot = -1;
-
-            // BUY: ищем HH между двумя последними HL.
-            // SELL: ищем LL между двумя последними LH.
-            for (int i = latestPivot - 1; i > previousPivot; i--)
-            {
-                bool isStructurePivot = position.TradeType == TradeType.Buy
-                    ? IsPivotHigh(bars, i, strength)
-                    : IsPivotLow(bars, i, strength);
-
-                if (!isStructurePivot)
-                    continue;
-
-                structurePivot = i;
-
-                structureLevel = position.TradeType == TradeType.Buy
-                    ? bars.HighPrices[i] + breakBuffer
-                    : bars.LowPrices[i] - breakBuffer;
-
-                break;
-            }
-
-            if (structurePivot < 0)
-                return false;
-
-            // Уровень должен быть сформирован и подтверждён.
-            int firstBreakBar = Math.Max(
-                latestPivot + 1,
-                structurePivot + strength + 1);
-
-            if (firstBreakBar > lastClosed)
-                return false;
-
-            bool structureBroken = false;
-
-            for (int i = firstBreakBar; i <= lastClosed; i++)
-            {
-                double currentClose = bars.ClosePrices[i];
-
-                if (position.TradeType == TradeType.Buy)
-                {
-                    if (currentClose > structureLevel)
-                    {
-                        structureBroken = true;
-                        break;
-                    }
-                }
-                else
-                {
-                    if (currentClose < structureLevel)
-                    {
-                        structureBroken = true;
-                        break;
-                    }
-                }
-            }
-
-            if (!structureBroken)
-                return false;
-
-            // Только после BOS разрешаем перенос стопа.
+            // Подтверждённый HL/LH уже достаточен.
+            // Дополнительный BOS больше не требуется.
             double buffer =
                 TrailingSwingBufferPips * Symbol.PipSize;
 
