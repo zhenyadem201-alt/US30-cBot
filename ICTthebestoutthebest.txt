@@ -6399,7 +6399,7 @@ namespace cAlgo.Robots
             int latestPivot = -1;
             int previousPivot = -1;
 
-            // 1. Ищем два последних подтверждённых HL или LH.
+            // Ищем два последних подтверждённых pivot.
             for (int i = lastConfirmedPivot; i >= firstPivot; i--)
             {
                 bool isPivot = position.TradeType == TradeType.Buy
@@ -6422,7 +6422,7 @@ namespace cAlgo.Robots
             if (latestPivot < 0 || previousPivot < 0)
                 return false;
 
-            // 2. Оба структурных минимума/максимума должны быть после входа.
+            // Оба pivot должны быть сформированы после входа.
             if (bars.OpenTimes[latestPivot] <= position.EntryTime ||
                 bars.OpenTimes[previousPivot] <= position.EntryTime)
                 return false;
@@ -6440,9 +6440,14 @@ namespace cAlgo.Robots
             if (!isHigherLow && !isLowerHigh)
                 return false;
 
-            // 3. Ищем структурный максимум/минимум между двумя HL/LH.
+            double breakBuffer =
+                TrailingStructureBreakBufferPips * Symbol.PipSize;
+
+            double structureLevel = double.NaN;
             int structurePivot = -1;
 
+            // BUY: ищем HH между двумя последними HL.
+            // SELL: ищем LL между двумя последними LH.
             for (int i = latestPivot - 1; i > previousPivot; i--)
             {
                 bool isStructurePivot = position.TradeType == TradeType.Buy
@@ -6453,61 +6458,20 @@ namespace cAlgo.Robots
                     continue;
 
                 structurePivot = i;
+
+                structureLevel = position.TradeType == TradeType.Buy
+                    ? bars.HighPrices[i] + breakBuffer
+                    : bars.LowPrices[i] - breakBuffer;
+
                 break;
             }
 
             if (structurePivot < 0)
                 return false;
 
-            // 4. Ищем предыдущий значимый swing для сравнения.
-            // BUY: новый максимум должен быть выше предыдущего swing high.
-            // SELL: новый минимум должен быть ниже предыдущего swing low.
-
-            int referencePivot = -1;
-
-            for (int i = previousPivot - 1; i >= firstPivot; i--)
-            {
-                bool isReferencePivot = position.TradeType == TradeType.Buy
-                    ? IsPivotHigh(bars, i, strength)
-                    : IsPivotLow(bars, i, strength);
-
-                if (!isReferencePivot)
-                    continue;
-
-                referencePivot = i;
-                break;
-            }
-
-            // Без предыдущего структурного ориентира
-            // не считаем промежуточный pivot настоящим HH/LL.
-            if (referencePivot < 0)
-                return false;
-
-            bool isTrueHH =
-                position.TradeType == TradeType.Buy &&
-                bars.HighPrices[structurePivot] >
-                bars.HighPrices[referencePivot];
-
-            bool isTrueLL =
-                position.TradeType == TradeType.Sell &&
-                bars.LowPrices[structurePivot] <
-                bars.LowPrices[referencePivot];
-
-            if (!isTrueHH && !isTrueLL)
-                return false;
-
-            // 5. Формируем уровень пробоя с учётом буфера.
-            double breakBuffer =
-                TrailingStructureBreakBufferPips * Symbol.PipSize;
-
-            double structureLevel = position.TradeType == TradeType.Buy
-                ? bars.HighPrices[structurePivot] + breakBuffer
-                : bars.LowPrices[structurePivot] - breakBuffer;
-
-            // 6. Ждём подтверждения обоих pivot.
-            // Проверяем только закрытые свечи после их подтверждения.
+            // Уровень должен быть сформирован и подтверждён.
             int firstBreakBar = Math.Max(
-                latestPivot + strength + 1,
+                latestPivot + 1,
                 structurePivot + strength + 1);
 
             if (firstBreakBar > lastClosed)
@@ -6517,13 +6481,11 @@ namespace cAlgo.Robots
 
             for (int i = firstBreakBar; i <= lastClosed; i++)
             {
-                double previousClose = bars.ClosePrices[i - 1];
                 double currentClose = bars.ClosePrices[i];
 
                 if (position.TradeType == TradeType.Buy)
                 {
-                    if (previousClose <= structureLevel &&
-                        currentClose > structureLevel)
+                    if (currentClose > structureLevel)
                     {
                         structureBroken = true;
                         break;
@@ -6531,8 +6493,7 @@ namespace cAlgo.Robots
                 }
                 else
                 {
-                    if (previousClose >= structureLevel &&
-                        currentClose < structureLevel)
+                    if (currentClose < structureLevel)
                     {
                         structureBroken = true;
                         break;
@@ -6543,8 +6504,7 @@ namespace cAlgo.Robots
             if (!structureBroken)
                 return false;
 
-            // 7. Только после подтверждённого HH/LL
-            // переносим SL за последний HL/LH.
+            // Только после BOS разрешаем перенос стопа.
             double buffer =
                 TrailingSwingBufferPips * Symbol.PipSize;
 
