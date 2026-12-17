@@ -41,6 +41,14 @@ namespace cAlgo.Robots
         Bearish
     }
 
+    public enum MarketStructurePhase
+    {
+        Unknown,
+        Trend,
+        Transition,
+        Range
+    }
+
     public enum AtrTimeframeChoice
     {
         M5,
@@ -242,8 +250,24 @@ namespace cAlgo.Robots
         [Parameter("H1 Structure Lookback", DefaultValue = 100, MinValue = 20)]
         public int H1StructureLookback { get; set; }
 
-        [Parameter("Allow Neutral Bias", DefaultValue = true)]
+        // Retained for saved-set compatibility. Neutral no longer authorizes entries.
+        [Parameter("Allow Neutral Bias (Legacy)", DefaultValue = false)]
         public bool AllowNeutralBias { get; set; }
+
+        [Parameter("H4 Maximum BOS Age (Bars)", DefaultValue = 40, MinValue = 5)]
+        public int H4MaximumBosAge { get; set; }
+
+        [Parameter("H1 Maximum BOS Age (Bars)", DefaultValue = 30, MinValue = 5)]
+        public int H1MaximumBosAge { get; set; }
+
+        [Parameter("Structure Break ATR Buffer", DefaultValue = 0.10, MinValue = 0.0, MaxValue = 1.0)]
+        public double StructureBreakAtrBuffer { get; set; }
+
+        [Parameter("Require Fresh Structure", DefaultValue = true)]
+        public bool RequireFreshStructure { get; set; }
+
+        [Parameter("Allow Countertrend Reversal Setups", DefaultValue = true)]
+        public bool AllowCountertrendReversals { get; set; }
 
         // 7. PREMIUM / DISCOUNT
         [Parameter("Enable Premium / Discount", DefaultValue = true)]
@@ -395,6 +419,22 @@ namespace cAlgo.Robots
         private readonly Dictionary<string, double> _historicalAtrCache =
             new Dictionary<string, double>();
 
+        private sealed class MarketStructureContext
+        {
+            public MarketBias Direction = MarketBias.Neutral;
+            public MarketStructurePhase Phase = MarketStructurePhase.Unknown;
+            public double ProtectedHigh = double.NaN;
+            public double ProtectedLow = double.NaN;
+            public double LastBosLevel = double.NaN;
+            public double LastChochLevel = double.NaN;
+            public DateTime LastStructureEventTime = DateTime.MinValue;
+            public DateTime LastConfirmedBosTime = DateTime.MinValue;
+            public int LastStructureEventIndex = -1;
+            public int LastBosIndex = -1;
+            public int TransitionDirection;
+            public bool IsInitialized;
+        }
+
         private enum SetupStage { WaitingForMss, PendingOrderPlaced, Expired, Invalidated }
 
         private sealed class SetupContext
@@ -428,6 +468,12 @@ namespace cAlgo.Robots
             public int PreSweepLastProcessedIndex = -1;
             public bool HoursDeferralLogged;
             public bool SpreadDeferralLogged;
+            public bool ReversalCandidate;
+            public MarketBias SweepH4Bias;
+            public MarketStructurePhase SweepH4Phase;
+            public MarketBias SweepH1Bias;
+            public DateTime SweepH4EventTime;
+            public int SweepH4EventIndex;
         }
 
         private sealed class PendingOrderState
@@ -436,6 +482,12 @@ namespace cAlgo.Robots
             public TradeType TradeType;
             public double EntryPrice;
             public double ExpectedStopLoss;
+            public bool ReversalCandidate;
+            public LiquiditySource SweepSource;
+            public DateTime SweepTime = DateTime.MinValue;
+            public DateTime MssTime = DateTime.MinValue;
+            public DateTime SweepLtfTime = DateTime.MinValue;
+            public double SweepExtreme = double.NaN;
         }
 
         // Allow up to two independent trading opportunities.
@@ -478,6 +530,9 @@ namespace cAlgo.Robots
 
         private MarketBias _h4Bias = MarketBias.Neutral;
         private MarketBias _h1Bias = MarketBias.Neutral;
+        private readonly MarketStructureContext _h4Structure = new MarketStructureContext();
+        private readonly MarketStructureContext _h1Structure = new MarketStructureContext();
+        private bool _executingReversalSetup;
 
         private DateTime _lastBiasH1BarTime = DateTime.MinValue;
         private DateTime _lastBiasH4BarTime = DateTime.MinValue;
@@ -969,11 +1024,17 @@ namespace cAlgo.Robots
                 _pendingOrderStates.Values.Select(state =>
                     string.Format(
                         CultureInfo.InvariantCulture,
-                        "{0}|{1}|{2:R}|{3:R}",
+                        "{0}|{1}|{2:R}|{3:R}|{4}|{5}|{6}|{7}|{8}|{9:R}",
                         state.OrderId,
                         state.TradeType,
                         state.EntryPrice,
-                        state.ExpectedStopLoss)));
+                        state.ExpectedStopLoss,
+                        state.ReversalCandidate,
+                        state.SweepSource,
+                        state.SweepTime.Ticks,
+                        state.MssTime.Ticks,
+                        state.SweepLtfTime.Ticks,
+                        state.SweepExtreme)));
 
             LocalStorage.SetString(
                 "ICT Pending SL States",
@@ -1002,7 +1063,7 @@ namespace cAlgo.Robots
             {
                 string[] parts = item.Split('|');
 
-                if (parts.Length != 4)
+                if (parts.Length < 4)
                     continue;
 
                 int orderId;
@@ -1024,12 +1085,39 @@ namespace cAlgo.Robots
                     double.IsInfinity(expectedStopLoss))
                     continue;
 
+                LiquiditySource savedSource = LiquiditySource.None;
+                if (parts.Length >= 6)
+                    Enum.TryParse(parts[5], out savedSource);
+                DateTime savedSweepTime = DateTime.MinValue;
+                long sweepTicks;
+                if (parts.Length >= 7 && long.TryParse(parts[6], out sweepTicks) && sweepTicks > 0)
+                    savedSweepTime = new DateTime(sweepTicks, DateTimeKind.Utc);
+                DateTime savedMssTime = DateTime.MinValue;
+                long mssTicks;
+                if (parts.Length >= 8 && long.TryParse(parts[7], out mssTicks) && mssTicks > 0)
+                    savedMssTime = new DateTime(mssTicks, DateTimeKind.Utc);
+                DateTime savedSweepLtfTime = DateTime.MinValue;
+                long sweepLtfTicks;
+                if (parts.Length >= 9 && long.TryParse(parts[8], out sweepLtfTicks) && sweepLtfTicks > 0)
+                    savedSweepLtfTime = new DateTime(sweepLtfTicks, DateTimeKind.Utc);
+                double savedSweepExtreme = double.NaN;
+                double parsedSweepExtreme;
+                if (parts.Length >= 10 && double.TryParse(parts[9], NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out parsedSweepExtreme))
+                    savedSweepExtreme = parsedSweepExtreme;
+
                 _pendingOrderStates[orderId] = new PendingOrderState
                 {
                     OrderId = orderId,
                     TradeType = tradeType,
                     EntryPrice = entryPrice,
-                    ExpectedStopLoss = expectedStopLoss
+                    ExpectedStopLoss = expectedStopLoss,
+                    ReversalCandidate = parts.Length >= 5 && parts[4] == "True",
+                    SweepSource = savedSource,
+                    SweepTime = savedSweepTime,
+                    MssTime = savedMssTime,
+                    SweepLtfTime = savedSweepLtfTime,
+                    SweepExtreme = savedSweepExtreme
                 };
             }
         }
@@ -1046,12 +1134,20 @@ namespace cAlgo.Robots
                 if (!order.StopLoss.HasValue)
                     continue;
 
+                PendingOrderState savedState;
+                bool hasSavedState = _pendingOrderStates.TryGetValue(order.Id, out savedState);
                 _pendingOrderStates[order.Id] = new PendingOrderState
                 {
                     OrderId = order.Id,
                     TradeType = order.TradeType,
                     EntryPrice = order.TargetPrice,
-                    ExpectedStopLoss = order.StopLoss.Value
+                    ExpectedStopLoss = order.StopLoss.Value,
+                    ReversalCandidate = hasSavedState && savedState.ReversalCandidate,
+                    SweepSource = hasSavedState ? savedState.SweepSource : LiquiditySource.None,
+                    SweepTime = hasSavedState ? savedState.SweepTime : DateTime.MinValue,
+                    MssTime = hasSavedState ? savedState.MssTime : DateTime.MinValue,
+                    SweepLtfTime = hasSavedState ? savedState.SweepLtfTime : DateTime.MinValue,
+                    SweepExtreme = hasSavedState ? savedState.SweepExtreme : double.NaN
                 };
             }
 
@@ -1253,7 +1349,8 @@ namespace cAlgo.Robots
                     // Keep a confirmed MSS alive until execution is permitted or the setup expires/invalidates.
                     if (context.MssConfirmed)
                     {
-                        if (!IsDirectionAllowedByBias(context.Direction))
+                        if (!IsDirectionAllowedByBias(context.Direction, context.ReversalCandidate, context.SweepSource) ||
+                            !IsSetupStructureContextValid(context))
                         {
                             _biasRevalidatedRejected++;
                             Print("SETUP REJECTED AFTER MSS | ID: {0} | Bias no longer supports direction.",
@@ -1366,10 +1463,16 @@ namespace cAlgo.Robots
                                 {
                                     _lastPlacedPendingOrderId = -1;
 
+                                    _executingReversalSetup = context.ReversalCandidate;
                                     PlaceObOrder(
                                         obIndex,
                                         context.Direction,
-                                        selectedEntryOverride);
+                                        selectedEntryOverride,
+                                        context.ReversalCandidate,
+                                        context.SweepSource,
+                                        context.MssIndex,
+                                        context);
+                                    _executingReversalSetup = false;
 
                                     if (_lastPlacedPendingOrderId >= 0)
                                         context.Stage = SetupStage.PendingOrderPlaced;
@@ -1413,7 +1516,13 @@ namespace cAlgo.Robots
                 LiquidityLevelLocked = false,
                 CreatedLtfIndex = Bars.Count - 2,
                 ExpiryLtfIndex = _sweepLtfIndex + SetupExpiryBars,
-                Stage = SetupStage.WaitingForMss
+                Stage = SetupStage.WaitingForMss,
+                ReversalCandidate = EnableH4Bias && !IsDirectionAlignedWithH4(_direction),
+                SweepH4Bias = _h4Bias,
+                SweepH4Phase = _h4Structure.Phase,
+                SweepH1Bias = _h1Bias,
+                SweepH4EventTime = _h4Structure.LastStructureEventTime,
+                SweepH4EventIndex = _h4Structure.LastStructureEventIndex
             };
 
             InitializePreSweepStructure(context);
@@ -2176,260 +2285,527 @@ namespace cAlgo.Robots
             }
         }
 
-        // HIGHER-TIMEFRAME CONTEXT
+        // HIGHER-TIMEFRAME STRUCTURE: closed-bar BOS / CHoCH with protected retracement swings.
         private void UpdateMarketContext(int h1Index, int h4Index)
         {
-            _h1Bias = GetMarketBias(_h1, h1Index, H1SwingStrength, H1StructureLookback);
-            _h4Bias = GetMarketBias(_h4, h4Index, H4SwingStrength, H4StructureLookback);
+            UpdateStructureContext(_h4, h4Index, H4SwingStrength, H4StructureLookback,
+                _h4Structure, H4MaximumBosAge, "H4");
+            UpdateStructureContext(_h1, h1Index, H1SwingStrength, H1StructureLookback,
+                _h1Structure, H1MaximumBosAge, "H1");
 
+            _h4Bias = GetEffectiveBias(_h4Structure, h4Index, H4MaximumBosAge);
+            _h1Bias = GetEffectiveBias(_h1Structure, h1Index, H1MaximumBosAge);
             _lastBiasH1BarTime = _h1.OpenTimes[h1Index];
             _lastBiasH4BarTime = _h4.OpenTimes[h4Index];
-
             UpdateDealingRange(h4Index);
 
-            Print("MARKET CONTEXT | H4: {0} | H1: {1} | EQ: {2}",
-                _h4Bias, _h1Bias,
+            Print("STRUCTURE CONTEXT | H4: {0}/{1} age={2} BOS={3} protectedHL={4} protectedLH={5} | H1: {6}/{7} age={8} | EQ={9}",
+                _h4Structure.Direction, _h4Structure.Phase,
+                _h4Structure.LastBosIndex < 0 ? -1 : h4Index - _h4Structure.LastBosIndex,
+                _h4Structure.LastBosLevel, _h4Structure.ProtectedLow, _h4Structure.ProtectedHigh,
+                _h1Structure.Direction, _h1Structure.Phase,
+                _h1Structure.LastBosIndex < 0 ? -1 : h1Index - _h1Structure.LastBosIndex,
                 double.IsNaN(_equilibrium) ? "N/A" : _equilibrium.ToString());
+            if (EnableH1Bias && _h4Structure.Phase == MarketStructurePhase.Trend)
+            {
+                string h1Context;
+                if (_h1Structure.Phase == MarketStructurePhase.Trend &&
+                    _h1Structure.Direction == _h4Structure.Direction)
+                    h1Context = "ALIGNED";
+                else if (_h1Structure.Phase == MarketStructurePhase.Trend)
+                    h1Context = "OPPOSITE / CORRECTION";
+                else if (_h1Structure.Phase == MarketStructurePhase.Transition &&
+                    _h1Structure.TransitionDirection == (_h4Structure.Direction == MarketBias.Bullish ? 1 : -1))
+                    h1Context = "CORRECTION TURNING BACK WITH H4";
+                else if (_h1Structure.Phase == MarketStructurePhase.Transition)
+                    h1Context = "H1 COUNTER-STRUCTURE TRANSITION";
+                else
+                    h1Context = _h1Structure.Phase.ToString();
+                Print("H1 CONTEXT | {0} | H4 PRIMARY={1}. H1 context does not independently veto H4-aligned entries.",
+                    h1Context, _h4Structure.Direction);
+            }
         }
 
-        private MarketBias GetMarketBias(
-            Bars bars,
-            int lastClosedIndex,
-            int strength,
-            int lookback)
+        private void UpdateStructureContext(Bars bars, int lastClosedIndex, int strength,
+            int lookback, MarketStructureContext state, int maxBosAge, string label)
         {
-            if (bars == null)
-                return MarketBias.Neutral;
+            if (bars == null || state == null || strength < 1 || lookback < 10 ||
+                lastClosedIndex <= strength * 2 + 5)
+                return;
 
-            int lastConfirmedPivot =
-                lastClosedIndex - strength - 1;
+            int first = Math.Max(strength * 2 + 1, lastClosedIndex - lookback);
+            MarketBias direction = MarketBias.Neutral;
+            MarketStructurePhase phase = MarketStructurePhase.Unknown;
+            int transitionDirection = 0;
+            int transitionStartIndex = -1;
+            int lastBosIndex = -1;
+            int lastEventIndex = -1;
+            int lastBrokenHighPivot = -1;
+            int lastBrokenLowPivot = -1;
+            DateTime lastBosTime = DateTime.MinValue;
+            DateTime lastEventTime = DateTime.MinValue;
+            double lastBosLevel = double.NaN;
+            double lastChochLevel = double.NaN;
+            double protectedHigh = double.NaN;
+            double protectedLow = double.NaN;
+            double candidateHigh = double.NaN;
+            double candidateLow = double.NaN;
+            int candidateHighIndex = -1;
+            int candidateLowIndex = -1;
 
-            int firstPivot = Math.Max(
-                strength,
-                lastConfirmedPivot - lookback);
-
-            if (lastConfirmedPivot <= firstPivot)
-                return MarketBias.Neutral;
-
-            List<int> pivotIndices = new List<int>();
-            List<bool> pivotIsHigh = new List<bool>();
-
-            // Build chronological swing structure.
-            for (int i = firstPivot; i <= lastConfirmedPivot; i++)
+            for (int i = first; i <= lastClosedIndex; i++)
             {
-                bool isHigh = IsPivotHigh(bars, i, strength);
-                bool isLow = IsPivotLow(bars, i, strength);
-
-                // Ambiguous outside pivot.
-                if (isHigh && isLow)
-                    continue;
-
-                if (!isHigh && !isLow)
-                    continue;
-
-                bool currentIsHigh = isHigh;
-
-                if (pivotIndices.Count > 0)
+                // Only use pivots whose right-side confirmation candles have closed.
+                int pivotIndex = i - strength;
+                if (pivotIndex >= first + strength)
                 {
-                    int last = pivotIndices.Count - 1;
-
-                    // Collapse consecutive pivots of the same type.
-                    if (pivotIsHigh[last] == currentIsHigh)
+                    if (IsPivotHigh(bars, pivotIndex, strength))
                     {
-                        int previousIndex = pivotIndices[last];
-
-                        bool replace = currentIsHigh
-                            ? bars.HighPrices[i] > bars.HighPrices[previousIndex]
-                            : bars.LowPrices[i] < bars.LowPrices[previousIndex];
-
-                        if (replace)
-                            pivotIndices[last] = i;
-
-                        continue;
+                        candidateHigh = bars.HighPrices[pivotIndex];
+                        candidateHighIndex = pivotIndex;
+                    }
+                    if (IsPivotLow(bars, pivotIndex, strength))
+                    {
+                        candidateLow = bars.LowPrices[pivotIndex];
+                        candidateLowIndex = pivotIndex;
                     }
                 }
 
-                pivotIndices.Add(i);
-                pivotIsHigh.Add(currentIsHigh);
+                double buffer = 0.0;
+                if (StructureBreakAtrBuffer > 0.0)
+                {
+                    DateTime evaluationTime = bars.OpenTimes[i].AddMinutes(GetTimeFrameMinutes(bars.TimeFrame));
+                    AtrTimeframeChoice atrTf = label == "H4" ? AtrTimeframeChoice.H4 : AtrTimeframeChoice.H1;
+                    double atrPips;
+                    // Fail closed: no ATR means no BOS/CHoCH decision. Never silently use a zero buffer.
+                    if (!TryGetClosedAtrPipsAtTime(atrTf, DisplacementAtrPeriod, evaluationTime, out atrPips))
+                        continue;
+                    buffer = atrPips * Symbol.PipSize * StructureBreakAtrBuffer;
+                    if (double.IsNaN(buffer) || double.IsInfinity(buffer) || buffer < 0.0)
+                        continue;
+                }
+
+                double close = bars.ClosePrices[i];
+                double protectedLowBeforePivotUpdate = protectedLow;
+                double protectedHighBeforePivotUpdate = protectedHigh;
+
+                // Update the protected swing only from a newly confirmed, unbroken
+                // retracement pivot formed AFTER the latest BOS.
+                if (direction == MarketBias.Bullish && candidateLowIndex > lastBosIndex &&
+                    candidateLowIndex >= 0 &&
+                    (double.IsNaN(protectedLow) || candidateLow > protectedLow) &&
+                    close >= candidateLow - buffer)
+                {
+                    bool wasBroken = false;
+                    int checkFrom = candidateLowIndex + 1;
+                    for (int j = checkFrom; j <= i; j++)
+                    {
+                        if (bars.ClosePrices[j] < candidateLow - buffer)
+                        {
+                            wasBroken = true;
+                            break;
+                        }
+                    }
+                    if (!wasBroken)
+                        protectedLow = candidateLow;
+                }
+                else if (direction == MarketBias.Bearish && candidateHighIndex > lastBosIndex &&
+                    candidateHighIndex >= 0 &&
+                    (double.IsNaN(protectedHigh) || candidateHigh < protectedHigh) &&
+                    close <= candidateHigh + buffer)
+                {
+                    bool wasBroken = false;
+                    int checkFrom = candidateHighIndex + 1;
+                    for (int j = checkFrom; j <= i; j++)
+                    {
+                        if (bars.ClosePrices[j] > candidateHigh + buffer)
+                        {
+                            wasBroken = true;
+                            break;
+                        }
+                    }
+                    if (!wasBroken)
+                        protectedHigh = candidateHigh;
+                }
+
+                // CHoCH: a candle close through the current protected retracement swing.
+                if (direction == MarketBias.Bullish && !double.IsNaN(protectedLow) &&
+                    close < protectedLow - buffer)
+                {
+                    phase = MarketStructurePhase.Transition;
+                    transitionDirection = -1;
+                    transitionStartIndex = i;
+                    lastChochLevel = protectedLow;
+                    lastEventIndex = i;
+                    lastEventTime = bars.OpenTimes[i];
+                    direction = MarketBias.Neutral;
+                    if (i == lastClosedIndex)
+                        Print("{0} CHoCH DOWN | protectedHL={1} close={2} time={3:yyyy-MM-dd HH:mm}",
+                            label, protectedLow, close, bars.OpenTimes[i]);
+                    continue;
+                }
+                if (direction == MarketBias.Bearish && !double.IsNaN(protectedHigh) &&
+                    close > protectedHigh + buffer)
+                {
+                    phase = MarketStructurePhase.Transition;
+                    transitionDirection = 1;
+                    transitionStartIndex = i;
+                    lastChochLevel = protectedHigh;
+                    lastEventIndex = i;
+                    lastEventTime = bars.OpenTimes[i];
+                    direction = MarketBias.Neutral;
+                    if (i == lastClosedIndex)
+                        Print("{0} CHoCH UP | protectedLH={1} close={2} time={3:yyyy-MM-dd HH:mm}",
+                            label, protectedHigh, close, bars.OpenTimes[i]);
+                    continue;
+                }
+
+                bool bullPivotEligible = candidateHighIndex >= 0 && i > candidateHighIndex &&
+                    candidateHighIndex != lastBrokenHighPivot;
+                bool bearPivotEligible = candidateLowIndex >= 0 && i > candidateLowIndex &&
+                    candidateLowIndex != lastBrokenLowPivot;
+                if (phase == MarketStructurePhase.Transition)
+                {
+                    if (transitionDirection == 1)
+                        bullPivotEligible = bullPivotEligible && candidateHighIndex > transitionStartIndex;
+                    else if (transitionDirection == -1)
+                        bearPivotEligible = bearPivotEligible && candidateLowIndex > transitionStartIndex;
+                    else
+                    {
+                        bullPivotEligible = false;
+                        bearPivotEligible = false;
+                    }
+                }
+
+                bool bullBreak = bullPivotEligible && close > candidateHigh + buffer;
+                bool bearBreak = bearPivotEligible && close < candidateLow - buffer;
+
+                // Confirm a new bullish trend or continuation BOS.
+                if (bullBreak && (phase != MarketStructurePhase.Transition || transitionDirection == 1) &&
+                    (direction == MarketBias.Neutral || direction == MarketBias.Bullish))
+                {
+                    bool isReversalBos = phase == MarketStructurePhase.Transition;
+                    int priorBosIndex = lastBosIndex;
+                    int priorTransitionStart = transitionStartIndex;
+                    bool protectedLowCandidateValid = candidateLowIndex >= 0 && candidateLowIndex < i &&
+                        candidateLowIndex > priorBosIndex &&
+                        (!isReversalBos || candidateLowIndex > priorTransitionStart) &&
+                        (isReversalBos || double.IsNaN(protectedLowBeforePivotUpdate) || candidateLow > protectedLowBeforePivotUpdate);
+                    direction = MarketBias.Bullish;
+                    phase = MarketStructurePhase.Trend;
+                    transitionDirection = 0;
+                    transitionStartIndex = -1;
+                    lastBosLevel = candidateHigh;
+                    lastBrokenHighPivot = candidateHighIndex;
+                    lastBosIndex = i;
+                    lastBosTime = bars.OpenTimes[i];
+                    lastEventIndex = i;
+                    lastEventTime = bars.OpenTimes[i];
+                    // The protected HL is the latest confirmed, unbroken low that
+                    // belongs to the leg preceding this BOS; do not protect an old low.
+                    protectedLow = protectedLowCandidateValid ? candidateLow : double.NaN;
+                    if (protectedLowCandidateValid)
+                    {
+                        bool lowBroken = false;
+                        for (int j = candidateLowIndex + 1; j <= i; j++)
+                            if (bars.ClosePrices[j] < candidateLow - buffer) { lowBroken = true; break; }
+                        if (lowBroken) protectedLow = double.NaN;
+                    }
+                    if (i == lastClosedIndex)
+                        Print("{0} BULLISH BOS | break={1} protectedHL={2} reversal={3} time={4:yyyy-MM-dd HH:mm}",
+                            label, lastBosLevel, protectedLow, isReversalBos, bars.OpenTimes[i]);
+                }
+                // Confirm a new bearish trend or continuation BOS.
+                else if (bearBreak && (phase != MarketStructurePhase.Transition || transitionDirection == -1) &&
+                    (direction == MarketBias.Neutral || direction == MarketBias.Bearish))
+                {
+                    bool isReversalBos = phase == MarketStructurePhase.Transition;
+                    int priorBosIndex = lastBosIndex;
+                    int priorTransitionStart = transitionStartIndex;
+                    bool protectedHighCandidateValid = candidateHighIndex >= 0 && candidateHighIndex < i &&
+                        candidateHighIndex > priorBosIndex &&
+                        (!isReversalBos || candidateHighIndex > priorTransitionStart) &&
+                        (isReversalBos || double.IsNaN(protectedHighBeforePivotUpdate) || candidateHigh < protectedHighBeforePivotUpdate);
+                    direction = MarketBias.Bearish;
+                    phase = MarketStructurePhase.Trend;
+                    transitionDirection = 0;
+                    transitionStartIndex = -1;
+                    lastBosLevel = candidateLow;
+                    lastBrokenLowPivot = candidateLowIndex;
+                    lastBosIndex = i;
+                    lastBosTime = bars.OpenTimes[i];
+                    lastEventIndex = i;
+                    lastEventTime = bars.OpenTimes[i];
+                    protectedHigh = protectedHighCandidateValid ? candidateHigh : double.NaN;
+                    if (protectedHighCandidateValid)
+                    {
+                        bool highBroken = false;
+                        for (int j = candidateHighIndex + 1; j <= i; j++)
+                            if (bars.ClosePrices[j] > candidateHigh + buffer) { highBroken = true; break; }
+                        if (highBroken) protectedHigh = double.NaN;
+                    }
+                    if (i == lastClosedIndex)
+                        Print("{0} BEARISH BOS | break={1} protectedLH={2} reversal={3} time={4:yyyy-MM-dd HH:mm}",
+                            label, lastBosLevel, protectedHigh, isReversalBos, bars.OpenTimes[i]);
+                }
             }
 
-            if (pivotIndices.Count < 4)
-                return MarketBias.Neutral;
+            state.Direction = direction;
+            state.Phase = phase;
+            state.ProtectedHigh = protectedHigh;
+            state.ProtectedLow = protectedLow;
+            state.LastBosLevel = lastBosLevel;
+            state.LastChochLevel = lastChochLevel;
+            state.LastBosIndex = lastBosIndex;
+            state.LastStructureEventIndex = lastEventIndex;
+            state.LastConfirmedBosTime = lastBosTime;
+            state.LastStructureEventTime = lastEventTime;
+            state.TransitionDirection = transitionDirection;
+            state.IsInitialized = lastBosIndex >= 0;
 
-            int count = pivotIndices.Count;
-
-            int p0 = pivotIndices[count - 4];
-            int p1 = pivotIndices[count - 3];
-            int p2 = pivotIndices[count - 2];
-            int p3 = pivotIndices[count - 1];
-
-            bool t0 = pivotIsHigh[count - 4];
-            bool t1 = pivotIsHigh[count - 3];
-            bool t2 = pivotIsHigh[count - 2];
-            bool t3 = pivotIsHigh[count - 1];
-
-            // Bullish structure:
-            // Low -> High -> Higher Low -> Higher High.
-            bool bullishSequence =
-                !t0 && t1 && !t2 && t3;
-
-            if (bullishSequence)
+            // Freshness belongs to the latest structural event while in Transition,
+            // and to the latest BOS while in a confirmed trend.
+            int freshnessAnchor = phase == MarketStructurePhase.Transition ? lastEventIndex : lastBosIndex;
+            if (state.IsInitialized && RequireFreshStructure && freshnessAnchor >= 0 &&
+                lastClosedIndex - freshnessAnchor > maxBosAge)
             {
-                bool higherLow =
-                    bars.LowPrices[p2] > bars.LowPrices[p0];
-
-                bool higherHigh =
-                    bars.HighPrices[p3] > bars.HighPrices[p1];
-
-                if (higherLow && higherHigh)
-                    return MarketBias.Bullish;
+                state.Phase = MarketStructurePhase.Range;
+                state.Direction = MarketBias.Neutral;
+                state.TransitionDirection = 0;
             }
-
-            // Bearish structure:
-            // High -> Low -> Lower High -> Lower Low.
-            bool bearishSequence =
-                t0 && !t1 && t2 && !t3;
-
-            if (bearishSequence)
+            if (!state.IsInitialized)
             {
-                bool lowerHigh =
-                    bars.HighPrices[p2] < bars.HighPrices[p0];
-
-                bool lowerLow =
-                    bars.LowPrices[p3] < bars.LowPrices[p1];
-
-                if (lowerHigh && lowerLow)
-                    return MarketBias.Bearish;
+                state.Direction = MarketBias.Neutral;
+                state.Phase = MarketStructurePhase.Unknown;
             }
-
-            return MarketBias.Neutral;
         }
 
-        private bool IsDirectionAllowedByBias(int direction)
+        private MarketBias GetEffectiveBias(MarketStructureContext state, int index, int maxAge)
         {
-            if (!EnableH4Bias && !EnableH1Bias)
-                return true;
+            if (state == null || !state.IsInitialized || state.LastBosIndex < 0)
+                return MarketBias.Neutral;
+            if (RequireFreshStructure && index - state.LastBosIndex > maxAge)
+                return MarketBias.Neutral;
+            if (state.Phase != MarketStructurePhase.Trend)
+                return MarketBias.Neutral;
+            return state.Direction;
+        }
+
+        private bool IsDirectionAlignedWithH4(int direction)
+        {
+            return _h4Structure.Phase == MarketStructurePhase.Trend &&
+                ((_h4Structure.Direction == MarketBias.Bullish && direction == 1) ||
+                 (_h4Structure.Direction == MarketBias.Bearish && direction == -1));
+        }
+
+        private bool IsSetupStructureContextValid(SetupContext context)
+        {
+            if (context == null)
+                return false;
+
+            if (!EnableH4Bias)
+            {
+                if (!EnableH1Bias) return true;
+                return _h1Structure.Phase == MarketStructurePhase.Trend &&
+                    ((_h1Structure.Direction == MarketBias.Bullish && context.Direction == 1) ||
+                     (_h1Structure.Direction == MarketBias.Bearish && context.Direction == -1));
+            }
+
+            if (!_h4Structure.IsInitialized || _h4Structure.Phase == MarketStructurePhase.Unknown ||
+                _h4Structure.Phase == MarketStructurePhase.Range)
+                return false;
+
+            bool h4Aligned = IsDirectionAlignedWithH4(context.Direction);
+            if (!context.ReversalCandidate)
+            {
+                if (!h4Aligned || _h4Structure.Phase != MarketStructurePhase.Trend)
+                    return false;
+                // A newer opposing CHoCH/BOS invalidates a continuation setup.
+                if (_h4Structure.LastStructureEventTime > context.SweepCandleTime &&
+                    _h4Structure.Direction != context.SweepH4Bias)
+                    return false;
+                return !RequireFreshStructure ||
+                    (_h4Structure.LastBosIndex >= 0 && _h4.Count - 2 - _h4Structure.LastBosIndex <= H4MaximumBosAge);
+            }
+
+            if (!AllowCountertrendReversals || !IsExternalReversalLiquidity(context.SweepSource))
+                return false;
+
+            // The sweep may be taken while the old trend is intact, after CHoCH,
+            // or after a new BOS has confirmed the reversal. A newer BOS reaffirming
+            // the old trend invalidates the candidate.
+            if (_h4Structure.Phase == MarketStructurePhase.Transition)
+                return _h4Structure.TransitionDirection == context.Direction &&
+                    _h4Structure.LastStructureEventTime != DateTime.MinValue;
+
+            if (_h4Structure.Phase == MarketStructurePhase.Trend && h4Aligned)
+                return _h4Structure.LastConfirmedBosTime >= context.SweepCandleTime;
+
+            if (_h4Structure.Phase == MarketStructurePhase.Trend && !h4Aligned)
+            {
+                bool oldTrendStillIntact = context.SweepH4Bias == _h4Structure.Direction &&
+                    _h4Structure.LastConfirmedBosTime <= context.SweepCandleTime &&
+                    _h4Structure.LastStructureEventTime <= context.SweepCandleTime;
+                return oldTrendStillIntact;
+            }
+            return false;
+        }
+
+        private bool IsExternalReversalLiquidity(LiquiditySource source)
+        {
+            return source == LiquiditySource.MajorSwing || source == LiquiditySource.PDH ||
+                source == LiquiditySource.PDL || source == LiquiditySource.AsianHigh ||
+                source == LiquiditySource.AsianLow || source == LiquiditySource.EuropeanHigh ||
+                source == LiquiditySource.EuropeanLow || source == LiquiditySource.EqualHighs ||
+                source == LiquiditySource.EqualLows;
+        }
+
+        private bool IsDirectionAllowedByBias(int direction, bool reversalCandidate = false,
+            LiquiditySource source = LiquiditySource.None)
+        {
+            if (direction != 1 && direction != -1) return false;
+            if (!EnableH4Bias && !EnableH1Bias) return true;
 
             if (EnableH4Bias)
             {
-                if (_h4Bias == MarketBias.Neutral && !AllowNeutralBias)
+                if (!_h4Structure.IsInitialized || _h4Structure.Phase == MarketStructurePhase.Unknown ||
+                    _h4Structure.Phase == MarketStructurePhase.Range)
                     return false;
 
-                if (_h4Bias == MarketBias.Bullish && direction != 1)
-                    return false;
+                if (_h4Structure.Phase == MarketStructurePhase.Trend && IsDirectionAlignedWithH4(direction))
+                {
+                    // H1 is contextual only: an opposing H1 trend is a correction,
+                    // not an automatic veto of a valid H4 continuation.
+                    if (EnableH1Bias && _h1Structure.Phase == MarketStructurePhase.Trend &&
+                        _h1Structure.Direction != _h4Structure.Direction)
+                        Print("H1 CORRECTION CONTEXT | H4={0}; H1={1}; allowed direction={2}",
+                            _h4Structure.Direction, _h1Structure.Direction, direction);
+                    return true;
+                }
 
-                if (_h4Bias == MarketBias.Bearish && direction != -1)
-                    return false;
+                // Countertrend sweeps are candidates only. The complete setup context
+                // is revalidated after MSS and immediately before order placement.
+                if (reversalCandidate && AllowCountertrendReversals && IsExternalReversalLiquidity(source))
+                {
+                    if (_h4Structure.Phase == MarketStructurePhase.Transition)
+                        return _h4Structure.TransitionDirection == direction;
+                    return _h4Structure.Phase == MarketStructurePhase.Trend &&
+                        _h4Structure.Direction != MarketBias.Neutral;
+                }
+                return false;
             }
 
-            if (EnableH1Bias)
-            {
-                if (_h1Bias == MarketBias.Neutral && !AllowNeutralBias)
-                    return false;
-
-                if (_h1Bias == MarketBias.Bullish && direction != 1)
-                    return false;
-
-                if (_h1Bias == MarketBias.Bearish && direction != -1)
-                    return false;
-            }
-
-            return true;
+            // If H4 is disabled, H1 becomes the primary (and still directional) bias.
+            return _h1Structure.Phase == MarketStructurePhase.Trend &&
+                ((_h1Structure.Direction == MarketBias.Bullish && direction == 1) ||
+                 (_h1Structure.Direction == MarketBias.Bearish && direction == -1));
         }
 
-        // H4 DEALING RANGE
+        // Dealing range follows the active H4 structural leg: protected swing to BOS extreme.
         private void UpdateDealingRange(int h4Index)
         {
             _dealingRangeHigh = double.NaN;
             _dealingRangeLow = double.NaN;
             _equilibrium = double.NaN;
-
-            int lastConfirmedPivot = h4Index - H4SwingStrength - 1;
-            int firstPivot = Math.Max(H4SwingStrength, lastConfirmedPivot - PdRangeLookback);
-            if (lastConfirmedPivot <= firstPivot)
+            if (_h4Structure.Phase != MarketStructurePhase.Trend || _h4Structure.LastBosIndex < 0)
                 return;
 
-            int latestPivotIndex = -1;
-            bool latestIsHigh = false;
-
-            for (int i = lastConfirmedPivot; i >= firstPivot; i--)
+            if (_h4Structure.Direction == MarketBias.Bullish && !double.IsNaN(_h4Structure.ProtectedLow))
             {
-                if (IsPivotHigh(_h4, i, H4SwingStrength))
+                double high = double.MinValue;
+                for (int i = _h4Structure.LastBosIndex; i <= h4Index; i++)
+                    high = Math.Max(high, _h4.HighPrices[i]);
+                if (high > _h4Structure.ProtectedLow)
                 {
-                    latestPivotIndex = i;
-                    latestIsHigh = true;
-                    break;
-                }
-                if (IsPivotLow(_h4, i, H4SwingStrength))
-                {
-                    latestPivotIndex = i;
-                    latestIsHigh = false;
-                    break;
+                    _dealingRangeLow = _h4Structure.ProtectedLow;
+                    _dealingRangeHigh = high;
                 }
             }
-
-            if (latestPivotIndex < 0)
-                return;
-
-            int oppositePivotIndex = -1;
-            for (int i = latestPivotIndex - 1; i >= firstPivot; i--)
+            else if (_h4Structure.Direction == MarketBias.Bearish && !double.IsNaN(_h4Structure.ProtectedHigh))
             {
-                if (latestIsHigh && IsPivotLow(_h4, i, H4SwingStrength))
+                double low = double.MaxValue;
+                for (int i = _h4Structure.LastBosIndex; i <= h4Index; i++)
+                    low = Math.Min(low, _h4.LowPrices[i]);
+                if (_h4Structure.ProtectedHigh > low)
                 {
-                    oppositePivotIndex = i;
-                    break;
-                }
-                if (!latestIsHigh && IsPivotHigh(_h4, i, H4SwingStrength))
-                {
-                    oppositePivotIndex = i;
-                    break;
+                    _dealingRangeHigh = _h4Structure.ProtectedHigh;
+                    _dealingRangeLow = low;
                 }
             }
-
-            if (oppositePivotIndex < 0)
-                return;
-
-            double high = latestIsHigh
-                ? _h4.HighPrices[latestPivotIndex]
-                : _h4.HighPrices[oppositePivotIndex];
-            double low = latestIsHigh
-                ? _h4.LowPrices[oppositePivotIndex]
-                : _h4.LowPrices[latestPivotIndex];
-
-            if (high <= low)
-                return;
-
-            _dealingRangeHigh = high;
-            _dealingRangeLow = low;
-            _equilibrium = (high + low) / 2.0;
+            if (!double.IsNaN(_dealingRangeHigh) && !double.IsNaN(_dealingRangeLow))
+                _equilibrium = (_dealingRangeHigh + _dealingRangeLow) / 2.0;
         }
 
         private bool IsPriceInCorrectPdZone(double price, int direction)
         {
-            if (!EnablePremiumDiscount)
-                return true;
-
-            if (double.IsNaN(_equilibrium) ||
-                double.IsNaN(_dealingRangeHigh) ||
-                double.IsNaN(_dealingRangeLow))
+            if (!EnablePremiumDiscount) return true;
+            if (_h4Structure.Phase != MarketStructurePhase.Trend ||
+                double.IsNaN(_equilibrium) || double.IsNaN(_dealingRangeHigh) || double.IsNaN(_dealingRangeLow))
                 return false;
-
             double range = _dealingRangeHigh - _dealingRangeLow;
+            if (range <= 0) return false;
+            double buffer = range * EquilibriumBufferPercent / 100.0;
+            return direction == 1 ? price < _equilibrium - buffer :
+                direction == -1 && price > _equilibrium + buffer;
+        }
 
-            if (range <= 0)
+
+        private bool IsPriceInCorrectPdZoneForReversal(int direction, int mssIndex, double entryPrice = double.NaN)
+        {
+            return IsPriceInCorrectPdZoneForReversal(direction, _sweepLtfIndex, mssIndex, _sweepExtreme, entryPrice);
+        }
+
+        private bool IsPriceInCorrectPdZoneForReversal(int direction, int sweepIndex, int mssIndex,
+            double sweepExtreme, double entryPrice)
+        {
+            if (!EnablePremiumDiscount) return true;
+            if ((direction != 1 && direction != -1) || sweepIndex < 0 || mssIndex <= sweepIndex ||
+                mssIndex >= Bars.Count - 1 || double.IsNaN(sweepExtreme) || double.IsInfinity(sweepExtreme))
                 return false;
 
-            double buffer = range * EquilibriumBufferPercent / 100.0;
-            double discountBoundary = _equilibrium - buffer;
-            double premiumBoundary = _equilibrium + buffer;
+            // The reversal dealing range is anchored at the actual sweep extreme and
+            // extends only to the directional impulse extreme available by MSS close.
+            double high = direction == 1 ? double.MinValue : sweepExtreme;
+            double low = direction == -1 ? double.MaxValue : sweepExtreme;
+            for (int i = sweepIndex; i <= mssIndex; i++)
+            {
+                if (direction == 1)
+                    high = Math.Max(high, Bars.HighPrices[i]);
+                else
+                    low = Math.Min(low, Bars.LowPrices[i]);
+            }
+            if (high <= low || double.IsInfinity(high) || double.IsInfinity(low))
+                return false;
 
-            if (direction == 1)
-                return price < discountBoundary;
+            double equilibrium = (high + low) / 2.0;
+            double buffer = (high - low) * EquilibriumBufferPercent / 100.0;
+            double price = double.IsNaN(entryPrice) ?
+                (direction == 1 ? Symbol.Bid : Symbol.Ask) : entryPrice;
+            bool valid = direction == 1 ? price < equilibrium - buffer : price > equilibrium + buffer;
+            if (!valid)
+                Print("REVERSAL PD REJECT | dir={0} entry={1} rangeLow={2} rangeHigh={3} EQ={4} sweep={5} MSS={6}",
+                    direction, price, low, high, equilibrium, Bars.OpenTimes[sweepIndex], Bars.OpenTimes[mssIndex]);
+            return valid;
+        }
 
-            if (direction == -1)
-                return price > premiumBoundary;
-
-            return false;
+        private int FindLtfIndexAtOrBefore(DateTime time)
+        {
+            if (Bars == null || Bars.Count < 2 || time == DateTime.MinValue)
+                return -1;
+            int low = 0;
+            int high = Bars.Count - 2;
+            int found = -1;
+            while (low <= high)
+            {
+                int mid = low + (high - low) / 2;
+                if (Bars.OpenTimes[mid] <= time)
+                {
+                    found = mid;
+                    low = mid + 1;
+                }
+                else high = mid - 1;
+            }
+            return found;
         }
 
         // LIQUIDITY LEVELS (STRUCTURE FROM NEWVERSION)
@@ -4183,17 +4559,20 @@ namespace cAlgo.Robots
 
             int proposedDirection = bullishSweep ? 1 : -1;
 
-            if (!IsDirectionAllowedByBias(proposedDirection))
+            bool reversalSweepCandidate = !IsDirectionAlignedWithH4(proposedDirection);
+            if (!IsDirectionAllowedByBias(proposedDirection, reversalSweepCandidate, acceptedLevel.Source))
             {
                 _biasRejected++;
-                Print("SWEEP REJECTED BY BIAS FILTER.");
+                Print("SWEEP REJECTED BY STRUCTURE BIAS | phase={0} direction={1} source={2}.",
+                    _h4Structure.Phase, proposedDirection, acceptedLevel.Source);
                 Print("H4: {0}; H1: {1}; Direction: {2}",
                     _h4Bias, _h1Bias,
                     proposedDirection == 1 ? "BUY" : "SELL");
                 return;
             }
 
-            if (!IsPriceInCorrectPdZone(candleClose, proposedDirection))
+            // Old-trend PD is not valid for a countertrend reversal candidate.
+            if (!reversalSweepCandidate && !IsPriceInCorrectPdZone(candleClose, proposedDirection))
             {
                 _pdRejected++;
                 Print("SWEEP REJECTED BY PREMIUM / DISCOUNT.");
@@ -5561,12 +5940,17 @@ namespace cAlgo.Robots
         private void PlaceObOrder(
             int obIndex,
             int direction,
-            double? entryOverride = null)
+            double? entryOverride = null,
+            bool reversalCandidate = false,
+            LiquiditySource sweepSource = LiquiditySource.None,
+            int mssIndex = -1,
+            SetupContext setupContext = null)
         {
-            if (!IsDirectionAllowedByBias(direction))
+            if (!IsDirectionAllowedByBias(direction, reversalCandidate, sweepSource) ||
+                (setupContext != null && (!setupContext.MssConfirmed || !IsSetupStructureContextValid(setupContext))))
             {
                 _biasRevalidatedRejected++;
-                Print("ORDER REJECTED BY FINAL BIAS CHECK: {0}; H4: {1}; H1: {2}; AllowNeutral: {3}.",
+                Print("ORDER REJECTED BY FINAL BIAS CHECK: {0}; H4: {1}; H1: {2}; LegacyAllowNeutral: {3}.",
                     direction == 1 ? "BUY" : "SELL", _h4Bias, _h1Bias, AllowNeutralBias);
                 ResetSetup();
                 return;
@@ -5620,6 +6004,18 @@ namespace cAlgo.Robots
                 entryOverride))
             {
                 Print("ORDER REJECTED: {0}", geometryReason);
+                ResetSetup();
+                return;
+            }
+
+            bool pdValid = reversalCandidate
+                ? IsPriceInCorrectPdZoneForReversal(direction, mssIndex, entry)
+                : IsPriceInCorrectPdZone(entry, direction);
+            if (!pdValid)
+            {
+                _pdRejected++;
+                Print("ORDER REJECTED BY FINAL PREMIUM / DISCOUNT CHECK | Direction={0} Entry={1} EQ={2} Reversal={3}",
+                    direction, entry, _equilibrium, reversalCandidate);
                 ResetSetup();
                 return;
             }
@@ -5830,7 +6226,13 @@ namespace cAlgo.Robots
                     OrderId = result.PendingOrder.Id,
                     TradeType = tradeType,
                     EntryPrice = entry,
-                    ExpectedStopLoss = stopLoss
+                    ExpectedStopLoss = stopLoss,
+                    ReversalCandidate = reversalCandidate,
+                    SweepSource = sweepSource,
+                    SweepTime = _sweepCandleTime,
+                    MssTime = mssIndex >= 0 && mssIndex < Bars.Count ? Bars.OpenTimes[mssIndex] : DateTime.MinValue,
+                    SweepLtfTime = _sweepLtfIndex >= 0 && _sweepLtfIndex < Bars.Count ? Bars.OpenTimes[_sweepLtfIndex] : DateTime.MinValue,
+                    SweepExtreme = _sweepExtreme
                 };
                 SavePendingOrderStates();
                 DrawTradePlanVisualization(entry, stopLoss, takeProfitPrice, tradeType);
@@ -5849,34 +6251,96 @@ namespace cAlgo.Robots
 
         private void CancelPendingOrdersAgainstCurrentBias()
         {
-            var orders = PendingOrders
-                .Where(order =>
-                    order.SymbolName == SymbolName &&
-                    order.Label == BotLabel)
-                .ToArray();
+            var orders = PendingOrders.Where(order =>
+                order.SymbolName == SymbolName && order.Label == BotLabel).ToArray();
 
             foreach (var order in orders)
             {
-                int direction = order.TradeType == TradeType.Buy ? 1 : -1;
-
-                if (IsDirectionAllowedByBias(direction))
+                if (!EnableH4Bias && !EnableH1Bias)
                     continue;
 
-                Print("BIAS INVALIDATION: Cancelling pending {0} order {1}. Current H4: {2}; H1: {3}; AllowNeutral: {4}.",
-                    order.TradeType, order.Id, _h4Bias, _h1Bias, AllowNeutralBias);
+                int direction = order.TradeType == TradeType.Buy ? 1 : -1;
+                PendingOrderState pendingState;
+                bool hasState = _pendingOrderStates.TryGetValue(order.Id, out pendingState);
+                bool supported = false;
 
-                var result = CancelPendingOrder(order);
-
-                if (result.IsSuccessful)
+                if (EnableH4Bias)
                 {
-                    RemovePendingOrderStateAndSave(order.Id);
+                    bool h4Fresh = !RequireFreshStructure ||
+                        (_h4Structure.Phase == MarketStructurePhase.Transition
+                            ? _h4Structure.LastStructureEventIndex >= 0 &&
+                              _h4.Count - 2 - _h4Structure.LastStructureEventIndex <= H4MaximumBosAge
+                            : _h4Structure.LastBosIndex >= 0 &&
+                              _h4.Count - 2 - _h4Structure.LastBosIndex <= H4MaximumBosAge);
 
-                    _pendingOrdersCancelledByBias++;
-                    Print("BIAS INVALIDATION: Pending order {0} cancelled successfully.", order.Id);
+                    bool continuationSupported = h4Fresh &&
+                        _h4Structure.Phase == MarketStructurePhase.Trend &&
+                        ((_h4Structure.Direction == MarketBias.Bullish && direction == 1) ||
+                         (_h4Structure.Direction == MarketBias.Bearish && direction == -1));
+
+                    bool reversalSupported = false;
+                    if (hasState && pendingState.ReversalCandidate && AllowCountertrendReversals &&
+                        IsExternalReversalLiquidity(pendingState.SweepSource) && h4Fresh)
+                    {
+                        bool oldTrendStillIntact = _h4Structure.Phase == MarketStructurePhase.Trend &&
+                            _h4Structure.Direction != (direction == 1 ? MarketBias.Bullish : MarketBias.Bearish) &&
+                            pendingState.SweepTime != DateTime.MinValue &&
+                            _h4Structure.LastConfirmedBosTime <= pendingState.SweepTime &&
+                            _h4Structure.LastStructureEventTime <= pendingState.SweepTime;
+                        bool transitionSupports = _h4Structure.Phase == MarketStructurePhase.Transition &&
+                            _h4Structure.TransitionDirection == direction &&
+                            _h4Structure.LastStructureEventTime != DateTime.MinValue;
+                        bool reversalBosConfirmed = _h4Structure.Phase == MarketStructurePhase.Trend &&
+                            _h4Structure.Direction == (direction == 1 ? MarketBias.Bullish : MarketBias.Bearish) &&
+                            pendingState.SweepTime != DateTime.MinValue &&
+                            _h4Structure.LastConfirmedBosTime >= pendingState.SweepTime;
+                        reversalSupported = oldTrendStillIntact || transitionSupports || reversalBosConfirmed;
+                    }
+
+                    if (continuationSupported)
+                    {
+                        supported = !EnablePremiumDiscount || IsPriceInCorrectPdZone(order.TargetPrice, direction);
+                    }
+                    else if (reversalSupported && hasState)
+                    {
+                        int sweepIndex = FindLtfIndexAtOrBefore(pendingState.SweepLtfTime);
+                        int mssIndex = FindLtfIndexAtOrBefore(pendingState.MssTime);
+                        bool hasReversalRange = sweepIndex >= 0 && mssIndex > sweepIndex &&
+                            !double.IsNaN(pendingState.SweepExtreme);
+                        supported = hasReversalRange &&
+                            IsPriceInCorrectPdZoneForReversal(direction, sweepIndex, mssIndex,
+                                pendingState.SweepExtreme, order.TargetPrice);
+                    }
                 }
                 else
                 {
-                    Print("BIAS INVALIDATION ERROR: Could not cancel pending order {0}: {1}",
+                    bool h1Fresh = !RequireFreshStructure ||
+                        (_h1Structure.LastBosIndex >= 0 && _h1.Count - 2 - _h1Structure.LastBosIndex <= H1MaximumBosAge);
+                    supported = h1Fresh && _h1Structure.Phase == MarketStructurePhase.Trend &&
+                        ((_h1Structure.Direction == MarketBias.Bullish && direction == 1) ||
+                         (_h1Structure.Direction == MarketBias.Bearish && direction == -1));
+                    if (supported && EnablePremiumDiscount)
+                        supported = IsPriceInCorrectPdZone(order.TargetPrice, direction);
+                }
+
+                if (supported)
+                    continue;
+
+                Print("STRUCTURAL INVALIDATION: Cancelling pending {0} order {1}. H4={2}/{3}, H1={4}/{5}, reversal={6}, state={7}.",
+                    order.TradeType, order.Id, _h4Structure.Direction, _h4Structure.Phase,
+                    _h1Structure.Direction, _h1Structure.Phase,
+                    hasState && pendingState.ReversalCandidate, hasState);
+
+                var result = CancelPendingOrder(order);
+                if (result.IsSuccessful)
+                {
+                    RemovePendingOrderStateAndSave(order.Id);
+                    _pendingOrdersCancelledByBias++;
+                    Print("STRUCTURAL INVALIDATION: Pending order {0} cancelled.", order.Id);
+                }
+                else
+                {
+                    Print("STRUCTURAL INVALIDATION ERROR: Could not cancel pending order {0}: {1}",
                         order.Id, result.Error);
                 }
             }
