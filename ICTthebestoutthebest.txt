@@ -6375,7 +6375,10 @@ namespace cAlgo.Robots
                     }
                 }
             }
-                    AnalyzeAdaptiveTradeStrength(position, state);
+                    if (EnableAdaptiveSwingTrailing)
+                    {
+                        AnalyzeAdaptiveTradeStrength(position, state);
+                    }
         }
 
         // BREAK EVEN
@@ -6577,7 +6580,7 @@ namespace cAlgo.Robots
 
             Bars bars = _trailingStructureBars;
 
-            int strength = TrailingSwingStrength;
+            int strength = GetAdaptiveSwingStrength(position);
             int lastClosed = bars.Count - 2;
 
             if (lastClosed <= strength * 2)
@@ -6587,7 +6590,7 @@ namespace cAlgo.Robots
                 TrailingStructureBreakBufferPips * Symbol.PipSize;
 
             double swingBuffer =
-                TrailingSwingBufferPips * Symbol.PipSize;
+                GetAdaptiveSwingBufferPips(position) * Symbol.PipSize;
 
             int latestBosBreakIndex = -1;
             int latestBreakPivotIndex = -1;
@@ -6700,7 +6703,7 @@ namespace cAlgo.Robots
             // Если у последнего BOS нет подходящего свинга,
             // не используем старый BOS вместо него.
             if (oppositePivotIndex < 0)
-                return true;
+                return false;
             // Проверяем, что найденный pivot действительно является HL или LH.
             int previousOppositePivotIndex = -1;
 
@@ -6725,7 +6728,7 @@ namespace cAlgo.Robots
                 Print(
                     "BOS ONLY TRAILING WAITING | Position={0} | Previous swing not found",
                     position.Id);
-                return true;
+                return false;
             }
 
             bool validHigherLow =
@@ -6743,7 +6746,7 @@ namespace cAlgo.Robots
                 Print(
                     "BOS ONLY TRAILING WAITING | Position={0} | Not a valid HL/LH",
                     position.Id);
-                return true;
+                return false;
             }
 
 
@@ -6779,7 +6782,7 @@ namespace cAlgo.Robots
                 return false;
 
             Bars bars = _trailingStructureBars;
-            int strength = TrailingSwingStrength;
+            int strength = GetAdaptiveSwingStrength(position);
 
             // Pivot считается подтверждённым только после strength
             // закрытых свечей справа от него.
@@ -6848,7 +6851,7 @@ namespace cAlgo.Robots
                     continue;
 
                 double buffer =
-                    TrailingSwingBufferPips * Symbol.PipSize;
+                    GetAdaptiveSwingBufferPips(position) * Symbol.PipSize;
 
                 candidateStop = position.TradeType == TradeType.Buy
                     ? bars.LowPrices[candidateIndex] - buffer
