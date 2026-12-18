@@ -6587,6 +6587,51 @@ namespace cAlgo.Robots
             // не используем старый BOS вместо него.
             if (oppositePivotIndex < 0)
                 return false;
+            // Проверяем, что найденный pivot действительно является HL или LH.
+            int previousOppositePivotIndex = -1;
+
+            for (int pivotIndex = oppositePivotIndex - 1;
+                 pivotIndex >= strength;
+                 pivotIndex--)
+            {
+                bool isPreviousOppositePivot =
+                    position.TradeType == TradeType.Buy
+                        ? IsPivotLow(bars, pivotIndex, strength)
+                        : IsPivotHigh(bars, pivotIndex, strength);
+
+                if (!isPreviousOppositePivot)
+                    continue;
+
+                previousOppositePivotIndex = pivotIndex;
+                break;
+            }
+
+            if (previousOppositePivotIndex < 0)
+            {
+                Print(
+                    "BOS ONLY TRAILING SKIPPED | Position={0} | Previous swing not found",
+                    position.Id);
+                return false;
+            }
+
+            bool validHigherLow =
+                position.TradeType == TradeType.Buy &&
+                bars.LowPrices[oppositePivotIndex] >
+                bars.LowPrices[previousOppositePivotIndex];
+
+            bool validLowerHigh =
+                position.TradeType == TradeType.Sell &&
+                bars.HighPrices[oppositePivotIndex] <
+                bars.HighPrices[previousOppositePivotIndex];
+
+            if (!validHigherLow && !validLowerHigh)
+            {
+                Print(
+                    "BOS ONLY TRAILING SKIPPED | Position={0} | Not a valid HL/LH",
+                    position.Id);
+                return false;
+            }
+
 
             // Рассчитываем SL за противоположным свингом.
             candidateStop =
