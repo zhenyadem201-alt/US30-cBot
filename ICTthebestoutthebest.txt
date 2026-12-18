@@ -809,7 +809,6 @@ namespace cAlgo.Robots
             SyncPositionStopLossReferences();
             EnforceMissingStopLossProtection();
             ManageOpenPositions();
-            CancelOtherPendingOrdersWhenPositionIsOpen();
             PrunePendingOrderStates();
 
             ClearRetainedSweepVisualizationWhenFlat();
@@ -826,81 +825,24 @@ namespace cAlgo.Robots
                 return;
 
             Print(
-                "POSITION OPENED | ID: {0} | Checking single-position protection.",
+                "POSITION OPENED | ID: {0} | Independent position management enabled.",
                 openedPosition.Id);
 
-            // Получаем все позиции этого робота на текущем символе.
+            RegisterPositionManagementState(openedPosition);
+
             var matchingPositions = Positions
                 .Where(position =>
                     position.SymbolName == SymbolName &&
                     position.Label == BotLabel)
-                .OrderBy(position => position.EntryTime)
-                .ThenBy(position => position.Id)
                 .ToArray();
 
-            // Сначала регистрируем каждую позицию,
-            // чтобы даже при двойном исполнении не потерять её SL.
             foreach (var position in matchingPositions)
-            {
                 RegisterPositionManagementState(position);
-            }
 
-            // Если брокер исполнил две заявки почти одновременно,
-            // оставляем только самую раннюю позицию.
-            if (matchingPositions.Length > 1)
-            {
-                Position positionToKeep = matchingPositions[0];
-
-                Print(
-                    "DUPLICATE POSITION DETECTED | Keeping ID: {0} | Closing additional positions.",
-                    positionToKeep.Id);
-
-                for (int i = 1; i < matchingPositions.Length; i++)
-                {
-                    Position duplicate = matchingPositions[i];
-
-                    var closeResult = ClosePosition(duplicate);
-
-                    if (closeResult.IsSuccessful)
-                    {
-                        Print(
-                            "DUPLICATE POSITION CLOSED | ID: {0}",
-                            duplicate.Id);
-                    }
-                    else
-                    {
-                        Print(
-                            "!!! CRITICAL: FAILED TO CLOSE DUPLICATE POSITION | ID: {0} | Error: {1}",
-                            duplicate.Id,
-                            closeResult.Error);
-                    }
-                }
-            }
-
-            // После открытия позиции незаполненные сетапы больше не нужны.
-            ClearUnfilledSetupContexts();
-
-            // Отменяем все оставшиеся pending-заявки.
-            foreach (var order in GetMatchingPendingOrders())
-            {
-                var result = CancelPendingOrder(order);
-
-                if (result.IsSuccessful)
-                {
-                    RemovePendingOrderStateAndSave(order.Id);
-
-                    Print(
-                        "FILL PROTECTION: Pending order cancelled. ID: {0}",
-                        order.Id);
-                }
-                else
-                {
-                    Print(
-                        "FILL PROTECTION ERROR | Order: {0} | Error: {1}",
-                        order.Id,
-                        result.Error);
-                }
-            }
+            Print(
+                "MULTI-POSITION MODE | Open positions: {0} | Pending orders retained: {1}",
+                matchingPositions.Length,
+                GetMatchingPendingOrders().Length);
         }
 
         private bool RegisterPositionManagementState(Position position)
@@ -1166,12 +1108,6 @@ namespace cAlgo.Robots
             _lastLtfBarTime = currentLtfTime;
             _diagnosticBars++;
 
-            if (HasOpenPosition())
-            {
-                ClearUnfilledSetupContexts();
-                PrintDiagnosticsIfDue();
-                return;
-            }
 
             UpdateMarketContext(h1Index, h4Index);
 
@@ -1217,11 +1153,7 @@ namespace cAlgo.Robots
 
             foreach (SetupContext context in _activeSetups.ToArray())
             {
-                if (HasOpenPosition())
-                {
-                    ClearUnfilledSetupContexts();
-                    break;
-                }
+
 
                 LoadSetupContext(context);
                 bool removeContext = false;
@@ -1753,9 +1685,6 @@ namespace cAlgo.Robots
 
         private bool CanAcceptAnotherSetup()
         {
-            // Never accept new setups while a position is open.
-            if (HasOpenPosition())
-                return false;
 
             // Count both active setups and already placed pending orders.
             int activeSetups = _activeSetups.Count;
@@ -4080,9 +4009,6 @@ namespace cAlgo.Robots
 
             _lastHtfBarTime = htfTime;
 
-            if (HasOpenPosition())
-                return;
-
             double candleHigh = _htf.HighPrices[htfIndex];
             double candleLow = _htf.LowPrices[htfIndex];
             double candleClose = _htf.ClosePrices[htfIndex];
@@ -5653,12 +5579,6 @@ namespace cAlgo.Robots
                 return;
             }
 
-            if (HasOpenPosition())
-            {
-                Print("ORDER BLOCKED: Existing open position.");
-                ResetSetup(true);
-                return;
-            }
 
             double entry, stopLoss, stopLossPips;
             double requiredMinimumStopLoss, maximumStopLossPips;
@@ -5862,13 +5782,6 @@ namespace cAlgo.Robots
                 return;
             }
 
-            // Never place another order if a position is already open.
-            if (HasOpenPosition())
-            {
-                Print("ORDER REJECTED: Position is already open. Only one position is allowed.");
-                ResetSetup(true);
-                return;
-            }
 
             var result = PlaceLimitOrder(
                 tradeType,
