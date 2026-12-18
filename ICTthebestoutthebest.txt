@@ -185,6 +185,12 @@ namespace cAlgo.Robots
         [Parameter("Adaptive Weak Threshold", DefaultValue = 40, MinValue = 5, MaxValue = 49)]
         public int AdaptiveWeakThreshold { get; set; }
 
+        [Parameter("Adaptive Strong Exit Threshold", DefaultValue = 55, MinValue = 50, MaxValue = 94)]
+        public int AdaptiveStrongExitThreshold { get; set; }
+
+        [Parameter("Adaptive Weak Exit Threshold", DefaultValue = 50, MinValue = 6, MaxValue = 60)]
+        public int AdaptiveWeakExitThreshold { get; set; }
+
         [Parameter("Adaptive State Confirmation Bars", DefaultValue = 2, MinValue = 1, MaxValue = 5)]
         public int AdaptiveStateConfirmationBars { get; set; }
 
@@ -5350,11 +5356,16 @@ namespace cAlgo.Robots
         {
             string value = string.Format(
                 CultureInfo.InvariantCulture,
-                "{0:R}|{1:R}|{2}|{3}",
+                "{0:R}|{1:R}|{2}|{3}|{4}|{5}|{6}|{7}|{8}",
                 state.InitialRiskPips,
                 state.InitialStopLoss,
                 state.BreakEvenCompleted,
-                state.SwingTrailingStarted);
+                state.SwingTrailingStarted,
+                state.LastStrengthAnalysisBarTime.ToString("o", CultureInfo.InvariantCulture),
+                state.LastStrengthScore,
+                state.StrengthState,
+                state.PendingStrengthState,
+                state.PendingStrengthCount);
 
             LocalStorage.SetString(
                 GetPositionStateKey(positionId),
@@ -5383,7 +5394,7 @@ namespace cAlgo.Robots
 
             string[] parts = value.Split('|');
 
-            if (parts.Length != 4)
+            if (parts.Length != 4 && parts.Length != 9)
                 return false;
 
             double initialRisk;
@@ -5461,6 +5472,59 @@ namespace cAlgo.Robots
                 BreakEvenCompleted = breakEvenCompleted,
                 SwingTrailingStarted = trailingStarted
             };
+
+            // Restore adaptive state when available.
+            if (parts.Length == 9)
+            {
+                DateTime lastAnalysisTime;
+                int lastScore;
+                int pendingCount;
+
+                bool validTime = DateTime.TryParse(
+                    parts[4],
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.RoundtripKind,
+                    out lastAnalysisTime);
+
+                bool validScore = int.TryParse(
+                    parts[5],
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out lastScore);
+
+                bool validPendingCount = int.TryParse(
+                    parts[8],
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out pendingCount);
+
+                bool validState =
+                    parts[6] == "WEAK" ||
+                    parts[6] == "NORMAL" ||
+                    parts[6] == "STRONG";
+
+                bool validPendingState =
+                    string.IsNullOrEmpty(parts[7]) ||
+                    parts[7] == "WEAK" ||
+                    parts[7] == "NORMAL" ||
+                    parts[7] == "STRONG";
+
+                if (validTime &&
+                    validScore &&
+                    validPendingCount &&
+                    validState &&
+                    validPendingState &&
+                    lastScore >= -1 &&
+                    lastScore <= 100 &&
+                    pendingCount >= 0)
+                {
+                    state.LastStrengthAnalysisBarTime = lastAnalysisTime;
+                    state.LastStrengthScore = lastScore;
+                    state.StrengthState = parts[6];
+                    state.PendingStrengthState = parts[7];
+                    state.PendingStrengthCount = pendingCount;
+                }
+            }
 
             return true;
         }
@@ -6341,6 +6405,9 @@ namespace cAlgo.Robots
 
             state.LastStrengthAnalysisBarTime = closedBarTime;
 
+            // Persist analysis timestamp immediately.
+            SavePositionManagementState(position.Id, state);
+
             int firstPostEntryBar = -1;
 
             for (int i = 0; i <= lastClosed; i++)
@@ -6367,7 +6434,7 @@ namespace cAlgo.Robots
                 lastClosed - lookback + 1);
 
             // --------------------------------------------------
-            // 1. CURRENT DIRECTIONAL PROGRESS
+            // 1. CURRENT POSITION PROGRESS
             // --------------------------------------------------
 
             double netMovePips = position.TradeType == TradeType.Buy
@@ -6380,11 +6447,20 @@ namespace cAlgo.Robots
 
             // --------------------------------------------------
             // 2. DIRECTIONAL EFFICIENCY
+            // Use the SAME interval for net move and total path.
             // --------------------------------------------------
+
+            double segmentStartPrice = startIndex > 0
+                ? bars.ClosePrices[startIndex - 1]
+                : bars.OpenPrices[startIndex];
+
+            double segmentNetMovePips = position.TradeType == TradeType.Buy
+                ? (bars.ClosePrices[lastClosed] - segmentStartPrice) / Symbol.PipSize
+                : (segmentStartPrice - bars.ClosePrices[lastClosed]) / Symbol.PipSize;
 
             double totalPath = 0.0;
 
-            double previousClose = bars.ClosePrices[startIndex - 1];
+            double previousClose = segmentStartPrice;
 
             for (int i = startIndex; i <= lastClosed; i++)
             {
@@ -6395,8 +6471,8 @@ namespace cAlgo.Robots
             }
 
             double efficiency = totalPath > 0
-                ? Math.Max(0.0, Math.Min(1.0, netMovePips /
-                    Math.Max(totalPath, 0.0001)))
+                ? Math.Max(0.0, Math.Min(1.0,
+                    segmentNetMovePips / Math.Max(totalPath, 0.0001)))
                 : 0.0;
 
             score += efficiency * 20.0;
@@ -6430,6 +6506,7 @@ namespace cAlgo.Robots
 
             // --------------------------------------------------
             // 4. STRUCTURE PROGRESSION
+            // Evaluate HH and HL independently.
             // --------------------------------------------------
 
             List<double> highs = new List<double>();
@@ -6461,26 +6538,43 @@ namespace cAlgo.Robots
                     break;
             }
 
-            bool firstStructureLeg = false;
-            bool secondStructureLeg = false;
+            bool higherHigh = false;
+            bool higherLow = false;
 
-            if (highs.Count >= 2 && lows.Count >= 2)
+            bool lowerLow = false;
+            bool lowerHigh = false;
+
+            if (position.TradeType == TradeType.Buy)
             {
-                if (position.TradeType == TradeType.Buy)
-                {
-                    firstStructureLeg = highs[0] > highs[1];
-                    secondStructureLeg = lows[0] > lows[1];
-                }
-                else
-                {
-                    firstStructureLeg = lows[0] < lows[1];
-                    secondStructureLeg = highs[0] < highs[1];
-                }
+                if (highs.Count >= 2)
+                    higherHigh = highs[0] > highs[1];
+
+                if (lows.Count >= 2)
+                    higherLow = lows[0] > lows[1];
+            }
+            else
+            {
+                if (lows.Count >= 2)
+                    lowerLow = lows[0] < lows[1];
+
+                if (highs.Count >= 2)
+                    lowerHigh = highs[0] < highs[1];
             }
 
-            if (firstStructureLeg && secondStructureLeg)
-                score += 25.0;
-            else if (firstStructureLeg || secondStructureLeg)
+            bool firstStructureLeg =
+                position.TradeType == TradeType.Buy
+                    ? higherHigh
+                    : lowerLow;
+
+            bool secondStructureLeg =
+                position.TradeType == TradeType.Buy
+                    ? higherLow
+                    : lowerHigh;
+
+            if (firstStructureLeg)
+                score += 12.5;
+
+            if (secondStructureLeg)
                 score += 12.5;
 
             // --------------------------------------------------
@@ -6491,7 +6585,6 @@ namespace cAlgo.Robots
 
             int maxFavorableBarIndex = firstPostEntryBar;
 
-            // Scan the entire post-entry history, not just lookback.
             for (int i = firstPostEntryBar; i <= lastClosed; i++)
             {
                 double favorableMove = position.TradeType == TradeType.Buy
@@ -6514,20 +6607,58 @@ namespace cAlgo.Robots
             if (maxFavorablePips > 0)
             {
                 if (givebackRatio <= 0.25)
-                    score += 15.0;
+                    score += 10.0;
                 else if (givebackRatio <= 0.45)
-                    score += 11.0;
+                    score += 7.0;
                 else if (givebackRatio <= 0.65)
-                    score += 6.0;
+                    score += 4.0;
             }
 
             // --------------------------------------------------
-            // 6. TIME EFFICIENCY
+            // 6. RECENT PRICE BEHAVIOR
             // --------------------------------------------------
 
-            int barsSinceExtreme = lastClosed - maxFavorableBarIndex;
+            double recentMaxFavorablePips = 0.0;
 
-            if (maxFavorablePips > 0)
+            int recentExtremeIndex = startIndex;
+
+            for (int i = startIndex; i <= lastClosed; i++)
+            {
+                double favorableMove = position.TradeType == TradeType.Buy
+                    ? (bars.HighPrices[i] - position.EntryPrice) / Symbol.PipSize
+                    : (position.EntryPrice - bars.LowPrices[i]) / Symbol.PipSize;
+
+                if (favorableMove > recentMaxFavorablePips)
+                {
+                    recentMaxFavorablePips = favorableMove;
+                    recentExtremeIndex = i;
+                }
+            }
+
+            double recentGivebackRatio = recentMaxFavorablePips > 0
+                ? (recentMaxFavorablePips - netMovePips) /
+                    recentMaxFavorablePips
+                : 1.0;
+
+            recentGivebackRatio = Math.Max(
+                0.0,
+                Math.Min(1.0, recentGivebackRatio));
+
+            if (recentMaxFavorablePips > 0)
+            {
+                if (recentGivebackRatio <= 0.25)
+                    score += 5.0;
+                else if (recentGivebackRatio <= 0.45)
+                    score += 3.0;
+            }
+
+            // --------------------------------------------------
+            // 7. TIME SINCE RECENT FAVORABLE EXTREME
+            // --------------------------------------------------
+
+            int barsSinceExtreme = lastClosed - recentExtremeIndex;
+
+            if (recentMaxFavorablePips > 0)
             {
                 if (barsSinceExtreme <= 1)
                     score += 10.0;
@@ -6538,7 +6669,7 @@ namespace cAlgo.Robots
             }
 
             // --------------------------------------------------
-            // 7. PROFIT PROGRESS
+            // 8. PROFIT PROGRESS
             // --------------------------------------------------
 
             if (currentRR >= 3.0)
@@ -6558,20 +6689,52 @@ namespace cAlgo.Robots
             state.LastStrengthScore = finalScore;
 
             // --------------------------------------------------
-            // 8. CLASSIFY TRADE
+            // 9. CLASSIFICATION WITH HYSTERESIS
             // --------------------------------------------------
+
+            int strongEnter = AdaptiveStrongThreshold;
+            int weakEnter = AdaptiveWeakThreshold;
+
+            int strongExit = Math.Min(
+                strongEnter - 1,
+                Math.Max(weakEnter + 1, AdaptiveStrongExitThreshold));
+
+            int weakExit = Math.Max(
+                weakEnter + 1,
+                Math.Min(strongEnter - 1, AdaptiveWeakExitThreshold));
 
             string candidateState;
 
-            if (finalScore >= AdaptiveStrongThreshold)
-                candidateState = "STRONG";
-            else if (finalScore <= AdaptiveWeakThreshold)
-                candidateState = "WEAK";
+            if (state.StrengthState == "STRONG")
+            {
+                if (finalScore >= strongExit)
+                    candidateState = "STRONG";
+                else if (finalScore <= weakEnter)
+                    candidateState = "WEAK";
+                else
+                    candidateState = "NORMAL";
+            }
+            else if (state.StrengthState == "WEAK")
+            {
+                if (finalScore <= weakExit)
+                    candidateState = "WEAK";
+                else if (finalScore >= strongEnter)
+                    candidateState = "STRONG";
+                else
+                    candidateState = "NORMAL";
+            }
             else
-                candidateState = "NORMAL";
+            {
+                if (finalScore >= strongEnter)
+                    candidateState = "STRONG";
+                else if (finalScore <= weakEnter)
+                    candidateState = "WEAK";
+                else
+                    candidateState = "NORMAL";
+            }
 
             // --------------------------------------------------
-            // 9. STATE HYSTERESIS
+            // 10. STATE CONFIRMATION
             // --------------------------------------------------
 
             if (candidateState == state.StrengthState)
@@ -6612,8 +6775,11 @@ namespace cAlgo.Robots
                 }
             }
 
+            // Save updated adaptive state.
+            SavePositionManagementState(position.Id, state);
+
             Print(
-                "ADAPTIVE ANALYSIS | Position={0} | Score={1} | State={2} | Candidate={3} | RR={4:F2} | MFE={5:F1} | Giveback={6:P0} | Efficiency={7:P0}",
+                "ADAPTIVE ANALYSIS | Position={0} | Score={1} | State={2} | Candidate={3} | RR={4:F2} | MFE={5:F1} | Giveback={6:P0} | RecentGiveback={7:P0} | Efficiency={8:P0} | BarsSinceExtreme={9}",
                 position.Id,
                 finalScore,
                 state.StrengthState,
@@ -6621,7 +6787,9 @@ namespace cAlgo.Robots
                 currentRR,
                 maxFavorablePips,
                 givebackRatio,
-                efficiency);
+                recentGivebackRatio,
+                efficiency,
+                barsSinceExtreme);
         }
 
         private bool HasPostEntryStructureBreak(Position position)
@@ -6631,7 +6799,7 @@ namespace cAlgo.Robots
 
             Bars structureBars = _trailingStructureBars;
 
-            int strength = TrailingSwingStrength;
+            int strength = GetAdaptiveSwingStrength(position);
             int lastClosed = structureBars.Count - 2;
 
             if (lastClosed <= strength * 2)
@@ -7167,7 +7335,7 @@ namespace cAlgo.Robots
 
             Bars trailingBars = _trailingStructureBars;
 
-            int strength = TrailingSwingStrength;
+            int strength = GetAdaptiveSwingStrength(position);
 
             int lastClosed = trailingBars.Count - 2;
             int lastConfirmedPivot = lastClosed - strength;
@@ -7206,7 +7374,7 @@ namespace cAlgo.Robots
                     if (IsPivotLow(trailingBars, i, strength))
                     {
                         candidateStop = trailingBars.LowPrices[i]
-                            - TrailingSwingBufferPips * Symbol.PipSize;
+                            - GetAdaptiveSwingBufferPips(position) * Symbol.PipSize;
 
                         selectedPivotIndex = i;
                         break;
