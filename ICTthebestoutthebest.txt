@@ -6512,7 +6512,7 @@ namespace cAlgo.Robots
             List<double> highs = new List<double>();
             List<double> lows = new List<double>();
 
-            int strength = GetAdaptiveSwingStrength(position);
+            int strength = TrailingSwingStrength;
 
             int lastConfirmedPivot = lastClosed - strength;
 
