@@ -6283,11 +6283,6 @@ namespace cAlgo.Robots
             if (state.InitialRiskPips <= 0)
                 return;
 
-            if (EnableAdaptiveSwingTrailing && state != null)
-            {
-                AnalyzeAdaptiveTradeStrength(position, state);
-            }
-
             double currentPrice = position.TradeType == TradeType.Buy
                 ? Symbol.Bid
                 : Symbol.Ask;
@@ -6304,6 +6299,13 @@ namespace cAlgo.Robots
                 TryMoveToBreakEven(position, state);
             }
 
+            // Сначала обновляем оценку силы движения.
+            if (EnableAdaptiveSwingTrailing && state != null)
+            {
+                AnalyzeAdaptiveTradeStrength(position, state);
+            }
+
+            // Затем применяем trailing с актуальными настройками.
             if (EnableSwingTrailing && state != null)
             {
                 // Режим BOS_ONLY:
