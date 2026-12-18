@@ -6283,6 +6283,11 @@ namespace cAlgo.Robots
             if (state.InitialRiskPips <= 0)
                 return;
 
+            if (EnableAdaptiveSwingTrailing && state != null)
+            {
+                AnalyzeAdaptiveTradeStrength(position, state);
+            }
+
             double currentPrice = position.TradeType == TradeType.Buy
                 ? Symbol.Bid
                 : Symbol.Ask;
@@ -6375,10 +6380,6 @@ namespace cAlgo.Robots
                     }
                 }
             }
-                    if (EnableAdaptiveSwingTrailing)
-                    {
-                        AnalyzeAdaptiveTradeStrength(position, state);
-                    }
         }
 
         // BREAK EVEN
@@ -6466,7 +6467,7 @@ namespace cAlgo.Robots
 
             Bars structureBars = _trailingStructureBars;
 
-            int strength = TrailingSwingStrength;
+            int strength = GetAdaptiveSwingStrength(position);
             int lastClosed = structureBars.Count - 2;
 
             if (lastClosed <= strength * 2)
