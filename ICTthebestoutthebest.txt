@@ -6592,7 +6592,7 @@ namespace cAlgo.Robots
             // Если у последнего BOS нет подходящего свинга,
             // не используем старый BOS вместо него.
             if (oppositePivotIndex < 0)
-                return false;
+                return true;
             // Проверяем, что найденный pivot действительно является HL или LH.
             int previousOppositePivotIndex = -1;
 
@@ -6615,9 +6615,9 @@ namespace cAlgo.Robots
             if (previousOppositePivotIndex < 0)
             {
                 Print(
-                    "BOS ONLY TRAILING SKIPPED | Position={0} | Previous swing not found",
+                    "BOS ONLY TRAILING WAITING | Position={0} | Previous swing not found",
                     position.Id);
-                return false;
+                return true;
             }
 
             bool validHigherLow =
@@ -6633,9 +6633,9 @@ namespace cAlgo.Robots
             if (!validHigherLow && !validLowerHigh)
             {
                 Print(
-                    "BOS ONLY TRAILING SKIPPED | Position={0} | Not a valid HL/LH",
+                    "BOS ONLY TRAILING WAITING | Position={0} | Not a valid HL/LH",
                     position.Id);
-                return false;
+                return true;
             }
 
 
