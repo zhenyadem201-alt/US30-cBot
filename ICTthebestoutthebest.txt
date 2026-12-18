@@ -6357,22 +6357,34 @@ namespace cAlgo.Robots
                                 TrailingStructureTimeframe);
                         }
 
-                        // Фиксируем BOS, чтобы повторно не обрабатывать его.
-                        state.LastTrailingBosBreakTime = bosBreakTime;
-                        SavePositionManagementState(position.Id, state);
-
-                        Print(
-                            "BOS ONLY | NEW BOS PROCESSED | Position={0} | BOS Time={1}",
-                            position.Id,
-                            bosBreakTime);
-
-                        // Перемещаем SL только если найден подтверждённый HL/LH.
-                        if (bosPivotIndex >= 0 && !double.IsNaN(bosStopPrice))
+                        // Не отмечаем BOS обработанным заранее.
+                        // Сначала проверяем, удалось ли обработать новый SL.
+                        if (bosPivotIndex >= 0 &&
+                            !double.IsNaN(bosStopPrice) &&
+                            !double.IsInfinity(bosStopPrice))
                         {
-                            TryMoveStopToStructureHLorLH(
+                            bool stopHandled = TryMoveStopToStructureHLorLH(
                                 position,
                                 bosPivotIndex,
                                 bosStopPrice);
+
+                            if (stopHandled)
+                            {
+                                state.LastTrailingBosBreakTime = bosBreakTime;
+                                SavePositionManagementState(position.Id, state);
+
+                                Print(
+                                    "BOS ONLY | BOS PROCESSED | Position={0} | BOS Time={1}",
+                                    position.Id,
+                                    bosBreakTime);
+                            }
+                            else
+                            {
+                                Print(
+                                    "BOS ONLY | RETRY PENDING | Position={0} | BOS Time={1}",
+                                    position.Id,
+                                    bosBreakTime);
+                            }
                         }
                     }
                 }
@@ -6940,13 +6952,20 @@ namespace cAlgo.Robots
             return false;
         }
 
-        private void TryMoveStopToStructureHLorLH(
+        private bool TryMoveStopToStructureHLorLH(
             Position position,
             int pivotIndex,
             double candidateStop)
         {
-            if (_trailingStructureBars == null || pivotIndex < 0)
-                return;
+            if (position == null ||
+                _trailingStructureBars == null ||
+                pivotIndex < 0 ||
+                pivotIndex >= _trailingStructureBars.Count ||
+                double.IsNaN(candidateStop) ||
+                double.IsInfinity(candidateStop))
+            {
+                return false;
+            }
 
             double currentPrice = position.TradeType == TradeType.Buy
                 ? Symbol.Bid
@@ -6955,24 +6974,30 @@ namespace cAlgo.Robots
             if (position.TradeType == TradeType.Buy)
             {
                 // SL должен оставаться ниже текущей цены.
+                // Если пока слишком близко к рынку — попробуем позже.
                 if (candidateStop >= currentPrice - Symbol.TickSize)
-                    return;
+                    return false;
 
-                // Никогда не опускаем уже установленный SL.
+                // Текущий SL уже лучше или равен новому уровню.
+                // Этот BOS можно считать обработанным.
                 if (position.StopLoss.HasValue &&
                     candidateStop <= position.StopLoss.Value)
-                    return;
+                {
+                    return true;
+                }
             }
             else
             {
                 // SL должен оставаться выше текущей цены.
                 if (candidateStop <= currentPrice + Symbol.TickSize)
-                    return;
+                    return false;
 
-                // Никогда не поднимаем уже установленный SL.
+                // Текущий SL уже лучше или равен новому уровню.
                 if (position.StopLoss.HasValue &&
                     candidateStop >= position.StopLoss.Value)
-                    return;
+                {
+                    return true;
+                }
             }
 
             var result = ModifyPosition(
@@ -6989,7 +7014,8 @@ namespace cAlgo.Robots
                     candidateStop,
                     result.Error);
 
-                return;
+                // BOS не фиксируем — будет повторная попытка.
+                return false;
             }
 
             Print(
@@ -6999,6 +7025,8 @@ namespace cAlgo.Robots
                 TrailingStructureTimeframe,
                 _trailingStructureBars.OpenTimes[pivotIndex],
                 candidateStop);
+
+            return true;
         }
 
         // SWING TRAILING STOP
