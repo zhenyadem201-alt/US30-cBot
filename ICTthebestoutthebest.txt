@@ -6217,10 +6217,14 @@ namespace cAlgo.Robots
                                 TrailingStructureTimeframe);
                         }
 
-                        TryMoveStopToStructureHLorLH(
-                            position,
-                            bosPivotIndex,
-                            bosStopPrice);
+                        // Перемещаем SL только если найден подтверждённый HL/LH.
+                        if (bosPivotIndex >= 0 && !double.IsNaN(bosStopPrice))
+                        {
+                            TryMoveStopToStructureHLorLH(
+                                position,
+                                bosPivotIndex,
+                                bosStopPrice);
+                        }
                     }
                 }
                 else
@@ -6553,18 +6557,20 @@ namespace cAlgo.Robots
             if (latestBosBreakIndex < 0)
                 return false;
 
-            // Теперь ищем последний противоположный свинг
-            // между пробитым структурным pivot и свечой BOS.
-            //
-            // BUY: последний Swing Low после пробитого Swing High.
-            // SELL: последний Swing High после пробитого Swing Low.
-            //
-            // Здесь TrailingSwingLookback НЕ ограничивает поиск.
-
             int oppositePivotIndex = -1;
 
+            // Ищем последний подтверждённый противоположный свинг
+            // после входа и до свечи BOS.
+            //
+            // BUY: последний Swing Low (кандидат на HL).
+            // SELL: последний Swing High (кандидат на LH).
+            //
+            // Свинг может находиться как до пробитого pivot,
+            // так и после него. Главное — он должен быть до BOS
+            // и подтверждён к моменту BOS.
+
             for (int pivotIndex = latestPossiblePivotForBos;
-                 pivotIndex > latestBreakPivotIndex;
+                 pivotIndex >= strength;
                  pivotIndex--)
             {
                 // Свинг должен сформироваться после открытия позиции.
