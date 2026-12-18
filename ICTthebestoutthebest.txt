@@ -553,6 +553,8 @@ namespace cAlgo.Robots
             // Adaptive trailing state
             public DateTime AdaptiveActivationBarTime = DateTime.MinValue;
             public DateTime LastStrengthAnalysisBarTime = DateTime.MinValue;
+            // BOS_ONLY: последний BOS, по которому уже обработан Stop Loss.
+            public DateTime LastTrailingBosBreakTime = DateTime.MinValue;
 
             public int LastStrengthScore = -1;
 
@@ -5403,7 +5405,7 @@ namespace cAlgo.Robots
         {
             string value = string.Format(
                 CultureInfo.InvariantCulture,
-                "{0:R}|{1:R}|{2}|{3}|{4}|{5}|{6}|{7}|{8}|{9}",
+                "{0:R}|{1:R}|{2}|{3}|{4}|{5}|{6}|{7}|{8}|{9}|{10}",
                 state.InitialRiskPips,
                 state.InitialStopLoss,
                 state.BreakEvenCompleted,
@@ -5413,7 +5415,8 @@ namespace cAlgo.Robots
                 state.StrengthState,
                 state.PendingStrengthState,
                 state.PendingStrengthCount,
-                state.AdaptiveActivationBarTime.ToString("o", CultureInfo.InvariantCulture));
+                state.AdaptiveActivationBarTime.ToString("o", CultureInfo.InvariantCulture),
+                state.LastTrailingBosBreakTime.ToString("o", CultureInfo.InvariantCulture));
 
             LocalStorage.SetString(
                 GetPositionStateKey(positionId),
@@ -5444,7 +5447,8 @@ namespace cAlgo.Robots
 
             if (parts.Length != 4 &&
                 parts.Length != 9 &&
-                parts.Length != 10)
+                parts.Length != 10 &&
+                parts.Length != 11)
                 return false;
 
             double initialRisk;
@@ -5574,7 +5578,7 @@ namespace cAlgo.Robots
                     state.PendingStrengthState = parts[7];
                     state.PendingStrengthCount = pendingCount;
 
-                    if (parts.Length == 10)
+                    if (parts.Length >= 10)
                     {
                         DateTime activationTime;
 
@@ -5585,6 +5589,20 @@ namespace cAlgo.Robots
                             out activationTime))
                         {
                             state.AdaptiveActivationBarTime = activationTime;
+                        }
+
+                        if (parts.Length == 11)
+                        {
+                            DateTime lastBosTime;
+
+                            if (DateTime.TryParse(
+                                parts[10],
+                                CultureInfo.InvariantCulture,
+                                DateTimeStyles.RoundtripKind,
+                                out lastBosTime))
+                            {
+                                state.LastTrailingBosBreakTime = lastBosTime;
+                            }
                         }
                     }
                     else if (state.SwingTrailingStarted)
@@ -6303,11 +6321,14 @@ namespace cAlgo.Robots
                 {
                     int bosPivotIndex = -1;
                     double bosStopPrice = double.NaN;
+                    DateTime bosBreakTime = DateTime.MinValue;
 
                     if (TryGetLatestPostEntryBOSStop(
                         position,
                         out bosPivotIndex,
-                        out bosStopPrice))
+                        out bosStopPrice,
+                        out bosBreakTime) &&
+                        bosBreakTime > state.LastTrailingBosBreakTime)
                     {
                         if (!state.SwingTrailingStarted)
                         {
@@ -6335,6 +6356,15 @@ namespace cAlgo.Robots
                                 position.Id,
                                 TrailingStructureTimeframe);
                         }
+
+                        // Фиксируем BOS, чтобы повторно не обрабатывать его.
+                        state.LastTrailingBosBreakTime = bosBreakTime;
+                        SavePositionManagementState(position.Id, state);
+
+                        Print(
+                            "BOS ONLY | NEW BOS PROCESSED | Position={0} | BOS Time={1}",
+                            position.Id,
+                            bosBreakTime);
 
                         // Перемещаем SL только если найден подтверждённый HL/LH.
                         if (bosPivotIndex >= 0 && !double.IsNaN(bosStopPrice))
@@ -6600,10 +6630,12 @@ namespace cAlgo.Robots
         private bool TryGetLatestPostEntryBOSStop(
             Position position,
             out int selectedPivotIndex,
-            out double candidateStop)
+            out double candidateStop,
+            out DateTime selectedBosBreakTime)
         {
             selectedPivotIndex = -1;
             candidateStop = double.NaN;
+            selectedBosBreakTime = DateTime.MinValue;
 
             if (_trailingStructureBars == null)
                 return false;
@@ -6697,6 +6729,9 @@ namespace cAlgo.Robots
             // Если BOS после входа не найден — SL не перемещаем.
             if (latestBosBreakIndex < 0)
                 return false;
+
+            selectedBosBreakTime =
+                bars.OpenTimes[latestBosBreakIndex];
 
             int oppositePivotIndex = -1;
 
