@@ -153,7 +153,7 @@ namespace cAlgo.Robots
             DefaultValue = LiquidityTimeframeChoice.M15)]
         public LiquidityTimeframeChoice TrailingStructureTimeframe { get; set; }
 
-        [Parameter("Trailing Swing Lookback", DefaultValue = 12, MinValue = 3)]
+        [Parameter("Trailing Swing Lookback", DefaultValue = 20, MinValue = 3)]
         public int TrailingSwingLookback { get; set; }
 
         [Parameter("Trailing Swing Strength",
@@ -174,38 +174,11 @@ namespace cAlgo.Robots
         [Parameter("Enable Adaptive Swing Trailing", DefaultValue = true)]
         public bool EnableAdaptiveSwingTrailing { get; set; }
 
-        [Parameter("Adaptive Analysis Lookback", DefaultValue = 8, MinValue = 4, MaxValue = 30)]
-        public int AdaptiveAnalysisLookback { get; set; }
+        [Parameter("Adaptive Minimum Buffer (Pips)", DefaultValue = 5, MinValue = 1)]
+        public double AdaptiveMinimumBufferPips { get; set; }
 
-        [Parameter("Adaptive Initial Evaluation Bars", DefaultValue = 4, MinValue = 2, MaxValue = 20)]
-        public int AdaptiveInitialEvaluationBars { get; set; }
-
-        [Parameter("Adaptive Strong Threshold", DefaultValue = 65, MinValue = 51, MaxValue = 95)]
-        public int AdaptiveStrongThreshold { get; set; }
-
-        [Parameter("Adaptive Weak Threshold", DefaultValue = 40, MinValue = 5, MaxValue = 49)]
-        public int AdaptiveWeakThreshold { get; set; }
-
-        [Parameter("Adaptive Strong Exit Threshold", DefaultValue = 55, MinValue = 50, MaxValue = 94)]
-        public int AdaptiveStrongExitThreshold { get; set; }
-
-        [Parameter("Adaptive Weak Exit Threshold", DefaultValue = 50, MinValue = 6, MaxValue = 60)]
-        public int AdaptiveWeakExitThreshold { get; set; }
-
-        [Parameter("Adaptive State Confirmation Bars", DefaultValue = 2, MinValue = 1, MaxValue = 5)]
-        public int AdaptiveStateConfirmationBars { get; set; }
-
-        [Parameter("Adaptive Weak Swing Strength Adjustment", DefaultValue = 1, MinValue = 0, MaxValue = 3)]
-        public int AdaptiveWeakStrengthAdjustment { get; set; }
-
-        [Parameter("Adaptive Strong Swing Strength Adjustment", DefaultValue = 1, MinValue = 0, MaxValue = 3)]
-        public int AdaptiveStrongStrengthAdjustment { get; set; }
-
-        [Parameter("Adaptive Weak Buffer Multiplier", DefaultValue = 0.5, MinValue = 0.1, MaxValue = 1.0)]
-        public double AdaptiveWeakBufferMultiplier { get; set; }
-
-        [Parameter("Adaptive Strong Buffer Multiplier", DefaultValue = 1.5, MinValue = 1.0, MaxValue = 3.0)]
-        public double AdaptiveStrongBufferMultiplier { get; set; }
+        [Parameter("Adaptive Maximum Buffer (Pips)", DefaultValue = 20, MinValue = 2)]
+        public double AdaptiveMaximumBufferPips { get; set; }
 
         [Parameter("Liquidity Search Timeframe", DefaultValue = LiquidityTimeframeChoice.M15)]
         public LiquidityTimeframeChoice LiquiditySearchTimeframe { get; set; }
@@ -577,15 +550,15 @@ namespace cAlgo.Robots
             public bool BreakEvenCompleted;
             public bool SwingTrailingStarted;
 
-            // Adaptive trade analysis
+            // Adaptive trailing state
+            public DateTime AdaptiveActivationBarTime = DateTime.MinValue;
             public DateTime LastStrengthAnalysisBarTime = DateTime.MinValue;
 
             public int LastStrengthScore = -1;
 
+            // Legacy fields retained for storage compatibility
             public string StrengthState = "NORMAL";
-
             public string PendingStrengthState = "";
-
             public int PendingStrengthCount;
         }
 
@@ -5430,7 +5403,7 @@ namespace cAlgo.Robots
         {
             string value = string.Format(
                 CultureInfo.InvariantCulture,
-                "{0:R}|{1:R}|{2}|{3}|{4}|{5}|{6}|{7}|{8}",
+                "{0:R}|{1:R}|{2}|{3}|{4}|{5}|{6}|{7}|{8}|{9}",
                 state.InitialRiskPips,
                 state.InitialStopLoss,
                 state.BreakEvenCompleted,
@@ -5439,7 +5412,8 @@ namespace cAlgo.Robots
                 state.LastStrengthScore,
                 state.StrengthState,
                 state.PendingStrengthState,
-                state.PendingStrengthCount);
+                state.PendingStrengthCount,
+                state.AdaptiveActivationBarTime.ToString("o", CultureInfo.InvariantCulture));
 
             LocalStorage.SetString(
                 GetPositionStateKey(positionId),
@@ -5468,7 +5442,9 @@ namespace cAlgo.Robots
 
             string[] parts = value.Split('|');
 
-            if (parts.Length != 4 && parts.Length != 9)
+            if (parts.Length != 4 &&
+                parts.Length != 9 &&
+                parts.Length != 10)
                 return false;
 
             double initialRisk;
@@ -5548,7 +5524,7 @@ namespace cAlgo.Robots
             };
 
             // Restore adaptive state when available.
-            if (parts.Length == 9)
+            if (parts.Length >= 9)
             {
                 DateTime lastAnalysisTime;
                 int lastScore;
@@ -5597,6 +5573,26 @@ namespace cAlgo.Robots
                     state.StrengthState = parts[6];
                     state.PendingStrengthState = parts[7];
                     state.PendingStrengthCount = pendingCount;
+
+                    if (parts.Length == 10)
+                    {
+                        DateTime activationTime;
+
+                        if (DateTime.TryParse(
+                            parts[9],
+                            CultureInfo.InvariantCulture,
+                            DateTimeStyles.RoundtripKind,
+                            out activationTime))
+                        {
+                            state.AdaptiveActivationBarTime = activationTime;
+                        }
+                    }
+                    else if (state.SwingTrailingStarted)
+                    {
+                        // Migration from the previous 9-field storage format.
+                        state.AdaptiveActivationBarTime = lastAnalysisTime;
+                        state.LastStrengthScore = -1;
+                    }
                 }
             }
 
@@ -6299,13 +6295,6 @@ namespace cAlgo.Robots
                 TryMoveToBreakEven(position, state);
             }
 
-            // Сначала обновляем оценку силы движения.
-            if (EnableAdaptiveSwingTrailing && state != null)
-            {
-                AnalyzeAdaptiveTradeStrength(position, state);
-            }
-
-            // Затем применяем trailing с актуальными настройками.
             if (EnableSwingTrailing && state != null)
             {
                 // Режим BOS_ONLY:
@@ -6323,6 +6312,22 @@ namespace cAlgo.Robots
                         if (!state.SwingTrailingStarted)
                         {
                             state.SwingTrailingStarted = true;
+
+                            if (EnableAdaptiveSwingTrailing)
+                            {
+                                state.AdaptiveActivationBarTime =
+                                    _trailingStructureBars != null &&
+                                    _trailingStructureBars.Count >= 2
+                                        ? _trailingStructureBars.OpenTimes[
+                                            _trailingStructureBars.Count - 2]
+                                        : Server.Time;
+
+                                state.LastStrengthAnalysisBarTime =
+                                    state.AdaptiveActivationBarTime;
+
+                                state.LastStrengthScore = -1;
+                            }
+
                             SavePositionManagementState(position.Id, state);
 
                             Print(
@@ -6364,6 +6369,22 @@ namespace cAlgo.Robots
                     if (!state.SwingTrailingStarted && activationAllowed)
                     {
                         state.SwingTrailingStarted = true;
+
+                        if (EnableAdaptiveSwingTrailing)
+                        {
+                            state.AdaptiveActivationBarTime =
+                                _trailingStructureBars != null &&
+                                _trailingStructureBars.Count >= 2
+                                    ? _trailingStructureBars.OpenTimes[
+                                        _trailingStructureBars.Count - 2]
+                                    : Server.Time;
+
+                            state.LastStrengthAnalysisBarTime =
+                                state.AdaptiveActivationBarTime;
+
+                            state.LastStrengthScore = -1;
+                        }
+
                         SavePositionManagementState(position.Id, state);
 
                         Print(
@@ -6381,6 +6402,12 @@ namespace cAlgo.Robots
                             hlLhStopPrice);
                     }
                 }
+            }
+
+            if (EnableAdaptiveSwingTrailing &&
+                state.SwingTrailingStarted)
+            {
+                AnalyzeAdaptiveTradeStrength(position, state);
             }
         }
 
@@ -7074,7 +7101,8 @@ namespace cAlgo.Robots
             if (_trailingStructureBars == null ||
                 position == null ||
                 state == null ||
-                state.InitialRiskPips <= 0 ||
+                !state.SwingTrailingStarted ||
+                state.AdaptiveActivationBarTime == DateTime.MinValue ||
                 Symbol.PipSize <= 0)
                 return;
 
@@ -7087,397 +7115,171 @@ namespace cAlgo.Robots
 
             DateTime closedBarTime = bars.OpenTimes[lastClosed];
 
-            // Analyze each closed bar only once.
             if (closedBarTime <= state.LastStrengthAnalysisBarTime)
                 return;
 
             state.LastStrengthAnalysisBarTime = closedBarTime;
 
-            // Persist analysis timestamp immediately.
-            SavePositionManagementState(position.Id, state);
-
-            int firstPostEntryBar = -1;
+            int activationIndex = -1;
 
             for (int i = 0; i <= lastClosed; i++)
             {
-                if (bars.OpenTimes[i] > position.EntryTime)
+                if (bars.OpenTimes[i] >= state.AdaptiveActivationBarTime)
                 {
-                    firstPostEntryBar = i;
+                    activationIndex = i;
                     break;
                 }
             }
 
-            if (firstPostEntryBar < 0)
+            if (activationIndex < 0 || activationIndex >= lastClosed)
+            {
+                SavePositionManagementState(position.Id, state);
                 return;
-
-            int availableBars = lastClosed - firstPostEntryBar + 1;
-
-            if (availableBars < AdaptiveInitialEvaluationBars)
-                return;
-
-            int lookback = Math.Max(4, AdaptiveAnalysisLookback);
+            }
 
             int startIndex = Math.Max(
-                firstPostEntryBar,
-                lastClosed - lookback + 1);
+                activationIndex + 1,
+                lastClosed - 11);
 
-            // --------------------------------------------------
-            // 1. CURRENT POSITION PROGRESS
-            // --------------------------------------------------
+            int count = lastClosed - startIndex + 1;
 
-            double netMovePips = position.TradeType == TradeType.Buy
-                ? (bars.ClosePrices[lastClosed] - position.EntryPrice) / Symbol.PipSize
-                : (position.EntryPrice - bars.ClosePrices[lastClosed]) / Symbol.PipSize;
+            if (count < 1)
+            {
+                SavePositionManagementState(position.Id, state);
+                return;
+            }
 
-            double currentRR = netMovePips / state.InitialRiskPips;
+            double favorableBody = 0;
+            double totalBody = 0;
+            double totalPath = 0;
 
-            double score = 0.0;
+            double previousClose = bars.ClosePrices[startIndex - 1];
 
-            // --------------------------------------------------
-            // 2. DIRECTIONAL EFFICIENCY
-            // Use the SAME interval for net move and total path.
-            // --------------------------------------------------
-
-            double segmentStartPrice = startIndex > 0
-                ? bars.ClosePrices[startIndex - 1]
-                : bars.OpenPrices[startIndex];
-
-            double segmentNetMovePips = position.TradeType == TradeType.Buy
-                ? (bars.ClosePrices[lastClosed] - segmentStartPrice) / Symbol.PipSize
-                : (segmentStartPrice - bars.ClosePrices[lastClosed]) / Symbol.PipSize;
-
-            double totalPath = 0.0;
-
-            double previousClose = segmentStartPrice;
+            double segmentNet = position.TradeType == TradeType.Buy
+                ? bars.ClosePrices[lastClosed] - previousClose
+                : previousClose - bars.ClosePrices[lastClosed];
 
             for (int i = startIndex; i <= lastClosed; i++)
             {
+                double body =
+                    bars.ClosePrices[i] - bars.OpenPrices[i];
+
+                totalBody += Math.Abs(body);
+
+                favorableBody += position.TradeType == TradeType.Buy
+                    ? Math.Max(0, body)
+                    : Math.Max(0, -body);
+
                 totalPath += Math.Abs(
-                    bars.ClosePrices[i] - previousClose) / Symbol.PipSize;
+                    bars.ClosePrices[i] - previousClose);
 
                 previousClose = bars.ClosePrices[i];
             }
 
             double efficiency = totalPath > 0
-                ? Math.Max(0.0, Math.Min(1.0,
-                    segmentNetMovePips / Math.Max(totalPath, 0.0001)))
-                : 0.0;
-
-            score += efficiency * 20.0;
-
-            // --------------------------------------------------
-            // 3. FAVORABLE CANDLE BODY RATIO
-            // --------------------------------------------------
-
-            double favorableBody = 0.0;
-            double totalBody = 0.0;
-
-            for (int i = startIndex; i <= lastClosed; i++)
-            {
-                double body = bars.ClosePrices[i] - bars.OpenPrices[i];
-
-                totalBody += Math.Abs(body);
-
-                if (position.TradeType == TradeType.Buy)
-                    favorableBody += Math.Max(0.0, body);
-                else
-                    favorableBody += Math.Max(0.0, -body);
-            }
+                ? Math.Max(0, Math.Min(1, segmentNet / totalPath))
+                : 0;
 
             double bodyRatio = totalBody > 0
-                ? favorableBody / totalBody
-                : 0.0;
+                ? Math.Max(0, Math.Min(1, favorableBody / totalBody))
+                : 0;
 
-            bodyRatio = Math.Max(0.0, Math.Min(1.0, bodyRatio));
+            // Directional efficiency: 35 points.
+            double score = efficiency * 35.0;
 
-            score += bodyRatio * 15.0;
+            // Favorable candle bodies: 20 points.
+            score += bodyRatio * 20.0;
 
-            // --------------------------------------------------
-            // 4. STRUCTURE PROGRESSION
-            // Evaluate HH and HL independently.
-            // --------------------------------------------------
+            // Structural progression: 25 points.
+            int strength = TrailingSwingStrength;
 
             List<double> highs = new List<double>();
             List<double> lows = new List<double>();
 
-            int strength = TrailingSwingStrength;
-
-            int lastConfirmedPivot = lastClosed - strength;
-
             int firstPivot = Math.Max(
-                firstPostEntryBar + strength,
+                activationIndex + strength,
                 strength);
 
-            for (int i = lastConfirmedPivot; i >= firstPivot; i--)
+            int lastPivot = lastClosed - strength;
+
+            for (int i = lastPivot; i >= firstPivot; i--)
             {
                 if (highs.Count < 2 &&
                     IsPivotHigh(bars, i, strength))
-                {
                     highs.Add(bars.HighPrices[i]);
-                }
 
                 if (lows.Count < 2 &&
                     IsPivotLow(bars, i, strength))
-                {
                     lows.Add(bars.LowPrices[i]);
-                }
 
                 if (highs.Count >= 2 && lows.Count >= 2)
                     break;
             }
 
-            bool higherHigh = false;
-            bool higherLow = false;
-
-            bool lowerLow = false;
-            bool lowerHigh = false;
+            bool firstLeg = false;
+            bool secondLeg = false;
 
             if (position.TradeType == TradeType.Buy)
             {
-                if (highs.Count >= 2)
-                    higherHigh = highs[0] > highs[1];
+                firstLeg = highs.Count >= 2 &&
+                    highs[0] > highs[1];
 
-                if (lows.Count >= 2)
-                    higherLow = lows[0] > lows[1];
+                secondLeg = lows.Count >= 2 &&
+                    lows[0] > lows[1];
             }
             else
             {
-                if (lows.Count >= 2)
-                    lowerLow = lows[0] < lows[1];
+                firstLeg = lows.Count >= 2 &&
+                    lows[0] < lows[1];
 
-                if (highs.Count >= 2)
-                    lowerHigh = highs[0] < highs[1];
+                secondLeg = highs.Count >= 2 &&
+                    highs[0] < highs[1];
             }
 
-            bool firstStructureLeg =
-                position.TradeType == TradeType.Buy
-                    ? higherHigh
-                    : lowerLow;
-
-            bool secondStructureLeg =
-                position.TradeType == TradeType.Buy
-                    ? higherLow
-                    : lowerHigh;
-
-            if (firstStructureLeg)
+            if (firstLeg)
                 score += 12.5;
 
-            if (secondStructureLeg)
+            if (secondLeg)
                 score += 12.5;
 
-            // --------------------------------------------------
-            // 5. MAXIMUM FAVORABLE EXCURSION
-            // --------------------------------------------------
+            // Giveback: 20 points.
+            double maxFavorable = 0;
 
-            double maxFavorablePips = 0.0;
-
-            int maxFavorableBarIndex = firstPostEntryBar;
-
-            for (int i = firstPostEntryBar; i <= lastClosed; i++)
+            for (int i = activationIndex; i <= lastClosed; i++)
             {
-                double favorableMove = position.TradeType == TradeType.Buy
+                double favorable = position.TradeType == TradeType.Buy
                     ? (bars.HighPrices[i] - position.EntryPrice) / Symbol.PipSize
                     : (position.EntryPrice - bars.LowPrices[i]) / Symbol.PipSize;
 
-                if (favorableMove > maxFavorablePips)
-                {
-                    maxFavorablePips = favorableMove;
-                    maxFavorableBarIndex = i;
-                }
+                if (favorable > maxFavorable)
+                    maxFavorable = favorable;
             }
 
-            double givebackRatio = maxFavorablePips > 0
-                ? (maxFavorablePips - netMovePips) / maxFavorablePips
-                : 1.0;
+            double currentFavorable = position.TradeType == TradeType.Buy
+                ? (bars.ClosePrices[lastClosed] - position.EntryPrice) / Symbol.PipSize
+                : (position.EntryPrice - bars.ClosePrices[lastClosed]) / Symbol.PipSize;
 
-            givebackRatio = Math.Max(0.0, Math.Min(1.0, givebackRatio));
+            double giveback = maxFavorable > 0
+                ? Math.Max(0, Math.Min(1,
+                    (maxFavorable - currentFavorable) / maxFavorable))
+                : 1;
 
-            if (maxFavorablePips > 0)
-            {
-                if (givebackRatio <= 0.25)
-                    score += 10.0;
-                else if (givebackRatio <= 0.45)
-                    score += 7.0;
-                else if (givebackRatio <= 0.65)
-                    score += 4.0;
-            }
+            score += (1.0 - giveback) * 20.0;
 
-            // --------------------------------------------------
-            // 6. RECENT PRICE BEHAVIOR
-            // --------------------------------------------------
+            state.LastStrengthScore = (int)Math.Round(
+                Math.Max(0, Math.Min(100, score)));
 
-            double recentMaxFavorablePips = 0.0;
-
-            int recentExtremeIndex = startIndex;
-
-            for (int i = startIndex; i <= lastClosed; i++)
-            {
-                double favorableMove = position.TradeType == TradeType.Buy
-                    ? (bars.HighPrices[i] - position.EntryPrice) / Symbol.PipSize
-                    : (position.EntryPrice - bars.LowPrices[i]) / Symbol.PipSize;
-
-                if (favorableMove > recentMaxFavorablePips)
-                {
-                    recentMaxFavorablePips = favorableMove;
-                    recentExtremeIndex = i;
-                }
-            }
-
-            double recentGivebackRatio = recentMaxFavorablePips > 0
-                ? (recentMaxFavorablePips - netMovePips) /
-                    recentMaxFavorablePips
-                : 1.0;
-
-            recentGivebackRatio = Math.Max(
-                0.0,
-                Math.Min(1.0, recentGivebackRatio));
-
-            if (recentMaxFavorablePips > 0)
-            {
-                if (recentGivebackRatio <= 0.25)
-                    score += 5.0;
-                else if (recentGivebackRatio <= 0.45)
-                    score += 3.0;
-            }
-
-            // --------------------------------------------------
-            // 7. TIME SINCE RECENT FAVORABLE EXTREME
-            // --------------------------------------------------
-
-            int barsSinceExtreme = lastClosed - recentExtremeIndex;
-
-            if (recentMaxFavorablePips > 0)
-            {
-                if (barsSinceExtreme <= 1)
-                    score += 10.0;
-                else if (barsSinceExtreme <= 2)
-                    score += 7.0;
-                else if (barsSinceExtreme <= 4)
-                    score += 3.0;
-            }
-
-            // --------------------------------------------------
-            // 8. PROFIT PROGRESS
-            // --------------------------------------------------
-
-            if (currentRR >= 3.0)
-                score += 15.0;
-            else if (currentRR >= 2.0)
-                score += 13.0;
-            else if (currentRR >= 1.0)
-                score += 10.0;
-            else if (currentRR >= 0.5)
-                score += 7.0;
-            else if (currentRR >= 0.25)
-                score += 4.0;
-
-            int finalScore = (int)Math.Round(
-                Math.Max(0.0, Math.Min(100.0, score)));
-
-            state.LastStrengthScore = finalScore;
-
-            // --------------------------------------------------
-            // 9. CLASSIFICATION WITH HYSTERESIS
-            // --------------------------------------------------
-
-            int strongEnter = AdaptiveStrongThreshold;
-            int weakEnter = AdaptiveWeakThreshold;
-
-            int strongExit = Math.Min(
-                strongEnter - 1,
-                Math.Max(weakEnter + 1, AdaptiveStrongExitThreshold));
-
-            int weakExit = Math.Max(
-                weakEnter + 1,
-                Math.Min(strongEnter - 1, AdaptiveWeakExitThreshold));
-
-            string candidateState;
-
-            if (state.StrengthState == "STRONG")
-            {
-                if (finalScore >= strongExit)
-                    candidateState = "STRONG";
-                else if (finalScore <= weakEnter)
-                    candidateState = "WEAK";
-                else
-                    candidateState = "NORMAL";
-            }
-            else if (state.StrengthState == "WEAK")
-            {
-                if (finalScore <= weakExit)
-                    candidateState = "WEAK";
-                else if (finalScore >= strongEnter)
-                    candidateState = "STRONG";
-                else
-                    candidateState = "NORMAL";
-            }
-            else
-            {
-                if (finalScore >= strongEnter)
-                    candidateState = "STRONG";
-                else if (finalScore <= weakEnter)
-                    candidateState = "WEAK";
-                else
-                    candidateState = "NORMAL";
-            }
-
-            // --------------------------------------------------
-            // 10. STATE CONFIRMATION
-            // --------------------------------------------------
-
-            if (candidateState == state.StrengthState)
-            {
-                state.PendingStrengthState = "";
-                state.PendingStrengthCount = 0;
-            }
-            else
-            {
-                if (candidateState == state.PendingStrengthState)
-                {
-                    state.PendingStrengthCount++;
-                }
-                else
-                {
-                    state.PendingStrengthState = candidateState;
-                    state.PendingStrengthCount = 1;
-                }
-
-                int requiredConfirmations =
-                    Math.Max(1, AdaptiveStateConfirmationBars);
-
-                if (state.PendingStrengthCount >= requiredConfirmations)
-                {
-                    string previousState = state.StrengthState;
-
-                    state.StrengthState = candidateState;
-
-                    state.PendingStrengthState = "";
-                    state.PendingStrengthCount = 0;
-
-                    Print(
-                        "ADAPTIVE STATE CHANGE | Position={0} | {1} -> {2} | Score={3}",
-                        position.Id,
-                        previousState,
-                        state.StrengthState,
-                        finalScore);
-                }
-            }
-
-            // Save updated adaptive state.
             SavePositionManagementState(position.Id, state);
 
             Print(
-                "ADAPTIVE ANALYSIS | Position={0} | Score={1} | State={2} | Candidate={3} | RR={4:F2} | MFE={5:F1} | Giveback={6:P0} | RecentGiveback={7:P0} | Efficiency={8:P0} | BarsSinceExtreme={9}",
+                "AUTONOMOUS ADAPTIVE TRAILING | Position={0} | Score={1} | Efficiency={2:P0} | Body={3:P0} | Giveback={4:P0} | Strength={5} | Buffer={6:F1}",
                 position.Id,
-                finalScore,
-                state.StrengthState,
-                candidateState,
-                currentRR,
-                maxFavorablePips,
-                givebackRatio,
-                recentGivebackRatio,
+                state.LastStrengthScore,
                 efficiency,
-                barsSinceExtreme);
+                bodyRatio,
+                giveback,
+                GetAdaptiveSwingStrength(position),
+                GetAdaptiveSwingBufferPips(position));
         }
 
         private int GetAdaptiveSwingStrength(Position position)
@@ -7489,22 +7291,18 @@ namespace cAlgo.Robots
 
             PositionManagementState state;
 
-            if (!_positionStates.TryGetValue(position.Id, out state))
+            if (!_positionStates.TryGetValue(position.Id, out state) ||
+                !state.SwingTrailingStarted ||
+                state.LastStrengthScore < 0)
                 return baseStrength;
 
-            if (state.StrengthState == "WEAK")
-            {
-                return Math.Max(
-                    1,
-                    baseStrength - AdaptiveWeakStrengthAdjustment);
-            }
+            // Weak / noisy movement: filter smaller structural fluctuations.
+            if (state.LastStrengthScore < 35)
+                return Math.Min(10, baseStrength + 1);
 
-            if (state.StrengthState == "STRONG")
-            {
-                return Math.Min(
-                    10,
-                    baseStrength + AdaptiveStrongStrengthAdjustment);
-            }
+            // Strong directional movement: respond to structure sooner.
+            if (state.LastStrengthScore >= 70)
+                return Math.Max(1, baseStrength - 1);
 
             return baseStrength;
         }
@@ -7518,20 +7316,84 @@ namespace cAlgo.Robots
 
             PositionManagementState state;
 
-            if (!_positionStates.TryGetValue(position.Id, out state))
+            if (!_positionStates.TryGetValue(position.Id, out state) ||
+                !state.SwingTrailingStarted ||
+                state.LastStrengthScore < 0)
                 return baseBuffer;
 
-            if (state.StrengthState == "WEAK")
+            double score = state.LastStrengthScore;
+
+            // Lower strength score = wider structural protection.
+            // Higher strength score = closer profit protection.
+            double scoreFactor = 1.20 - (score / 100.0) * 0.40;
+
+            Bars bars = _trailingStructureBars;
+
+            double volatilityFactor = 1.0;
+
+            if (bars != null && bars.Count >= 35)
             {
-                return baseBuffer * AdaptiveWeakBufferMultiplier;
+                int lastClosed = bars.Count - 2;
+
+                double recentRange = 0;
+                double baselineRange = 0;
+
+                int recentCount = 10;
+                int baselineCount = 30;
+
+                for (int i = lastClosed - recentCount + 1;
+                     i <= lastClosed;
+                     i++)
+                {
+                    double previousClose = bars.ClosePrices[i - 1];
+
+                    double trueRange = Math.Max(
+                        bars.HighPrices[i] - bars.LowPrices[i],
+                        Math.Max(
+                            Math.Abs(bars.HighPrices[i] - previousClose),
+                            Math.Abs(bars.LowPrices[i] - previousClose)));
+
+                    recentRange += trueRange;
+                }
+
+                for (int i = lastClosed - baselineCount + 1;
+                     i <= lastClosed;
+                     i++)
+                {
+                    double previousClose = bars.ClosePrices[i - 1];
+
+                    double trueRange = Math.Max(
+                        bars.HighPrices[i] - bars.LowPrices[i],
+                        Math.Max(
+                            Math.Abs(bars.HighPrices[i] - previousClose),
+                            Math.Abs(bars.LowPrices[i] - previousClose)));
+
+                    baselineRange += trueRange;
+                }
+
+                double recentAverage = recentRange / recentCount;
+                double baselineAverage = baselineRange / baselineCount;
+
+                if (baselineAverage > 0)
+                {
+                    volatilityFactor = Math.Max(
+                        0.80,
+                        Math.Min(1.25,
+                            recentAverage / baselineAverage));
+                }
             }
 
-            if (state.StrengthState == "STRONG")
-            {
-                return baseBuffer * AdaptiveStrongBufferMultiplier;
-            }
+            double dynamicBuffer =
+                baseBuffer * scoreFactor * volatilityFactor;
 
-            return baseBuffer;
+            double minimum = Math.Max(0, AdaptiveMinimumBufferPips);
+            double maximum = Math.Max(minimum, AdaptiveMaximumBufferPips);
+
+            dynamicBuffer = Math.Max(
+                minimum,
+                Math.Min(maximum, dynamicBuffer));
+
+            return dynamicBuffer;
         }
 
         private void DrawStopManagementVisualization(
