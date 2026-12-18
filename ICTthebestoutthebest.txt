@@ -6478,10 +6478,10 @@ namespace cAlgo.Robots
                 TrailingSwingBufferPips * Symbol.PipSize;
 
             int latestBosBreakIndex = -1;
-            int latestOppositePivotIndex = -1;
+            int latestBreakPivotIndex = -1;
+            int latestPossiblePivotForBos = -1;
 
-            // Ищем BOS от старых свечей к новым.
-            // Сохраняем самый свежий подтверждённый BOS.
+            // Ищем самый последний подтверждённый BOS после входа.
             for (int breakIndex = 1;
                  breakIndex <= lastClosed;
                  breakIndex++)
@@ -6494,94 +6494,115 @@ namespace cAlgo.Robots
                 if (latestPossiblePivot < strength)
                     continue;
 
-                int firstPivot = Math.Max(
+                // Lookback ограничивает поиск уровня BOS.
+                int firstBosPivot = Math.Max(
                     strength,
                     latestPossiblePivot - TrailingSwingLookback + 1);
 
                 double structureLevel = double.NaN;
+                int breakPivotIndex = -1;
 
-                // Уровень BOS:
-                // BUY пробивает последний Swing High.
-                // SELL пробивает последний Swing Low.
+                // BUY: последний Swing High.
+                // SELL: последний Swing Low.
                 for (int pivotIndex = latestPossiblePivot;
-                     pivotIndex >= firstPivot;
+                     pivotIndex >= firstBosPivot;
                      pivotIndex--)
                 {
-                    bool isBreakPivot = position.TradeType == TradeType.Buy
-                        ? IsPivotHigh(bars, pivotIndex, strength)
-                        : IsPivotLow(bars, pivotIndex, strength);
+                    bool isBreakPivot =
+                        position.TradeType == TradeType.Buy
+                            ? IsPivotHigh(bars, pivotIndex, strength)
+                            : IsPivotLow(bars, pivotIndex, strength);
 
                     if (!isBreakPivot)
                         continue;
 
-                    structureLevel = position.TradeType == TradeType.Buy
-                        ? bars.HighPrices[pivotIndex] + breakBuffer
-                        : bars.LowPrices[pivotIndex] - breakBuffer;
+                    breakPivotIndex = pivotIndex;
+
+                    structureLevel =
+                        position.TradeType == TradeType.Buy
+                            ? bars.HighPrices[pivotIndex] + breakBuffer
+                            : bars.LowPrices[pivotIndex] - breakBuffer;
 
                     break;
                 }
 
-                if (double.IsNaN(structureLevel))
+                if (breakPivotIndex < 0 ||
+                    double.IsNaN(structureLevel))
                     continue;
 
                 double previousClose = bars.ClosePrices[breakIndex - 1];
                 double currentClose = bars.ClosePrices[breakIndex];
 
-                bool bosConfirmed = position.TradeType == TradeType.Buy
-                    ? previousClose <= structureLevel &&
-                      currentClose > structureLevel
-                    : previousClose >= structureLevel &&
-                      currentClose < structureLevel;
+                bool bosConfirmed =
+                    position.TradeType == TradeType.Buy
+                        ? previousClose <= structureLevel &&
+                          currentClose > structureLevel
+                        : previousClose >= structureLevel &&
+                          currentClose < structureLevel;
 
                 if (!bosConfirmed)
                     continue;
 
-                // Ищем противоположный свинг перед BOS.
-                // BUY: последний Swing Low.
-                // SELL: последний Swing High.
-                int oppositePivotIndex = -1;
+                // Запоминаем именно самый свежий BOS.
+                latestBosBreakIndex = breakIndex;
+                latestBreakPivotIndex = breakPivotIndex;
+                latestPossiblePivotForBos = latestPossiblePivot;
+            }
 
-                for (int pivotIndex = latestPossiblePivot;
-                     pivotIndex >= firstPivot;
-                     pivotIndex--)
-                {
-                    if (bars.OpenTimes[pivotIndex] <= position.EntryTime)
-                        continue;
+            // Если BOS после входа не найден — SL не перемещаем.
+            if (latestBosBreakIndex < 0)
+                return false;
 
-                    bool isOppositePivot = position.TradeType == TradeType.Buy
+            // Теперь ищем последний противоположный свинг
+            // между пробитым структурным pivot и свечой BOS.
+            //
+            // BUY: последний Swing Low после пробитого Swing High.
+            // SELL: последний Swing High после пробитого Swing Low.
+            //
+            // Здесь TrailingSwingLookback НЕ ограничивает поиск.
+
+            int oppositePivotIndex = -1;
+
+            for (int pivotIndex = latestPossiblePivotForBos;
+                 pivotIndex > latestBreakPivotIndex;
+                 pivotIndex--)
+            {
+                // Свинг должен сформироваться после открытия позиции.
+                if (bars.OpenTimes[pivotIndex] <= position.EntryTime)
+                    continue;
+
+                bool isOppositePivot =
+                    position.TradeType == TradeType.Buy
                         ? IsPivotLow(bars, pivotIndex, strength)
                         : IsPivotHigh(bars, pivotIndex, strength);
 
-                    if (!isOppositePivot)
-                        continue;
-
-                    oppositePivotIndex = pivotIndex;
-                    break;
-                }
-
-                if (oppositePivotIndex < 0)
+                if (!isOppositePivot)
                     continue;
 
-                latestBosBreakIndex = breakIndex;
-                latestOppositePivotIndex = oppositePivotIndex;
+                oppositePivotIndex = pivotIndex;
+                break;
             }
 
-            if (latestBosBreakIndex < 0 ||
-                latestOppositePivotIndex < 0)
+            // Если у последнего BOS нет подходящего свинга,
+            // не используем старый BOS вместо него.
+            if (oppositePivotIndex < 0)
                 return false;
 
-            candidateStop = position.TradeType == TradeType.Buy
-                ? bars.LowPrices[latestOppositePivotIndex] - swingBuffer
-                : bars.HighPrices[latestOppositePivotIndex] + swingBuffer;
+            // Рассчитываем SL за противоположным свингом.
+            candidateStop =
+                position.TradeType == TradeType.Buy
+                    ? bars.LowPrices[oppositePivotIndex] - swingBuffer
+                    : bars.HighPrices[oppositePivotIndex] + swingBuffer;
 
             candidateStop = NormalizePriceToTick(candidateStop);
-            selectedPivotIndex = latestOppositePivotIndex;
+            selectedPivotIndex = oppositePivotIndex;
 
             Print(
-                "BOS ONLY TRAILING CANDIDATE | Position={0} | BOS={1} | Swing={2} | SL={3}",
+                "BOS ONLY TRAILING CANDIDATE | Position={0} | BOS={1} | BrokenPivot={2} | OppositeSwing={3} | SL={4}",
                 position.Id,
                 bars.OpenTimes[latestBosBreakIndex],
-                bars.OpenTimes[latestOppositePivotIndex],
+                bars.OpenTimes[latestBreakPivotIndex],
+                bars.OpenTimes[oppositePivotIndex],
                 candidateStop);
 
             return true;
@@ -6736,7 +6757,7 @@ namespace cAlgo.Robots
             if (!result.IsSuccessful)
             {
                 Print(
-                    "HL/LH TRAILING FAILED | Position={0} | SL={1} | Error={2}",
+                    "STRUCTURE TRAILING FAILED | Position={0} | SL={1} | Error={2}",
                     position.Id,
                     candidateStop,
                     result.Error);
@@ -6745,7 +6766,7 @@ namespace cAlgo.Robots
             }
 
             Print(
-                "HL/LH STRUCTURAL TRAILING UPDATED | Position={0} | Direction={1} | TF={2} | Pivot={3} | SL={4}",
+                "STRUCTURE TRAILING UPDATED | Position={0} | Direction={1} | TF={2} | Pivot={3} | SL={4}",
                 position.Id,
                 position.TradeType,
                 TrailingStructureTimeframe,
