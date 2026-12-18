@@ -6908,7 +6908,7 @@ namespace cAlgo.Robots
             selectedPivotIndex = -1;
             candidateStop = double.NaN;
 
-            if (_trailingStructureBars == null)
+            if (_trailingStructureBars == null || position == null)
                 return false;
 
             Bars bars = _trailingStructureBars;
@@ -6916,7 +6916,7 @@ namespace cAlgo.Robots
             int strength = GetAdaptiveSwingStrength(position);
             int lastClosed = bars.Count - 2;
 
-            if (lastClosed <= strength * 2)
+            if (strength < 1 || lastClosed <= strength * 2)
                 return false;
 
             double breakBuffer =
@@ -6927,9 +6927,8 @@ namespace cAlgo.Robots
 
             int latestBosBreakIndex = -1;
             int latestBreakPivotIndex = -1;
-            int latestPossiblePivotForBos = -1;
 
-            // Ищем самый последний подтверждённый BOS после входа.
+            // 1. Ищем последний подтверждённый BOS после входа.
             for (int breakIndex = 1;
                  breakIndex <= lastClosed;
                  breakIndex++)
@@ -6942,7 +6941,6 @@ namespace cAlgo.Robots
                 if (latestPossiblePivot < strength)
                     continue;
 
-                // Lookback ограничивает поиск уровня BOS.
                 int firstBosPivot = Math.Max(
                     strength,
                     latestPossiblePivot - TrailingSwingLookback + 1);
@@ -6950,8 +6948,6 @@ namespace cAlgo.Robots
                 double structureLevel = double.NaN;
                 int breakPivotIndex = -1;
 
-                // BUY: последний Swing High.
-                // SELL: последний Swing Low.
                 for (int pivotIndex = latestPossiblePivot;
                      pivotIndex >= firstBosPivot;
                      pivotIndex--)
@@ -6991,33 +6987,24 @@ namespace cAlgo.Robots
                 if (!bosConfirmed)
                     continue;
 
-                // Запоминаем именно самый свежий BOS.
                 latestBosBreakIndex = breakIndex;
                 latestBreakPivotIndex = breakPivotIndex;
-                latestPossiblePivotForBos = latestPossiblePivot;
             }
 
-            // Если BOS после входа не найден — SL не перемещаем.
             if (latestBosBreakIndex < 0)
                 return false;
 
+            // 2. Ищем подтверждённый HL/LH строго ПОСЛЕ последнего BOS.
+            int firstPostBosPivot = latestBosBreakIndex + 1;
+            int lastConfirmedPivot = lastClosed - strength;
+
             int oppositePivotIndex = -1;
+            int previousOppositePivotIndex = -1;
 
-            // Ищем последний подтверждённый противоположный свинг
-            // после входа и до свечи BOS.
-            //
-            // BUY: последний Swing Low (кандидат на HL).
-            // SELL: последний Swing High (кандидат на LH).
-            //
-            // Свинг может находиться как до пробитого pivot,
-            // так и после него. Главное — он должен быть до BOS
-            // и подтверждён к моменту BOS.
-
-            for (int pivotIndex = latestPossiblePivotForBos;
-                 pivotIndex >= strength;
+            for (int pivotIndex = lastConfirmedPivot;
+                 pivotIndex >= firstPostBosPivot;
                  pivotIndex--)
             {
-                // Свинг должен сформироваться после открытия позиции.
                 if (bars.OpenTimes[pivotIndex] <= position.EntryTime)
                     continue;
 
@@ -7029,61 +7016,52 @@ namespace cAlgo.Robots
                 if (!isOppositePivot)
                     continue;
 
+                // Находим предыдущий противоположный swing
+                // для проверки HL/LH.
+                for (int j = pivotIndex - 1;
+                     j >= strength;
+                     j--)
+                {
+                    bool isPreviousPivot =
+                        position.TradeType == TradeType.Buy
+                            ? IsPivotLow(bars, j, strength)
+                            : IsPivotHigh(bars, j, strength);
+
+                    if (!isPreviousPivot)
+                        continue;
+
+                    previousOppositePivotIndex = j;
+                    break;
+                }
+
+                if (previousOppositePivotIndex < 0)
+                    continue;
+
+                bool validHigherLow =
+                    position.TradeType == TradeType.Buy &&
+                    bars.LowPrices[pivotIndex] >
+                    bars.LowPrices[previousOppositePivotIndex];
+
+                bool validLowerHigh =
+                    position.TradeType == TradeType.Sell &&
+                    bars.HighPrices[pivotIndex] <
+                    bars.HighPrices[previousOppositePivotIndex];
+
+                if (!validHigherLow && !validLowerHigh)
+                {
+                    previousOppositePivotIndex = -1;
+                    continue;
+                }
+
                 oppositePivotIndex = pivotIndex;
                 break;
             }
 
-            // Если у последнего BOS нет подходящего свинга,
-            // не используем старый BOS вместо него.
+            // Нет подтверждённого HL/LH после BOS — ждём.
             if (oppositePivotIndex < 0)
-                return true;
-            // Проверяем, что найденный pivot действительно является HL или LH.
-            int previousOppositePivotIndex = -1;
+                return false;
 
-            for (int pivotIndex = oppositePivotIndex - 1;
-                 pivotIndex >= strength;
-                 pivotIndex--)
-            {
-                bool isPreviousOppositePivot =
-                    position.TradeType == TradeType.Buy
-                        ? IsPivotLow(bars, pivotIndex, strength)
-                        : IsPivotHigh(bars, pivotIndex, strength);
-
-                if (!isPreviousOppositePivot)
-                    continue;
-
-                previousOppositePivotIndex = pivotIndex;
-                break;
-            }
-
-            if (previousOppositePivotIndex < 0)
-            {
-                Print(
-                    "BOS ONLY TRAILING WAITING | Position={0} | Previous swing not found",
-                    position.Id);
-                return true;
-            }
-
-            bool validHigherLow =
-                position.TradeType == TradeType.Buy &&
-                bars.LowPrices[oppositePivotIndex] >
-                bars.LowPrices[previousOppositePivotIndex];
-
-            bool validLowerHigh =
-                position.TradeType == TradeType.Sell &&
-                bars.HighPrices[oppositePivotIndex] <
-                bars.HighPrices[previousOppositePivotIndex];
-
-            if (!validHigherLow && !validLowerHigh)
-            {
-                Print(
-                    "BOS ONLY TRAILING WAITING | Position={0} | Not a valid HL/LH",
-                    position.Id);
-                return true;
-            }
-
-
-            // Рассчитываем SL за противоположным свингом.
+            // 3. Рассчитываем SL за новым HL/LH.
             candidateStop =
                 position.TradeType == TradeType.Buy
                     ? bars.LowPrices[oppositePivotIndex] - swingBuffer
@@ -7093,11 +7071,12 @@ namespace cAlgo.Robots
             selectedPivotIndex = oppositePivotIndex;
 
             Print(
-                "BOS ONLY TRAILING CANDIDATE | Position={0} | BOS={1} | BrokenPivot={2} | OppositeSwing={3} | SL={4}",
+                "BOS ONLY TRAILING CANDIDATE | Position={0} | BOS={1} | BrokenPivot={2} | PostBOS HL/LH={3} | PreviousSwing={4} | SL={5}",
                 position.Id,
                 bars.OpenTimes[latestBosBreakIndex],
                 bars.OpenTimes[latestBreakPivotIndex],
                 bars.OpenTimes[oppositePivotIndex],
+                bars.OpenTimes[previousOppositePivotIndex],
                 candidateStop);
 
             return true;
