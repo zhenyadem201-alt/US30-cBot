@@ -361,6 +361,16 @@ namespace cAlgo.Robots
         [Parameter("Enable Chart Visualization", DefaultValue = true)]
         public bool EnableChartVisualization { get; set; }
 
+        // 11B. LIVE MONITOR
+        [Parameter("Enable Live Monitor", DefaultValue = true)]
+        public bool EnableLiveMonitor { get; set; }
+
+        [Parameter("Monitor Max Messages", DefaultValue = 15, MinValue = 5, MaxValue = 30)]
+        public int MonitorMaxMessages { get; set; }
+
+        [Parameter("Monitor Detail Level", DefaultValue = 2, MinValue = 1, MaxValue = 3)]
+        public int MonitorDetailLevel { get; set; }
+
         // 12. EXPIRY
         [Parameter("Pending Order Expiry (Hours)", DefaultValue = 3, MinValue = 1)]
         public int PendingExpiryHours { get; set; }
@@ -498,6 +508,12 @@ namespace cAlgo.Robots
         private bool _spreadProtectionActive;
 
         private const string VisualizationPrefix = "ICT_MSS_VIS_";
+
+        // LIVE MONITOR STATE
+        private const string LiveMonitorObjectName = "ICT_APM_LIVE_MONITOR";
+        private readonly List<string> _liveMonitorMessages =
+            new List<string>();
+        private string _liveMonitorLastStatus = "INITIALIZING";
 
         private MarketBias _h4Bias = MarketBias.Neutral;
         private MarketBias _h1Bias = MarketBias.Neutral;
@@ -726,6 +742,12 @@ namespace cAlgo.Robots
 
             ClearChartVisualizationObjects();
 
+            _liveMonitorMessages.Clear();
+            SetLiveMonitorStatus("ROBOT ACTIVE");
+            MonitorLog(
+                "SYSTEM",
+                "Live Monitor initialized. ICT + APM diagnostics active.");
+
             Print("Chart visualization: {0}", EnableChartVisualization);
             Print("========================================");
             Print("LiquiditySweepMSS ICT BALANCED v2.0 PATCHED ENTRY FLOW STARTED");
@@ -870,6 +892,14 @@ namespace cAlgo.Robots
             Print(
                 "POSITION OPENED | ID: {0} | Checking single-position protection.",
                 openedPosition.Id);
+            MonitorLog(
+                "POSITION",
+                "Position opened | ID: " +
+                openedPosition.Id +
+                " | Direction: " +
+                (openedPosition.TradeType == TradeType.Buy ? "BUY" : "SELL") +
+                " | Entry: " +
+                openedPosition.EntryPrice.ToString("F" + Symbol.Digits));
 
             // Получаем все позиции этого робота на текущем символе.
             var matchingPositions = Positions
@@ -1242,6 +1272,12 @@ namespace cAlgo.Robots
                             context.Direction == 1 ? "BUY" : "SELL",
                             _activeSetups.Count,
                             GetMatchingPendingOrders().Length);
+                        MonitorLog(
+                            "ICT",
+                            "Setup context created | ID: " +
+                            context.SetupId +
+                            " | Direction: " +
+                            (context.Direction == 1 ? "BUY" : "SELL"));
                     }
                     else
                     {
@@ -1300,6 +1336,13 @@ namespace cAlgo.Robots
                             MssMode,
                             context.SetupId, context.Direction == 1 ? "BUY" : "SELL",
                             context.SweepSource, context.MssIndex);
+                        MonitorLog(
+                            "MSS",
+                            "MSS CONFIRMED | Setup: " +
+                            context.SetupId +
+                            " | Direction: " +
+                            (context.Direction == 1 ? "BUY" : "SELL") +
+                            " | Source: " + context.SweepSource);
                     }
 
                     // Keep a confirmed MSS alive until execution is permitted or the setup expires/invalidates.
@@ -4299,6 +4342,12 @@ namespace cAlgo.Robots
             }
 
             DrawSweepVisualization();
+            MonitorLog(
+                "LIQUIDITY",
+                "Sweep accepted | Direction: " +
+                (_direction == 1 ? "BUY" : "SELL") +
+                " | Source: " + _sweepSource +
+                " | Level: " + _sweepLevel.ToString("F" + Symbol.Digits));
 
             Print("Source: {0}", _sweepSource);
             Print("Level: {0}", _sweepLevel);
@@ -7745,19 +7794,16 @@ namespace cAlgo.Robots
 
             state.LastApmAnalysisBarTime = closedBarTime;
 
-            int entryIndex = -1;
-
+            int entryIndex = 0;
             for (int i = 0; i <= lastClosed; i++)
-                {
-            if (bars.OpenTimes[i] >= position.EntryTime)
+            {
+                if (bars.OpenTimes[i] >= position.EntryTime)
                 {
                     entryIndex = i;
                     break;
                 }
             }
 
-if (entryIndex < 0 || entryIndex > lastClosed)
-    return;
             int windowStart = Math.Max(entryIndex, lastClosed - 11);
             double currentPrice = position.TradeType == TradeType.Buy ? Symbol.Bid : Symbol.Ask;
             double currentFavorablePips = position.TradeType == TradeType.Buy
@@ -7821,13 +7867,9 @@ if (entryIndex < 0 || entryIndex > lastClosed)
             double cm = totalBody > 0
                 ? Math.Max(0.0, Math.Min(100.0, (favorableBody / totalBody) * 100.0))
                 : 50.0;
-            double ps = totalBody > 0
-                ? Math.Max(
-                    0.0,
-                    Math.Min(
-                        100.0,
-                        (adverseBody / totalBody) * 100.0))
-                    : 0.0;
+            double ps = (totalBody + adverseMove) > 0
+                ? Math.Max(0.0, Math.Min(100.0, ((adverseBody + adverseMove) / (totalBody + adverseMove)) * 100.0))
+                : 0.0;
 
             List<double> highs = new List<double>();
             List<double> lows = new List<double>();
@@ -7862,7 +7904,28 @@ if (entryIndex < 0 || entryIndex > lastClosed)
             else
                 state.ReversalState = "LOW";
 
+            string previousRegime = state.ApmRegime;
+
             UpdateApmRegime(state, newScore);
+
+            if (previousRegime != state.ApmRegime)
+            {
+                MonitorLog(
+                    "APM",
+                    "Regime changed: " +
+                    previousRegime + " -> " +
+                    state.ApmRegime +
+                    " | Strength: " + newScore);
+            }
+
+            MonitorLog(
+                "APM",
+                "Market analysis | Score: " +
+                newScore +
+                " | Regime: " + state.ApmRegime +
+                " | Reversal: " + state.ReversalState,
+                2);
+
             SavePositionManagementState(position.Id, state);
         }
 
@@ -8010,6 +8073,14 @@ if (entryIndex < 0 || entryIndex > lastClosed)
                     result.Error);
                 return false;
             }
+
+            MonitorLog(
+                "APM SL",
+                "Stop Loss updated | Position: " +
+                position.Id +
+                " | Source: " + source +
+                " | New SL: " +
+                normalizedCandidate.ToString("F" + Symbol.Digits));
 
             _trailingStopCount++;
             SavePositionManagementState(position.Id, state);
@@ -8202,5 +8273,61 @@ if (entryIndex < 0 || entryIndex > lastClosed)
                 ClearSweepVisualization(_sweepCandleTime);
             ClearCurrentSetupFields();
         }
+        private void MonitorLog(string category, string message, int requiredLevel = 1)
+        {
+            if (!EnableLiveMonitor || MonitorDetailLevel < requiredLevel)
+                return;
+
+            string timestamp = Server.Time.ToString("HH:mm:ss");
+            string line = "[" + timestamp + "] [" + category + "] " + message;
+
+            _liveMonitorMessages.Add(line);
+            while (_liveMonitorMessages.Count > MonitorMaxMessages)
+                _liveMonitorMessages.RemoveAt(0);
+
+            Print("[LIVE MONITOR] {0}", line);
+            RefreshLiveMonitor();
+        }
+
+        private void RefreshLiveMonitor()
+        {
+            if (!EnableLiveMonitor)
+            {
+                Chart.RemoveObject(LiveMonitorObjectName);
+                return;
+            }
+
+            string header =
+                "========== ICT + APM LIVE MONITOR ==========\n" +
+                "Symbol: " + SymbolName +
+                " | Time: " + Server.Time.ToString("HH:mm:ss") + "\n" +
+                "Status: " + _liveMonitorLastStatus + "\n" +
+                "--------------------------------------------\n";
+
+            string body = string.Join("\n", _liveMonitorMessages);
+            string footer =
+                "\n--------------------------------------------\n" +
+                "ICT / MSS / POSITION / APM";
+
+            Chart.DrawStaticText(
+                LiveMonitorObjectName,
+                header + body + footer,
+                VerticalAlignment.Top,
+                HorizontalAlignment.Right,
+                Color.White);
+        }
+
+        private void SetLiveMonitorStatus(string status)
+        {
+            if (!EnableLiveMonitor)
+                return;
+
+            if (_liveMonitorLastStatus == status)
+                return;
+
+            _liveMonitorLastStatus = status;
+            RefreshLiveMonitor();
+        }
+
     }
 }
