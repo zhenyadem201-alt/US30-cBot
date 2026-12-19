@@ -7745,16 +7745,19 @@ namespace cAlgo.Robots
 
             state.LastApmAnalysisBarTime = closedBarTime;
 
-            int entryIndex = 0;
+            int entryIndex = -1;
+
             for (int i = 0; i <= lastClosed; i++)
-            {
-                if (bars.OpenTimes[i] >= position.EntryTime)
+                {
+            if (bars.OpenTimes[i] >= position.EntryTime)
                 {
                     entryIndex = i;
                     break;
                 }
             }
 
+if (entryIndex < 0 || entryIndex > lastClosed)
+    return;
             int windowStart = Math.Max(entryIndex, lastClosed - 11);
             double currentPrice = position.TradeType == TradeType.Buy ? Symbol.Bid : Symbol.Ask;
             double currentFavorablePips = position.TradeType == TradeType.Buy
@@ -7818,9 +7821,13 @@ namespace cAlgo.Robots
             double cm = totalBody > 0
                 ? Math.Max(0.0, Math.Min(100.0, (favorableBody / totalBody) * 100.0))
                 : 50.0;
-            double ps = (totalBody + adverseMove) > 0
-                ? Math.Max(0.0, Math.Min(100.0, ((adverseBody + adverseMove) / (totalBody + adverseMove)) * 100.0))
-                : 0.0;
+            double ps = totalBody > 0
+                ? Math.Max(
+                    0.0,
+                    Math.Min(
+                        100.0,
+                        (adverseBody / totalBody) * 100.0))
+                    : 0.0;
 
             List<double> highs = new List<double>();
             List<double> lows = new List<double>();
