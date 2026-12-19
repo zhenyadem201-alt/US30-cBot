@@ -6581,10 +6581,24 @@ namespace cAlgo.Robots
                 AnalyzeApmMarketState(position, state);
                 ManageApmLiquidityTarget(position, state);
 
-                double? beCandidate = TryMoveToBreakEven(position, state, dryRunCandidate: true);
-                double? revCandidate = state.ReversalState != "LOW"
-                    ? CalculateReversalProtectionStop(position, state)
-                    : (double?)null;
+                double? beCandidate = null;
+
+                // BE разрешён только при включённом параметре,
+                // достижении заданного RR и отсутствии завершённого BE.
+                if (EnableBreakEven &&
+                    !state.BreakEvenCompleted &&
+                    currentRR >= BreakEvenAtRR)
+                {
+                    beCandidate = TryMoveToBreakEven(
+                        position,
+                        state,
+                        dryRunCandidate: true);
+                }
+
+                double? revCandidate =
+                    state.ReversalState != "LOW"
+                        ? CalculateReversalProtectionStop(position, state)
+                        : (double?)null;
 
                 double? finalCandidate = null;
                 string finalSource = "APM";
@@ -7174,23 +7188,43 @@ namespace cAlgo.Robots
                 }
             }
 
-            var result = ModifyPosition(
-                position,
-                candidateStop,
-                position.TakeProfit,
-                ProtectionType.Absolute);
+            bool stopUpdated;
 
-            if (!result.IsSuccessful)
+            if (EnableAdaptivePositionManager)
             {
-                Print(
-                    "STRUCTURE TRAILING FAILED | Position={0} | SL={1} | Error={2}",
-                    position.Id,
-                    candidateStop,
-                    result.Error);
+                PositionManagementState state;
 
-                // BOS не фиксируем — будет повторная попытка.
-                return false;
+                if (!_positionStates.TryGetValue(position.Id, out state))
+                    return false;
+
+                stopUpdated = ApplyApmStopLoss(
+                    position,
+                    state,
+                    candidateStop,
+                    "STRUCTURE_TRAILING");
             }
+            else
+            {
+                var result = ModifyPosition(
+                    position,
+                    candidateStop,
+                    position.TakeProfit,
+                    ProtectionType.Absolute);
+
+                stopUpdated = result.IsSuccessful;
+
+                if (!stopUpdated)
+                {
+                    Print(
+                        "STRUCTURE TRAILING FAILED | Position={0} | SL={1} | Error={2}",
+                        position.Id,
+                        candidateStop,
+                        result.Error);
+                }
+            }
+
+            if (!stopUpdated)
+                return false;
 
             Print(
                 "STRUCTURE TRAILING UPDATED | Position={0} | Direction={1} | TF={2} | Pivot={3} | SL={4}",
@@ -7297,23 +7331,44 @@ namespace cAlgo.Robots
                     return;
             }
 
-            var result = ModifyPosition(
-                position,
-                candidateStop,
-                position.TakeProfit,
-                ProtectionType.Absolute);
+            bool stopUpdated;
 
-            if (!result.IsSuccessful)
+            if (EnableAdaptivePositionManager)
             {
-                Print(
-                    "STRUCTURAL TRAILING FAILED | Position: {0} | Pivot: {1} | SL: {2} | Error: {3}",
-                    position.Id,
-                    trailingBars.OpenTimes[selectedPivotIndex],
-                    candidateStop,
-                    result.Error);
+                PositionManagementState state;
 
-                return;
+                if (!_positionStates.TryGetValue(position.Id, out state))
+                    return;
+
+                stopUpdated = ApplyApmStopLoss(
+                    position,
+                    state,
+                    candidateStop,
+                    "SWING_TRAILING");
             }
+            else
+            {
+                var result = ModifyPosition(
+                    position,
+                    candidateStop,
+                    position.TakeProfit,
+                    ProtectionType.Absolute);
+
+                stopUpdated = result.IsSuccessful;
+
+                if (!stopUpdated)
+                {
+                    Print(
+                        "STRUCTURAL TRAILING FAILED | Position: {0} | Pivot: {1} | SL: {2} | Error: {3}",
+                        position.Id,
+                        trailingBars.OpenTimes[selectedPivotIndex],
+                        candidateStop,
+                        result.Error);
+                }
+            }
+
+            if (!stopUpdated)
+                return;
 
             _trailingStopCount++;
 
@@ -7890,11 +7945,30 @@ namespace cAlgo.Robots
             double candidateStop,
             string source)
         {
-            if (position == null || double.IsNaN(candidateStop) || double.IsInfinity(candidateStop))
+            if (position == null ||
+                state == null ||
+                double.IsNaN(candidateStop) ||
+                double.IsInfinity(candidateStop) ||
+                double.IsNaN(state.InitialStopLoss) ||
+                double.IsInfinity(state.InitialStopLoss))
+            {
                 return false;
+            }
 
             double normalizedCandidate = NormalizePriceToTick(candidateStop);
             double currentPrice = position.TradeType == TradeType.Buy ? Symbol.Bid : Symbol.Ask;
+
+            // APM никогда не имеет права расширять первоначальный риск.
+            if (position.TradeType == TradeType.Buy)
+            {
+                if (normalizedCandidate < state.InitialStopLoss - Symbol.TickSize)
+                    return false;
+            }
+            else
+            {
+                if (normalizedCandidate > state.InitialStopLoss + Symbol.TickSize)
+                    return false;
+            }
 
             if (position.TradeType == TradeType.Buy)
             {
