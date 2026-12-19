@@ -1247,6 +1247,18 @@ namespace cAlgo.Robots
 
             UpdateMarketContext(h1Index, h4Index);
 
+            SetLiveMonitorStatus(
+                "MARKET | H4: " + _h4Bias +
+                " | H1: " + _h1Bias);
+
+            MonitorLog(
+                "MARKET",
+                "Closed bar analysis | H4 Bias: " + _h4Bias +
+                " | H1 Bias: " + _h1Bias +
+                " | Price: " +
+                Bars.ClosePrices[ltfIndex].ToString("F" + Symbol.Digits),
+                2);
+
             // Sweep detection is independent of spread/session entry permission.
             // A detected setup can be monitored and confirmed while execution is temporarily blocked.
             if (CanAcceptAnotherSetup())
@@ -1454,6 +1466,14 @@ namespace cAlgo.Robots
                                         "SETUP REJECTED | ID: {0} | No valid Order Block for confirmed MSS.",
                                         context.SetupId);
 
+                                    MonitorLog(
+                                        "ENTRY",
+                                        "Setup rejected | ID: " + context.SetupId +
+                                        " | Reason: NO VALID ORDER BLOCK" +
+                                        " | Direction: " +
+                                        (context.Direction == 1 ? "BUY" : "SELL") +
+                                        " | MSS Index: " + context.MssIndex);
+
                                     ResetSetup();
                                     removeContext = true;
                                 }
@@ -1467,7 +1487,23 @@ namespace cAlgo.Robots
                                         selectedEntryOverride);
 
                                     if (_lastPlacedPendingOrderId >= 0)
+                                    {
                                         context.Stage = SetupStage.PendingOrderPlaced;
+
+                                        MonitorLog(
+                                            "ENTRY",
+                                            "Pending order placed | Setup: " + context.SetupId +
+                                            " | Order ID: " + _lastPlacedPendingOrderId +
+                                            " | Direction: " +
+                                            (context.Direction == 1 ? "BUY" : "SELL"));
+                                    }
+                                    else
+                                    {
+                                        MonitorLog(
+                                            "ENTRY",
+                                            "Order placement failed | Setup: " + context.SetupId +
+                                            " | Check execution log for details");
+                                    }
 
                                     removeContext = true;
                                 }
@@ -4285,6 +4321,13 @@ namespace cAlgo.Robots
                 Print("H4: {0}; H1: {1}; Direction: {2}",
                     _h4Bias, _h1Bias,
                     proposedDirection == 1 ? "BUY" : "SELL");
+                MonitorLog(
+                    "LIQUIDITY",
+                    "Sweep rejected | Reason: BIAS FILTER" +
+                    " | Direction: " +
+                    (proposedDirection == 1 ? "BUY" : "SELL") +
+                    " | H4: " + _h4Bias +
+                    " | H1: " + _h1Bias);
                 return;
             }
 
@@ -4295,6 +4338,15 @@ namespace cAlgo.Robots
                 Print("Price: {0}; EQ: {1}; Direction: {2}",
                     candleClose, _equilibrium,
                     proposedDirection == 1 ? "BUY" : "SELL");
+                MonitorLog(
+                    "LIQUIDITY",
+                    "Sweep rejected | Reason: PREMIUM / DISCOUNT" +
+                    " | Direction: " +
+                    (proposedDirection == 1 ? "BUY" : "SELL") +
+                    " | Close: " +
+                    candleClose.ToString("F" + Symbol.Digits) +
+                    " | Equilibrium: " +
+                    _equilibrium.ToString("F" + Symbol.Digits));
                 return;
             }
 
@@ -4513,7 +4565,20 @@ namespace cAlgo.Robots
             // Directional close and a genuine structure break remain mandatory below.
             if (MssMode == MssConfirmationMode.DisplacementRequired &&
                 !hasDisplacement)
+            {
+                MonitorLog(
+                    "MSS",
+                    "Rejected | Setup: " + context.SetupId +
+                    " | Reason: WEAK DISPLACEMENT" +
+                    " | Body: " + body.ToString("F2") +
+                    " | Required average: " +
+                    (averageBody * DisplacementMultiplier).ToString("F2") +
+                    " | ATR minimum: " +
+                    minimumDisplacement.ToString("F2"),
+                    2);
+
                 return false;
+            }
 
             double range = high - low;
 
@@ -4621,7 +4686,15 @@ namespace cAlgo.Robots
             {
                 if (context.PreSweepStructurePivotIndex < 0 ||
                     double.IsNaN(context.PreSweepStructureLevel))
+                {
+                    MonitorLog(
+                        "MSS",
+                        "Waiting | Setup: " + context.SetupId +
+                        " | Reason: NO VALID STRUCTURE FOUND",
+                        2);
+
                     return false;
+                }
 
                 structureIndex =
                     context.PreSweepStructurePivotIndex;
@@ -4655,7 +4728,17 @@ namespace cAlgo.Robots
                 }
 
                 if (alreadyBroken)
+                {
+                    MonitorLog(
+                        "MSS",
+                        "Rejected | Setup: " + context.SetupId +
+                        " | Reason: PRE-SWEEP STRUCTURE ALREADY BROKEN" +
+                        " | Level: " +
+                        structureLevel.ToString("F" + Symbol.Digits),
+                        2);
+
                     return false;
+                }
 
                 structureType = "PRE-SWEEP STRUCTURE";
             }
@@ -4681,7 +4764,28 @@ namespace cAlgo.Robots
                 if (!bullishCandle ||
                     !candleQualityValid ||
                     !structureBroken)
+                {
+                    string reason =
+                        !bullishCandle ? "NOT BULLISH" :
+                        !candleQualityValid ? "WEAK CLOSE POSITION" :
+                        "STRUCTURE NOT BROKEN";
+
+                    MonitorLog(
+                        "MSS",
+                        "Rejected | Setup: " + context.SetupId +
+                        " | BUY | Reason: " + reason +
+                        " | Close: " +
+                        close.ToString("F" + Symbol.Digits) +
+                        " | Structure: " +
+                        structureLevel.ToString("F" + Symbol.Digits) +
+                        " | Required close: " +
+                        (structureLevel + breakBuffer).ToString("F" + Symbol.Digits) +
+                        " | Close position: " +
+                        closePosition.ToString("F2"),
+                        2);
+
                     return false;
+                }
 
                 Print(
                     "BULLISH MSS CONFIRMED | Mode: {0} | Displacement: {1} | Setup ID: {2} | Structure: {3} | Structure Type: {4} | Pivot Time: {5} | Candle Time: {6} | Body: {7} | Average: {8} | ATR Minimum: {9}",
@@ -4720,7 +4824,28 @@ namespace cAlgo.Robots
                 if (!bearishCandle ||
                     !candleQualityValid ||
                     !structureBroken)
+                {
+                    string reason =
+                        !bearishCandle ? "NOT BEARISH" :
+                        !candleQualityValid ? "WEAK CLOSE POSITION" :
+                        "STRUCTURE NOT BROKEN";
+
+                    MonitorLog(
+                        "MSS",
+                        "Rejected | Setup: " + context.SetupId +
+                        " | SELL | Reason: " + reason +
+                        " | Close: " +
+                        close.ToString("F" + Symbol.Digits) +
+                        " | Structure: " +
+                        structureLevel.ToString("F" + Symbol.Digits) +
+                        " | Required close: " +
+                        (structureLevel - breakBuffer).ToString("F" + Symbol.Digits) +
+                        " | Close position: " +
+                        closePosition.ToString("F2"),
+                        2);
+
                     return false;
+                }
 
                 Print(
                     "BEARISH MSS CONFIRMED | Mode: {0} | Displacement: {1} | Setup ID: {2} | Structure: {3} | Structure Type: {4} | Pivot Time: {5} | Candle Time: {6} | Body: {7} | Average: {8} | ATR Minimum: {9}",
@@ -6479,6 +6604,25 @@ namespace cAlgo.Robots
                 : (position.EntryPrice - currentPrice) / Symbol.PipSize;
 
             double currentRR = profitPips / state.InitialRiskPips;
+
+            SetLiveMonitorStatus(
+                "POSITION ACTIVE | " +
+                (position.TradeType == TradeType.Buy ? "BUY" : "SELL") +
+                " | ID: " + position.Id);
+
+            MonitorLog(
+                "POSITION",
+                "Position snapshot | ID: " + position.Id +
+                " | RR: " + currentRR.ToString("F2") +
+                " | SL: " +
+                (position.StopLoss.HasValue
+                    ? position.StopLoss.Value.ToString("F" + Symbol.Digits)
+                    : "NONE") +
+                " | TP: " +
+                (position.TakeProfit.HasValue
+                    ? position.TakeProfit.Value.ToString("F" + Symbol.Digits)
+                    : "NONE"),
+                2);
 
             if (EnableBreakEven && !state.BreakEvenCompleted &&
                 currentRR >= BreakEvenAtRR)
