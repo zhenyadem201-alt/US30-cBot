@@ -174,6 +174,9 @@ namespace cAlgo.Robots
         [Parameter("Enable Adaptive Swing Trailing", DefaultValue = true)]
         public bool EnableAdaptiveSwingTrailing { get; set; }
 
+        [Parameter("Enable Adaptive Position Manager", DefaultValue = true)]
+        public bool EnableAdaptivePositionManager { get; set; }
+
         [Parameter("Adaptive Minimum Buffer (Pips)", DefaultValue = 5, MinValue = 1)]
         public double AdaptiveMinimumBufferPips { get; set; }
 
@@ -562,6 +565,21 @@ namespace cAlgo.Robots
             public string StrengthState = "NORMAL";
             public string PendingStrengthState = "";
             public int PendingStrengthCount;
+
+            // APM state
+            public DateTime LastApmAnalysisBarTime = DateTime.MinValue;
+            public double MaxFavorableExcursionPips;
+            public double CurrentMarketStrengthScore = -1;
+
+            public string ApmRegime = "NORMAL";
+            public string PendingApmRegime = "";
+            public int PendingApmRegimeCount;
+
+            public string ReversalState = "LOW";
+            public double LastApmStopCandidate = double.NaN;
+            public double LastApmTargetPrice = double.NaN;
+
+            public bool ApmInitialized;
         }
 
         private readonly Dictionary<int, PositionManagementState>
@@ -5399,13 +5417,36 @@ namespace cAlgo.Robots
                 positionId.ToString(CultureInfo.InvariantCulture);
         }
 
+        private static bool IsValidApmRegime(string regime)
+        {
+            return regime == "STRONG" ||
+                   regime == "NORMAL" ||
+                   regime == "WEAK" ||
+                   regime == "CRITICAL";
+        }
+
+        private static bool IsValidReversalState(string state)
+        {
+            return state == "LOW" ||
+                   state == "WARNING" ||
+                   state == "CONFIRMED";
+        }
+
         private void SavePositionManagementState(
             int positionId,
             PositionManagementState state)
         {
+            string stopCandStr = double.IsNaN(state.LastApmStopCandidate) || double.IsInfinity(state.LastApmStopCandidate)
+                ? "NaN"
+                : state.LastApmStopCandidate.ToString("R", CultureInfo.InvariantCulture);
+
+            string targetStr = double.IsNaN(state.LastApmTargetPrice) || double.IsInfinity(state.LastApmTargetPrice)
+                ? "NaN"
+                : state.LastApmTargetPrice.ToString("R", CultureInfo.InvariantCulture);
+
             string value = string.Format(
                 CultureInfo.InvariantCulture,
-                "{0:R}|{1:R}|{2}|{3}|{4}|{5}|{6}|{7}|{8}|{9}|{10}",
+                "{0:R}|{1:R}|{2}|{3}|{4}|{5}|{6}|{7}|{8}|{9}|{10}|{11}|{12:R}|{13:R}|{14}|{15}|{16}|{17}|{18}|{19}|{20}",
                 state.InitialRiskPips,
                 state.InitialStopLoss,
                 state.BreakEvenCompleted,
@@ -5416,7 +5457,17 @@ namespace cAlgo.Robots
                 state.PendingStrengthState,
                 state.PendingStrengthCount,
                 state.AdaptiveActivationBarTime.ToString("o", CultureInfo.InvariantCulture),
-                state.LastTrailingBosBreakTime.ToString("o", CultureInfo.InvariantCulture));
+                state.LastTrailingBosBreakTime.ToString("o", CultureInfo.InvariantCulture),
+                state.LastApmAnalysisBarTime.ToString("o", CultureInfo.InvariantCulture),
+                state.MaxFavorableExcursionPips,
+                state.CurrentMarketStrengthScore,
+                state.ApmRegime,
+                state.PendingApmRegime,
+                state.PendingApmRegimeCount,
+                state.ReversalState,
+                stopCandStr,
+                targetStr,
+                state.ApmInitialized);
 
             LocalStorage.SetString(
                 GetPositionStateKey(positionId),
@@ -5448,7 +5499,8 @@ namespace cAlgo.Robots
             if (parts.Length != 4 &&
                 parts.Length != 9 &&
                 parts.Length != 10 &&
-                parts.Length != 11)
+                parts.Length != 11 &&
+                parts.Length != 21)
                 return false;
 
             double initialRisk;
@@ -5476,7 +5528,6 @@ namespace cAlgo.Robots
             if (!bool.TryParse(parts[3], out trailingStarted))
                 return false;
 
-            // Проверяем числовые значения.
             if (initialRisk <= 0 ||
                 double.IsNaN(initialRisk) ||
                 double.IsInfinity(initialRisk) ||
@@ -5484,7 +5535,6 @@ namespace cAlgo.Robots
                 double.IsInfinity(initialStopLoss))
                 return false;
 
-            // Первоначальный SL должен находиться на правильной стороне входа.
             bool correctSide = position.TradeType == TradeType.Buy
                 ? initialStopLoss < position.EntryPrice
                 : initialStopLoss > position.EntryPrice;
@@ -5498,7 +5548,6 @@ namespace cAlgo.Robots
                 return false;
             }
 
-            // Проверяем, соответствует ли сохранённый риск расстоянию Entry-SL.
             double calculatedRisk = Math.Abs(
                 position.EntryPrice - initialStopLoss) / Symbol.PipSize;
 
@@ -5527,7 +5576,6 @@ namespace cAlgo.Robots
                 SwingTrailingStarted = trailingStarted
             };
 
-            // Restore adaptive state when available.
             if (parts.Length >= 9)
             {
                 DateTime lastAnalysisTime;
@@ -5591,7 +5639,7 @@ namespace cAlgo.Robots
                             state.AdaptiveActivationBarTime = activationTime;
                         }
 
-                        if (parts.Length == 11)
+                        if (parts.Length >= 11)
                         {
                             DateTime lastBosTime;
 
@@ -5607,11 +5655,87 @@ namespace cAlgo.Robots
                     }
                     else if (state.SwingTrailingStarted)
                     {
-                        // Migration from the previous 9-field storage format.
                         state.AdaptiveActivationBarTime = lastAnalysisTime;
                         state.LastStrengthScore = -1;
                     }
                 }
+            }
+
+            if (parts.Length == 21)
+            {
+                DateTime apmBarTime;
+                if (DateTime.TryParse(
+                    parts[11],
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.RoundtripKind,
+                    out apmBarTime))
+                {
+                    state.LastApmAnalysisBarTime = apmBarTime;
+                }
+
+                double mfe;
+                if (double.TryParse(
+                    parts[12],
+                    NumberStyles.Float,
+                    CultureInfo.InvariantCulture,
+                    out mfe) &&
+                    !double.IsNaN(mfe) &&
+                    !double.IsInfinity(mfe))
+                {
+                    state.MaxFavorableExcursionPips = Math.Max(0.0, mfe);
+                }
+
+                double score;
+                if (double.TryParse(
+                    parts[13],
+                    NumberStyles.Float,
+                    CultureInfo.InvariantCulture,
+                    out score) &&
+                    !double.IsNaN(score) &&
+                    !double.IsInfinity(score))
+                {
+                    state.CurrentMarketStrengthScore = Math.Max(-1.0, Math.Min(100.0, score));
+                }
+
+                if (IsValidApmRegime(parts[14]))
+                    state.ApmRegime = parts[14];
+
+                if (string.IsNullOrEmpty(parts[15]) || IsValidApmRegime(parts[15]))
+                    state.PendingApmRegime = parts[15];
+
+                int pendingApmCount;
+                if (int.TryParse(
+                    parts[16],
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out pendingApmCount) &&
+                    pendingApmCount >= 0)
+                {
+                    state.PendingApmRegimeCount = pendingApmCount;
+                }
+
+                if (IsValidReversalState(parts[17]))
+                    state.ReversalState = parts[17];
+
+                double stopCand;
+                if (parts[18] != "NaN" &&
+                    double.TryParse(parts[18], NumberStyles.Float, CultureInfo.InvariantCulture, out stopCand) &&
+                    !double.IsInfinity(stopCand))
+                {
+                    state.LastApmStopCandidate = stopCand;
+                }
+
+                double targetPrice;
+                if (parts[19] != "NaN" &&
+                    double.TryParse(parts[19], NumberStyles.Float, CultureInfo.InvariantCulture, out targetPrice) &&
+                    !double.IsInfinity(targetPrice))
+                {
+                    state.LastApmTargetPrice = targetPrice;
+                }
+
+                bool apmInit;
+                if (bool.TryParse(parts[20], out apmInit))
+                    state.ApmInitialized = apmInit;
             }
 
             return true;
@@ -6451,12 +6575,62 @@ namespace cAlgo.Robots
             {
                 AnalyzeAdaptiveTradeStrength(position, state);
             }
+
+            if (EnableAdaptivePositionManager)
+            {
+                AnalyzeApmMarketState(position, state);
+                ManageApmLiquidityTarget(position, state);
+
+                double? beCandidate = TryMoveToBreakEven(position, state, dryRunCandidate: true);
+                double? revCandidate = state.ReversalState != "LOW"
+                    ? CalculateReversalProtectionStop(position, state)
+                    : (double?)null;
+
+                double? finalCandidate = null;
+                string finalSource = "APM";
+
+                Action<double?, string> considerStop = (cand, srcName) =>
+                {
+                    if (!cand.HasValue || double.IsNaN(cand.Value) || double.IsInfinity(cand.Value))
+                        return;
+                    double norm = NormalizePriceToTick(cand.Value);
+                    if (!finalCandidate.HasValue)
+                    {
+                        finalCandidate = norm;
+                        finalSource = srcName;
+                    }
+                    else if (position.TradeType == TradeType.Buy && norm > finalCandidate.Value)
+                    {
+                        finalCandidate = norm;
+                        finalSource = srcName;
+                    }
+                    else if (position.TradeType == TradeType.Sell && norm < finalCandidate.Value)
+                    {
+                        finalCandidate = norm;
+                        finalSource = srcName;
+                    }
+                };
+
+                considerStop(beCandidate, "BE");
+                considerStop(revCandidate, "REVERSAL_" + state.ReversalState);
+
+                if (finalCandidate.HasValue)
+                    ApplyApmStopLoss(position, state, finalCandidate.Value, finalSource);
+            }
         }
 
         // BREAK EVEN
         private void TryMoveToBreakEven(
             Position position,
             PositionManagementState state)
+        {
+            TryMoveToBreakEven(position, state, false);
+        }
+
+        private double? TryMoveToBreakEven(
+            Position position,
+            PositionManagementState state,
+            bool dryRunCandidate)
         {
             double spreadBuffer = BreakEvenIncludeSpread
                 ? GetCurrentSpreadPips()
@@ -6475,14 +6649,17 @@ namespace cAlgo.Robots
                 newStopLoss = NormalizePriceToTick(newStopLoss);
 
                 if (newStopLoss >= Symbol.Bid - Symbol.TickSize)
-                    return;
+                    return null;
 
                 if (position.StopLoss.HasValue &&
                     position.StopLoss.Value >= newStopLoss)
                 {
-                    state.BreakEvenCompleted = true;
-                    SavePositionManagementState(position.Id, state);
-                    return;
+                    if (!dryRunCandidate)
+                    {
+                        state.BreakEvenCompleted = true;
+                        SavePositionManagementState(position.Id, state);
+                    }
+                    return null;
                 }
             }
             else
@@ -6493,29 +6670,25 @@ namespace cAlgo.Robots
                 newStopLoss = NormalizePriceToTick(newStopLoss);
 
                 if (newStopLoss <= Symbol.Ask + Symbol.TickSize)
-                    return;
+                    return null;
 
                 if (position.StopLoss.HasValue &&
                     position.StopLoss.Value <= newStopLoss)
                 {
-                    state.BreakEvenCompleted = true;
-                    SavePositionManagementState(position.Id, state);
-                    return;
+                    if (!dryRunCandidate)
+                    {
+                        state.BreakEvenCompleted = true;
+                        SavePositionManagementState(position.Id, state);
+                    }
+                    return null;
                 }
             }
 
-            var result = ModifyPosition(
-                position,
-                newStopLoss,
-                position.TakeProfit,
-                ProtectionType.Absolute);
+            if (dryRunCandidate)
+                return newStopLoss;
 
-            if (!result.IsSuccessful)
-            {
-                Print("BREAK EVEN FAILED | Position: {0} | Error: {1}",
-                    position.Id, result.Error);
-                return;
-            }
+            if (!ApplyApmStopLoss(position, state, newStopLoss, "BREAK_EVEN"))
+                return null;
 
             state.BreakEvenCompleted = true;
             SavePositionManagementState(position.Id, state);
@@ -6529,6 +6702,7 @@ namespace cAlgo.Robots
             Print("New SL: {0}", newStopLoss);
             Print("Buffer: {0:F2} pips", totalBufferPips);
             Print("========================================");
+            return newStopLoss;
         }
 
         private bool HasPostEntryStructureBreak(Position position)
@@ -7495,6 +7669,306 @@ namespace cAlgo.Robots
                 color);
 
             label.IsInteractive = false;
+        }
+
+        // ADAPTIVE POSITION MANAGER (APM)
+        private void AnalyzeApmMarketState(
+            Position position,
+            PositionManagementState state)
+        {
+            if (_m5 == null || position == null || state == null || Symbol.PipSize <= 0)
+                return;
+
+            Bars bars = _m5;
+            int lastClosed = bars.Count - 2;
+            if (lastClosed < 10)
+                return;
+
+            DateTime closedBarTime = bars.OpenTimes[lastClosed];
+            if (closedBarTime <= state.LastApmAnalysisBarTime)
+                return;
+
+            state.LastApmAnalysisBarTime = closedBarTime;
+
+            int entryIndex = 0;
+            for (int i = 0; i <= lastClosed; i++)
+            {
+                if (bars.OpenTimes[i] >= position.EntryTime)
+                {
+                    entryIndex = i;
+                    break;
+                }
+            }
+
+            int windowStart = Math.Max(entryIndex, lastClosed - 11);
+            double currentPrice = position.TradeType == TradeType.Buy ? Symbol.Bid : Symbol.Ask;
+            double currentFavorablePips = position.TradeType == TradeType.Buy
+                ? (currentPrice - position.EntryPrice) / Symbol.PipSize
+                : (position.EntryPrice - currentPrice) / Symbol.PipSize;
+
+            double barMaxFavorable = currentFavorablePips;
+            for (int i = entryIndex; i <= lastClosed; i++)
+            {
+                double fav = position.TradeType == TradeType.Buy
+                    ? (bars.HighPrices[i] - position.EntryPrice) / Symbol.PipSize
+                    : (position.EntryPrice - bars.LowPrices[i]) / Symbol.PipSize;
+                if (fav > barMaxFavorable)
+                    barMaxFavorable = fav;
+            }
+            state.MaxFavorableExcursionPips = Math.Max(
+                state.MaxFavorableExcursionPips,
+                Math.Max(0.0, barMaxFavorable));
+
+            double totalPath = 0;
+            double netMove = position.TradeType == TradeType.Buy
+                ? bars.ClosePrices[lastClosed] - bars.OpenPrices[windowStart]
+                : bars.OpenPrices[windowStart] - bars.ClosePrices[lastClosed];
+
+            double favorableBody = 0;
+            double adverseBody = 0;
+            double totalBody = 0;
+            double adverseMove = 0;
+
+            for (int i = windowStart; i <= lastClosed; i++)
+            {
+                double move = i > 0
+                    ? Math.Abs(bars.ClosePrices[i] - bars.ClosePrices[i - 1])
+                    : Math.Abs(bars.ClosePrices[i] - bars.OpenPrices[i]);
+                totalPath += move;
+
+                double body = bars.ClosePrices[i] - bars.OpenPrices[i];
+                totalBody += Math.Abs(body);
+
+                if (position.TradeType == TradeType.Buy)
+                {
+                    if (body > 0) favorableBody += body;
+                    else adverseBody += -body;
+
+                    double prevClose = i > 0 ? bars.ClosePrices[i - 1] : bars.OpenPrices[i];
+                    if (bars.ClosePrices[i] < prevClose) adverseMove += prevClose - bars.ClosePrices[i];
+                }
+                else
+                {
+                    if (body < 0) favorableBody += -body;
+                    else adverseBody += body;
+
+                    double prevClose = i > 0 ? bars.ClosePrices[i - 1] : bars.OpenPrices[i];
+                    if (bars.ClosePrices[i] > prevClose) adverseMove += bars.ClosePrices[i] - prevClose;
+                }
+            }
+
+            double de = totalPath > 0
+                ? Math.Max(0.0, Math.Min(100.0, (Math.Max(0.0, netMove) / totalPath) * 100.0))
+                : 50.0;
+            double cm = totalBody > 0
+                ? Math.Max(0.0, Math.Min(100.0, (favorableBody / totalBody) * 100.0))
+                : 50.0;
+            double ps = (totalBody + adverseMove) > 0
+                ? Math.Max(0.0, Math.Min(100.0, ((adverseBody + adverseMove) / (totalBody + adverseMove)) * 100.0))
+                : 0.0;
+
+            List<double> highs = new List<double>();
+            List<double> lows = new List<double>();
+            int strength = Math.Max(1, InternalSwingStrength);
+            for (int i = lastClosed - strength; i >= Math.Max(strength, entryIndex - strength); i--)
+            {
+                if (highs.Count < 2 && IsPivotHigh(bars, i, strength)) highs.Add(bars.HighPrices[i]);
+                if (lows.Count < 2 && IsPivotLow(bars, i, strength)) lows.Add(bars.LowPrices[i]);
+                if (highs.Count >= 2 && lows.Count >= 2) break;
+            }
+
+            bool structureIntact = position.TradeType == TradeType.Buy
+                ? (lows.Count < 2 || lows[0] >= lows[1]) && (highs.Count < 2 || highs[0] >= highs[1] * 0.999)
+                : (highs.Count < 2 || highs[0] <= highs[1]) && (lows.Count < 2 || lows[0] <= lows[1] * 1.001);
+
+            double sh = structureIntact ? 85.0 : 25.0;
+
+            double pr = state.MaxFavorableExcursionPips > 0
+                ? Math.Max(0.0, Math.Min(100.0, (Math.Max(0.0, currentFavorablePips) / state.MaxFavorableExcursionPips) * 100.0))
+                : 50.0;
+
+            double ms = 0.25 * de + 0.20 * cm + 0.25 * sh + 0.20 * (100.0 - ps) + 0.10 * pr;
+            int newScore = (int)Math.Round(Math.Max(0.0, Math.Min(100.0, ms)));
+
+            state.CurrentMarketStrengthScore = newScore;
+            state.ApmInitialized = true;
+
+            if (!structureIntact && ps >= 65.0)
+                state.ReversalState = "CONFIRMED";
+            else if (ps >= 45.0 || de < 25.0)
+                state.ReversalState = "WARNING";
+            else
+                state.ReversalState = "LOW";
+
+            UpdateApmRegime(state, newScore);
+            SavePositionManagementState(position.Id, state);
+        }
+
+        private void UpdateApmRegime(
+            PositionManagementState state,
+            int newScore)
+        {
+            if (state == null)
+                return;
+
+            string targetRegime =
+                newScore >= 75 ? "STRONG" :
+                newScore >= 50 ? "NORMAL" :
+                newScore >= 30 ? "WEAK" : "CRITICAL";
+
+            bool structureIntact = state.ReversalState != "CONFIRMED";
+            if (targetRegime == "CRITICAL" && structureIntact)
+                targetRegime = "WEAK";
+
+            if (targetRegime == state.ApmRegime)
+            {
+                state.PendingApmRegime = "";
+                state.PendingApmRegimeCount = 0;
+                return;
+            }
+
+            if (state.PendingApmRegime == targetRegime)
+                state.PendingApmRegimeCount++;
+            else
+            {
+                state.PendingApmRegime = targetRegime;
+                state.PendingApmRegimeCount = 1;
+            }
+
+            Func<string, int> rank = r => r == "STRONG" ? 3 : r == "NORMAL" ? 2 : r == "WEAK" ? 1 : 0;
+            bool isWorsening = rank(targetRegime) < rank(state.ApmRegime);
+
+            int requiredConfirmations = isWorsening
+                ? (targetRegime == "CRITICAL" && !structureIntact ? 1 : 2)
+                : 3;
+
+            if (state.PendingApmRegimeCount >= requiredConfirmations)
+            {
+                state.ApmRegime = targetRegime;
+                state.PendingApmRegime = "";
+                state.PendingApmRegimeCount = 0;
+            }
+        }
+
+        private double CalculateReversalProtectionStop(
+            Position position,
+            PositionManagementState state)
+        {
+            if (state == null || _m5 == null || _m5.Count < 6)
+                return double.NaN;
+
+            int lastClosed = _m5.Count - 2;
+            double bufferPips = state.ReversalState == "CONFIRMED"
+                ? Math.Max(2.0, AdaptiveMinimumBufferPips * 0.5)
+                : state.ReversalState == "WARNING"
+                    ? AdaptiveMinimumBufferPips
+                    : AdaptiveMaximumBufferPips;
+
+            int lookback = state.ReversalState == "CONFIRMED" ? 3 : 6;
+
+            if (position.TradeType == TradeType.Buy)
+            {
+                double recentLow = double.MaxValue;
+                for (int i = Math.Max(0, lastClosed - lookback + 1); i <= lastClosed; i++)
+                    recentLow = Math.Min(recentLow, _m5.LowPrices[i]);
+
+                return NormalizePriceToTick(recentLow - bufferPips * Symbol.PipSize);
+            }
+            else
+            {
+                double recentHigh = double.MinValue;
+                for (int i = Math.Max(0, lastClosed - lookback + 1); i <= lastClosed; i++)
+                    recentHigh = Math.Max(recentHigh, _m5.HighPrices[i]);
+
+                return NormalizePriceToTick(recentHigh + bufferPips * Symbol.PipSize);
+            }
+        }
+
+        private bool ApplyApmStopLoss(
+            Position position,
+            PositionManagementState state,
+            double candidateStop,
+            string source)
+        {
+            if (position == null || double.IsNaN(candidateStop) || double.IsInfinity(candidateStop))
+                return false;
+
+            double normalizedCandidate = NormalizePriceToTick(candidateStop);
+            double currentPrice = position.TradeType == TradeType.Buy ? Symbol.Bid : Symbol.Ask;
+
+            if (position.TradeType == TradeType.Buy)
+            {
+                if (normalizedCandidate >= currentPrice - Symbol.TickSize)
+                    return false;
+                if (position.StopLoss.HasValue && normalizedCandidate <= position.StopLoss.Value)
+                    return false;
+            }
+            else
+            {
+                if (normalizedCandidate <= currentPrice + Symbol.TickSize)
+                    return false;
+                if (position.StopLoss.HasValue && normalizedCandidate >= position.StopLoss.Value)
+                    return false;
+            }
+
+            state.LastApmStopCandidate = normalizedCandidate;
+
+            var result = ModifyPosition(
+                position,
+                normalizedCandidate,
+                position.TakeProfit,
+                ProtectionType.Absolute);
+
+            if (!result.IsSuccessful)
+            {
+                Print(
+                    "APM SL MODIFY FAILED | Pos={0} | Source={1} | SL={2} | Err={3}",
+                    position.Id,
+                    source,
+                    normalizedCandidate,
+                    result.Error);
+                return false;
+            }
+
+            _trailingStopCount++;
+            SavePositionManagementState(position.Id, state);
+            return true;
+        }
+
+        private void ManageApmLiquidityTarget(
+            Position position,
+            PositionManagementState state)
+        {
+            if (!EnableLiquidityTargets || position == null || state == null)
+                return;
+
+            int direction = position.TradeType == TradeType.Buy ? 1 : -1;
+            double minDist = Math.Max(MinimumLiquidityTargetPips, state.InitialRiskPips * RiskReward);
+            double target = GetLiquidityTargetPrice(direction, position.EntryPrice, minDist);
+
+            if (double.IsNaN(target) || double.IsInfinity(target))
+                return;
+
+            double normalizedTarget = NormalizePriceToTick(target);
+            if (position.TakeProfit.HasValue &&
+                Math.Abs(position.TakeProfit.Value - normalizedTarget) < Symbol.TickSize)
+                return;
+
+            bool validSide = direction == 1
+                ? normalizedTarget > Symbol.Ask
+                : normalizedTarget < Symbol.Bid;
+            if (!validSide)
+                return;
+
+            state.LastApmTargetPrice = normalizedTarget;
+            var res = ModifyPosition(
+                position,
+                position.StopLoss,
+                normalizedTarget,
+                ProtectionType.Absolute);
+
+            if (res.IsSuccessful)
+                SavePositionManagementState(position.Id, state);
         }
 
         // SPREAD PROTECTION
