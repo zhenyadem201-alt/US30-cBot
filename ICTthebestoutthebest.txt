@@ -358,6 +358,9 @@ namespace cAlgo.Robots
         [Parameter("Enable Chart Visualization", DefaultValue = true)]
         public bool EnableChartVisualization { get; set; }
 
+        [Parameter("Show MSS Structure Level", DefaultValue = true)]
+        public bool ShowMssStructureLevel { get; set; }
+
         // 12. EXPIRY
         [Parameter("Pending Order Expiry (Hours)", DefaultValue = 3, MinValue = 1)]
         public int PendingExpiryHours { get; set; }
@@ -2005,44 +2008,96 @@ namespace cAlgo.Robots
         private void DrawDisplacementAndMssVisualization(
             int index,
             int direction,
-            double brokenStructureLevel)
+            int structurePivotIndex,
+            double brokenStructureLevel,
+            string structureType)
         {
-            if (!EnableChartVisualization || index < 0 || index >= Bars.Count)
+            if (!EnableChartVisualization ||
+                index < 0 || index >= Bars.Count)
                 return;
 
-            DateTime startTime = Bars.OpenTimes[index];
-            DateTime endTime = startTime.AddMinutes(5);
-            Color color = direction == 1 ? Color.DodgerBlue : Color.Magenta;
-            string label = "DISPLACEMENT";
+            int barMinutes = GetTimeFrameMinutes(Bars.TimeFrame);
+
+            if (barMinutes <= 0)
+                barMinutes = 5;
+
+            DateTime displacementTime = Bars.OpenTimes[index];
+
+            DateTime displacementEndTime =
+                displacementTime.AddMinutes(barMinutes);
+
+            Color displacementColor =
+                direction == 1 ? Color.DodgerBlue : Color.Magenta;
 
             DrawVisualizationRectangle(
                 "DISPLACEMENT",
-                startTime,
-                endTime,
+                displacementTime,
+                displacementEndTime,
                 Bars.HighPrices[index],
                 Bars.LowPrices[index],
-                color,
-                label);
+                displacementColor,
+                "DISPLACEMENT");
 
-            string mssName = GetVisualizationObjectName("MSS_LEVEL", startTime);
+            if (!ShowMssStructureLevel ||
+                structurePivotIndex < 0 ||
+                structurePivotIndex >= Bars.Count)
+                return;
+
+            DateTime pivotTime = Bars.OpenTimes[structurePivotIndex];
+
+            DateTime lineEndTime =
+                displacementEndTime.AddMinutes(barMinutes * 8);
+
+            Color levelColor =
+                direction == 1 ? Color.LimeGreen : Color.OrangeRed;
+
+            string sourceLabel =
+                structureType != null &&
+                structureType.StartsWith(
+                    "POST-SWEEP",
+                    StringComparison.Ordinal)
+                        ? "POST-SWEEP"
+                        : "PRE-SWEEP";
+
+            string mssName =
+                GetVisualizationObjectName(
+                    "MSS_LEVEL",
+                    displacementTime);
+
+            // Уровень от исходного Swing до подтверждения MSS.
             var mssLine = Chart.DrawTrendLine(
                 mssName,
-                startTime,
+                pivotTime,
                 brokenStructureLevel,
-                endTime.AddMinutes(8 * 5),
+                lineEndTime,
                 brokenStructureLevel,
-                Color.Gold);
-            mssLine.Thickness = 1;
-            mssLine.LineStyle = LineStyle.Dots;
+                levelColor);
+
+            mssLine.Thickness = 2;
+            mssLine.LineStyle = LineStyle.Solid;
             mssLine.IsInteractive = false;
 
-            var mssText = Chart.DrawText(
+            // Показываем, откуда взята структура.
+            var levelText = Chart.DrawText(
                 mssName + "_LABEL",
-                "MSS",
-                endTime,
+                "MSS LEVEL | " + sourceLabel,
+                pivotTime,
                 brokenStructureLevel,
-                Color.Gold);
-            mssText.IsInteractive = false;
+                levelColor);
+
+            levelText.IsInteractive = false;
+
+            // Отмечаем свечу, которая подтвердила MSS.
+            var confirmationText = Chart.DrawText(
+                mssName + "_CONFIRMED",
+                direction == 1 ? "BULLISH MSS" : "BEARISH MSS",
+                displacementTime,
+                direction == 1
+                    ? Bars.HighPrices[index]
+                    : Bars.LowPrices[index],
+                levelColor);
+
+            confirmationText.IsInteractive = false;
         }
 
         private void DrawOrderBlockVisualization(
@@ -4355,6 +4410,10 @@ namespace cAlgo.Robots
                 LtfLookback <= 0)
                 return false;
 
+            // Обрабатываем все закрытые свечи после Sweep,
+            // кроме текущей свечи MSS.
+            ProcessPreSweepStructureBreaks(context, index - 1);
+
             double atrPips;
 
             // Use the decision time immediately after the displacement candle closes.
@@ -4540,32 +4599,8 @@ namespace cAlgo.Robots
                 structureLevel =
                     context.PreSweepStructureLevel;
 
-                // The pre-sweep structure must not have been broken
-                // after the sweep and before the current candle.
-                bool alreadyBroken = false;
-
-                int startCheck = Math.Max(
-                    context.SweepLtfIndex,
-                    structureIndex + InternalSwingStrength + 1);
-
-                for (int j = startCheck; j < index; j++)
-                {
-                    if (context.Direction == 1 &&
-                        Bars.ClosePrices[j] > structureLevel)
-                    {
-                        alreadyBroken = true;
-                        break;
-                    }
-
-                    if (context.Direction == -1 &&
-                        Bars.ClosePrices[j] < structureLevel)
-                    {
-                        alreadyBroken = true;
-                        break;
-                    }
-                }
-
-                if (alreadyBroken)
+                // Проверяем состояние, рассчитанное через исторический ATR Buffer.
+                if (context.PreSweepBreakPending)
                     return false;
 
                 structureType = "PRE-SWEEP CONFIRMED STRUCTURE";
@@ -4622,7 +4657,9 @@ namespace cAlgo.Robots
                 DrawDisplacementAndMssVisualization(
                     index,
                     context.Direction,
-                    structureLevel);
+                    structureIndex,
+                    structureLevel,
+                    structureType);
 
                 return true;
             }
@@ -4661,7 +4698,9 @@ namespace cAlgo.Robots
                 DrawDisplacementAndMssVisualization(
                     index,
                     context.Direction,
-                    structureLevel);
+                    structureIndex,
+                    structureLevel,
+                    structureType);
 
                 return true;
             }
