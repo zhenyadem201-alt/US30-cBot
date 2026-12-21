@@ -3497,58 +3497,59 @@ namespace cAlgo.Robots
                 }
             };
 
-            // MAJOR SWING: use ONLY the latest confirmed pivot.
-            // If it is not swept, do not fall back to an older major swing.
+            // MAJOR SWING: search ALL confirmed pivots
+            // inside MajorSwingLookback.
+            // Existing consider() filters each candidate:
+            // sweep validity, previous breach, used levels,
+            // reclaim and source priority.
+
             if (_majorSwingBars != null &&
                 _majorSwingBars.Count > SwingStrength * 2 + 2)
             {
                 int lastClosedMajorIndex = _majorSwingBars.Count - 2;
-                int lastConfirmedPivot = lastClosedMajorIndex - SwingStrength;
+
+                int lastConfirmedPivot =
+                    lastClosedMajorIndex - SwingStrength;
+
                 int firstPivot = Math.Max(
                     SwingStrength,
                     lastConfirmedPivot - MajorSwingLookback);
 
-                int latestMajorPivot = -1;
-
-                // Find the newest confirmed pivot of the required type.
-                for (int i = lastConfirmedPivot; i >= firstPivot; i--)
+                // Scan from newest confirmed pivot to oldest.
+                for (int i = lastConfirmedPivot;
+                     i >= firstPivot; i--)
                 {
                     bool isRequiredPivot = bullish
                         ? IsMajorLow(_majorSwingBars, i, SwingStrength)
                         : IsMajorHigh(_majorSwingBars, i, SwingStrength);
 
-                    if (isRequiredPivot)
-                    {
-                        latestMajorPivot = i;
-                        break;
-                    }
-                }
+                    if (!isRequiredPivot)
+                        continue;
 
-                if (latestMajorPivot >= 0)
-                {
-                    int confirmBarIndex = latestMajorPivot + SwingStrength;
+                    int confirmBarIndex = i + SwingStrength;
 
-                    if (confirmBarIndex <= lastClosedMajorIndex &&
-                        confirmBarIndex + 1 < _majorSwingBars.Count)
-                    {
-                        DateTime pivotTime =
-                            _majorSwingBars.OpenTimes[latestMajorPivot];
+                    if (confirmBarIndex > lastClosedMajorIndex ||
+                        confirmBarIndex + 1 >= _majorSwingBars.Count)
+                        continue;
 
-                        DateTime validFromTime =
-                            _majorSwingBars.OpenTimes[confirmBarIndex + 1];
+                    DateTime pivotTime =
+                        _majorSwingBars.OpenTimes[i];
 
-                        double pivotPrice = bullish
-                            ? _majorSwingBars.LowPrices[latestMajorPivot]
-                            : _majorSwingBars.HighPrices[latestMajorPivot];
+                    // Level becomes valid only after pivot confirmation.
+                    DateTime validFromTime =
+                        _majorSwingBars.OpenTimes[confirmBarIndex + 1];
 
-                        consider(
-                            pivotPrice,
-                            LiquiditySource.MajorSwing,
-                            latestMajorPivot,
-                            pivotTime,
-                            confirmBarIndex,
-                            validFromTime);
-                    }
+                    double pivotPrice = bullish
+                        ? _majorSwingBars.LowPrices[i]
+                        : _majorSwingBars.HighPrices[i];
+
+                    consider(
+                        pivotPrice,
+                        LiquiditySource.MajorSwing,
+                        i,
+                        pivotTime,
+                        confirmBarIndex,
+                        validFromTime);
                 }
             }
 
