@@ -2617,6 +2617,37 @@ namespace cAlgo.Robots
             }
         }
 
+        private bool TryGetSessionValidFrom(
+            DateTime sessionEndUtc,
+            int htfIndex,
+            out int validFromIndex,
+            out DateTime validFromTime)
+        {
+            validFromIndex = -1;
+            validFromTime = DateTime.MinValue;
+
+            if (_htf == null ||
+                htfIndex < 0 ||
+                htfIndex >= _htf.Count)
+                return false;
+
+            // Use the first HTF candle that OPENS at or after
+            // the session has finished.
+            for (int i = 0; i <= htfIndex; i++)
+            {
+                DateTime barOpenTime = _htf.OpenTimes[i];
+
+                if (barOpenTime >= sessionEndUtc)
+                {
+                    validFromIndex = i;
+                    validFromTime = barOpenTime;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private bool GetEuropeanLevels(
             int htfIndex,
             out double europeanHigh,
@@ -2638,45 +2669,56 @@ namespace cAlgo.Robots
                 date, out startUtc, out endUtc))
                 return false;
 
-            DateTime liquidityBarEnd = _htf.OpenTimes[htfIndex]
-                .AddMinutes(GetLiquidityTimeframeMinutes());
+            int validFromIndex;
+            DateTime validFromTime;
 
-            // Do not use the range until the European session has finished.
-            if (liquidityBarEnd < endUtc)
+            if (!TryGetSessionValidFrom(
+                endUtc,
+                htfIndex,
+                out validFromIndex,
+                out validFromTime))
+                return false;
+
+            // Only completed M5 candles are allowed.
+            int lastClosedM5Index = _m5.Count - 2;
+
+            if (lastClosedM5Index < 0)
                 return false;
 
             bool found = false;
 
-            // Calculate the range from completed M5 candles only.
-            for (int i = _m5.Count - 1; i >= 0; i--)
+            for (int i = lastClosedM5Index; i >= 0; i--)
             {
                 DateTime candleStart = _m5.OpenTimes[i];
                 DateTime candleEnd = candleStart.AddMinutes(5);
 
-                if (candleStart >= liquidityBarEnd)
-                    continue;
-
                 if (candleStart < startUtc)
                     break;
 
+                // Include only candles fully inside the session.
                 if (candleStart >= startUtc &&
-                    candleEnd <= endUtc &&
-                    candleEnd <= liquidityBarEnd)
+                    candleEnd <= endUtc)
                 {
                     europeanHigh = Math.Max(
-                        europeanHigh, _m5.HighPrices[i]);
+                        europeanHigh,
+                        _m5.HighPrices[i]);
 
                     europeanLow = Math.Min(
-                        europeanLow, _m5.LowPrices[i]);
+                        europeanLow,
+                        _m5.LowPrices[i]);
 
                     found = true;
                 }
             }
 
-            return found && europeanHigh > europeanLow;
+            return found &&
+                   europeanHigh > europeanLow;
         }
 
-        private bool GetAsianLevels(int htfIndex, out double asianHigh, out double asianLow)
+        private bool GetAsianLevels(
+            int htfIndex,
+            out double asianHigh,
+            out double asianLow)
         {
             asianHigh = double.MinValue;
             asianLow = double.MaxValue;
@@ -2688,47 +2730,66 @@ namespace cAlgo.Robots
             DateTime currentDate = _htf.OpenTimes[htfIndex].Date;
 
             TimeSpan sessionStart = new TimeSpan(
-                AsianStartHour, AsianStartMinute, 0);
+                AsianStartHour,
+                AsianStartMinute,
+                0);
 
             TimeSpan sessionEnd = new TimeSpan(
-                AsianEndHour, AsianEndMinute, 0);
+                AsianEndHour,
+                AsianEndMinute,
+                0);
 
+            // This version supports same-day UTC sessions.
             if (sessionEnd <= sessionStart)
                 return false;
 
-            DateTime start = currentDate + sessionStart;
-            DateTime end = currentDate + sessionEnd;
+            DateTime startUtc = currentDate + sessionStart;
+            DateTime endUtc = currentDate + sessionEnd;
 
-            DateTime liquidityBarEnd = _htf.OpenTimes[htfIndex]
-                .AddMinutes(GetLiquidityTimeframeMinutes());
+            int validFromIndex;
+            DateTime validFromTime;
 
-            if (liquidityBarEnd < end)
+            if (!TryGetSessionValidFrom(
+                endUtc,
+                htfIndex,
+                out validFromIndex,
+                out validFromTime))
+                return false;
+
+            // Only completed M5 candles are allowed.
+            int lastClosedM5Index = _m5.Count - 2;
+
+            if (lastClosedM5Index < 0)
                 return false;
 
             bool found = false;
 
-            // Asian range is ALWAYS calculated from M5 candles.
-            for (int i = _m5.Count - 1; i >= 0; i--)
+            for (int i = lastClosedM5Index; i >= 0; i--)
             {
-                DateTime candleTime = _m5.OpenTimes[i];
+                DateTime candleStart = _m5.OpenTimes[i];
+                DateTime candleEnd = candleStart.AddMinutes(5);
 
-                if (candleTime >= liquidityBarEnd)
-                    continue;
-
-                if (candleTime < start)
+                if (candleStart < startUtc)
                     break;
 
-                if (candleTime >= start &&
-                    candleTime.AddMinutes(5) <= end &&
-                    candleTime.AddMinutes(5) <= liquidityBarEnd)
+                // Include only candles fully inside the Asian window.
+                if (candleStart >= startUtc &&
+                    candleEnd <= endUtc)
                 {
-                    asianHigh = Math.Max(asianHigh, _m5.HighPrices[i]);
-                    asianLow = Math.Min(asianLow, _m5.LowPrices[i]);
+                    asianHigh = Math.Max(
+                        asianHigh,
+                        _m5.HighPrices[i]);
+
+                    asianLow = Math.Min(
+                        asianLow,
+                        _m5.LowPrices[i]);
+
                     found = true;
                 }
             }
 
-            return found && asianHigh > asianLow;
+            return found &&
+                   asianHigh > asianLow;
         }
 
         private bool FindEqualHighs(int htfIndex, out double level)
@@ -3658,28 +3719,30 @@ namespace cAlgo.Robots
             if (UseAsianLevels &&
                 LiquiditySearchTimeframe != LiquidityTimeframeChoice.D1)
             {
-                double asianHigh, asianLow;
+                double asianHigh;
+                double asianLow;
 
-                if (GetAsianLevels(htfIndex, out asianHigh, out asianLow))
+                if (GetAsianLevels(
+                    htfIndex,
+                    out asianHigh,
+                    out asianLow))
                 {
-                    DateTime currentDate = _htf.OpenTimes[htfIndex].Date;
-                    TimeSpan sessionEnd = new TimeSpan(AsianEndHour, AsianEndMinute, 0);
-                    DateTime endTime = currentDate + sessionEnd;
-                    int validFrom = -1;
+                    DateTime currentDate =
+                        _htf.OpenTimes[htfIndex].Date;
 
-                    for (int i = 0; i <= htfIndex; i++)
-                    {
-                        if (_htf.OpenTimes[i].Date == currentDate &&
-                            _htf.OpenTimes[i] >= endTime)
-                        {
-                            validFrom = i;
-                            break;
-                        }
-                    }
+                    DateTime sessionEndUtc =
+                        currentDate.AddHours(AsianEndHour)
+                            .AddMinutes(AsianEndMinute);
 
-                    if (validFrom >= 0 && validFrom <= htfIndex)
+                    int validFrom;
+                    DateTime validFromTime;
+
+                    if (TryGetSessionValidFrom(
+                        sessionEndUtc,
+                        htfIndex,
+                        out validFrom,
+                        out validFromTime))
                     {
-                        DateTime validFromTime = _htf.OpenTimes[validFrom];
                         if (bullish)
                         {
                             consider(
@@ -3723,22 +3786,15 @@ namespace cAlgo.Robots
                         out sessionStartUtc,
                         out sessionEndUtc))
                 {
-                    int validFrom = -1;
+                    int validFrom;
+                    DateTime validFromTime;
 
-                    for (int i = 0; i <= htfIndex; i++)
+                    if (TryGetSessionValidFrom(
+                        sessionEndUtc,
+                        htfIndex,
+                        out validFrom,
+                        out validFromTime))
                     {
-                        if (_htf.OpenTimes[i] >= sessionEndUtc)
-                        {
-                            validFrom = i;
-                            break;
-                        }
-                    }
-
-                    if (validFrom >= 0 && validFrom <= htfIndex)
-                    {
-                        DateTime validFromTime =
-                            _htf.OpenTimes[validFrom];
-
                         if (bullish)
                         {
                             consider(
@@ -4019,34 +4075,50 @@ namespace cAlgo.Robots
 
             if (UseAsianLevels)
             {
-                double asianHigh, asianLow;
+                double asianHigh;
+                double asianLow;
 
                 if (GetAsianLevels(
-                    index, out asianHigh, out asianLow))
+                    index,
+                    out asianHigh,
+                    out asianLow))
                 {
-                    DateTime validFromTime =
-                        _htf.OpenTimes[index].Date.AddHours(
-                            AsianEndHour).AddMinutes(
-                            AsianEndMinute);
+                    DateTime sessionEndUtc =
+                        _htf.OpenTimes[index].Date
+                            .AddHours(AsianEndHour)
+                            .AddMinutes(AsianEndMinute);
 
-                    if (direction == 1)
+                    int validFromIndex;
+                    DateTime validFromTime;
+
+                    if (TryGetSessionValidFrom(
+                        sessionEndUtc,
+                        index,
+                        out validFromIndex,
+                        out validFromTime))
                     {
-                        consider(
-                            asianHigh,
-                            LiquiditySource.AsianHigh,
-                            validFromTime);
-                    }
-                    else if (direction == -1)
-                    {
-                        consider(
-                            asianLow,
-                            LiquiditySource.AsianLow,
-                            validFromTime);
+                        if (direction == 1)
+                        {
+                            consider(
+                                asianHigh,
+                                LiquiditySource.AsianHigh,
+                                validFromTime);
+                        }
+                        else if (direction == -1)
+                        {
+                            consider(
+                                asianLow,
+                                LiquiditySource.AsianLow,
+                                validFromTime);
+                        }
                     }
                 }
             }
 
-            // EUROPEAN HIGH / LOW TARGETS
+            // =========================================
+            // 4. EUROPEAN HIGH / LOW TARGETS
+            // =========================================
+
             if (UseEuropeanLevels)
             {
                 double europeanHigh;
@@ -4064,19 +4136,29 @@ namespace cAlgo.Robots
                         out sessionStartUtc,
                         out sessionEndUtc))
                 {
-                    if (direction == 1)
+                    int validFromIndex;
+                    DateTime validFromTime;
+
+                    if (TryGetSessionValidFrom(
+                        sessionEndUtc,
+                        index,
+                        out validFromIndex,
+                        out validFromTime))
                     {
-                        consider(
-                            europeanHigh,
-                            LiquiditySource.EuropeanHigh,
-                            sessionEndUtc);
-                    }
-                    else if (direction == -1)
-                    {
-                        consider(
-                            europeanLow,
-                            LiquiditySource.EuropeanLow,
-                            sessionEndUtc);
+                        if (direction == 1)
+                        {
+                            consider(
+                                europeanHigh,
+                                LiquiditySource.EuropeanHigh,
+                                validFromTime);
+                        }
+                        else if (direction == -1)
+                        {
+                            consider(
+                                europeanLow,
+                                LiquiditySource.EuropeanLow,
+                                validFromTime);
+                        }
                     }
                 }
             }
