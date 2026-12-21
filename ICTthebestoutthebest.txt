@@ -4456,38 +4456,11 @@ namespace cAlgo.Robots
 
             double closePosition = (close - low) / range;
 
-            // 3. Find the freshest valid post-sweep structure.
+            // 3. Find the freshest CONFIRMED post-sweep internal swing.
+            // Two-candle color patterns are NOT valid structure.
             int structureIndex = -1;
             double structureLevel = double.NaN;
             string structureType = "NONE";
-
-            // First check the immediate one-candle pullback pattern.
-            // BUY: bullish candle -> bearish pullback -> current bullish
-            // displacement candle must close above the prior bullish candle's HIGH.
-            // SELL: bearish candle -> bullish pullback -> current bearish
-            // displacement candle must close below the prior bearish candle's LOW.
-            // Both reference candles must form after the sweep.
-            int referenceIndex = index - 2;
-            int pullbackIndex = index - 1;
-
-            if (referenceIndex > context.SweepLtfIndex &&
-                pullbackIndex > context.SweepLtfIndex)
-            {
-                bool validPullbackPattern = context.Direction == 1
-                    ? Bars.ClosePrices[referenceIndex] > Bars.OpenPrices[referenceIndex] &&
-                      Bars.ClosePrices[pullbackIndex] < Bars.OpenPrices[pullbackIndex]
-                    : Bars.ClosePrices[referenceIndex] < Bars.OpenPrices[referenceIndex] &&
-                      Bars.ClosePrices[pullbackIndex] > Bars.OpenPrices[pullbackIndex];
-
-                if (validPullbackPattern)
-                {
-                    structureIndex = referenceIndex;
-                    structureLevel = context.Direction == 1
-                        ? Bars.HighPrices[referenceIndex]
-                        : Bars.LowPrices[referenceIndex];
-                    structureType = "POST-SWEEP PULLBACK REFERENCE";
-                }
-            }
 
             int lastConfirmedPivot =
                 index - InternalSwingStrength - 1;
@@ -4496,10 +4469,10 @@ namespace cAlgo.Robots
                 context.SweepLtfIndex + 1,
                 index - LtfLookback);
 
-            // The immediate pullback reference is the freshest structure.
-            // Search confirmed pivots only when that pattern is absent.
+            // Priority 1:
+            // Use the freshest confirmed post-sweep swing.
             for (int i = lastConfirmedPivot;
-                 structureIndex < 0 && i >= firstPivot;
+                 i >= firstPivot;
                  i--)
             {
                 bool isStructure = context.Direction == 1
@@ -4515,12 +4488,13 @@ namespace cAlgo.Robots
                     ? Bars.HighPrices[i]
                     : Bars.LowPrices[i];
 
-                // A pivot becomes usable only after its right-side
-                // confirmation candles have closed.
+                // The pivot must have all right-side confirmation
+                // candles closed before the displacement candle.
                 int confirmationIndex =
                     i + InternalSwingStrength + 1;
 
-                // Reject a pivot already broken before this candle.
+                // Reject a structure already broken after confirmation
+                // and before the current displacement candle.
                 bool alreadyBroken = false;
 
                 for (int j = confirmationIndex; j < index; j++)
@@ -4545,12 +4519,15 @@ namespace cAlgo.Robots
 
                 structureIndex = i;
                 structureLevel = candidateLevel;
-                structureType = "POST-SWEEP CONFIRMED PIVOT";
+                structureType = "POST-SWEEP CONFIRMED INTERNAL SWING";
+
                 break;
             }
 
-            // 4. Fallback to the preserved pre-sweep structure
-            // if no valid post-sweep structure is available.
+            // Priority 2:
+            // If the market moves immediately after the sweep
+            // and no confirmed post-sweep swing exists,
+            // use the preserved pre-sweep structure.
             if (structureIndex < 0)
             {
                 if (context.PreSweepStructurePivotIndex < 0 ||
@@ -4563,7 +4540,7 @@ namespace cAlgo.Robots
                 structureLevel =
                     context.PreSweepStructureLevel;
 
-                // The pre-sweep structure must remain unbroken
+                // The pre-sweep structure must not have been broken
                 // after the sweep and before the current candle.
                 bool alreadyBroken = false;
 
@@ -4591,8 +4568,20 @@ namespace cAlgo.Robots
                 if (alreadyBroken)
                     return false;
 
-                structureType = "PRE-SWEEP STRUCTURE";
+                structureType = "PRE-SWEEP CONFIRMED STRUCTURE";
             }
+
+            // Diagnostic information for backtesting.
+            Print(
+                "MSS STRUCTURE SELECTED | Setup ID: {0} | Type: {1} | Direction: {2} | Strength: {3} | Pivot Index: {4} | Pivot Time: {5:yyyy-MM-dd HH:mm} | Level: {6} | Displacement Time: {7:yyyy-MM-dd HH:mm}",
+                context.SetupId,
+                structureType,
+                context.Direction == 1 ? "BUY" : "SELL",
+                InternalSwingStrength,
+                structureIndex,
+                Bars.OpenTimes[structureIndex],
+                structureLevel,
+                Bars.OpenTimes[index]);
 
             // 5. The same candle must:
             // - move in the required direction;
