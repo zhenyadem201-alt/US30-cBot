@@ -4563,8 +4563,6 @@ namespace cAlgo.Robots
 
             _lastHtfBarTime = htfTime;
 
-            if (HasOpenPosition())
-                return;
 
             double candleHigh = _htf.HighPrices[htfIndex];
             double candleLow = _htf.LowPrices[htfIndex];
