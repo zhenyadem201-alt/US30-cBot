@@ -3039,7 +3039,19 @@ namespace cAlgo.Robots
             if (positions.Length == 0)
                 return;
 
-            Position firstPosition = positions[0];
+            // Находим именно первоначальную позицию,
+            // а не одно из последующих добавлений.
+            Position firstPosition = positions
+                .Where(p => p.Comment != "POSITION_ADD_ON")
+                .OrderBy(p => p.EntryTime)
+                .ThenBy(p => p.Id)
+                .FirstOrDefault();
+
+            // Если первоначальная позиция закрыта,
+            // новые добавления больше не разрешаем.
+            if (firstPosition == null)
+                return;
+
             Position latestPosition = positions[positions.Length - 1];
 
             // Проверяем направление всех позиций.
@@ -3047,7 +3059,8 @@ namespace cAlgo.Robots
                 return;
 
             // Ограничиваем количество добавлений.
-            int addOnsOpened = positions.Length - 1;
+            int addOnsOpened = positions.Count(
+                p => p.Comment == "POSITION_ADD_ON");
 
             if (addOnsOpened >= MaximumAddOns)
                 return;
