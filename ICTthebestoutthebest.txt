@@ -939,9 +939,6 @@ namespace cAlgo.Robots
                 }
             }
 
-            // После открытия позиции незаполненные сетапы больше не нужны.
-            ClearUnfilledSetupContexts();
-
             // Отменяем все оставшиеся pending-заявки.
             foreach (var order in GetMatchingPendingOrders())
             {
@@ -1230,14 +1227,12 @@ namespace cAlgo.Robots
 
             if (HasOpenPosition())
             {
-                // Проверяем возможность добавить позицию.
+                // Add-on продолжает работать по прежним правилам.
                 TryOpenPositionAddOn(ltfIndex);
 
-                // Новые независимые ICT-сетапы не ищем.
-                ClearUnfilledSetupContexts();
-
-                PrintDiagnosticsIfDue();
-                return;
+                // Важно:
+                // не удаляем сохранённые сетапы;
+                // продолжаем обнаруживать и отслеживать новые.
             }
 
             UpdateMarketContext(h1Index, h4Index);
@@ -1284,12 +1279,6 @@ namespace cAlgo.Robots
 
             foreach (SetupContext context in _activeSetups.ToArray())
             {
-                if (HasOpenPosition())
-                {
-                    ClearUnfilledSetupContexts();
-                    break;
-                }
-
                 LoadSetupContext(context);
                 bool removeContext = false;
 
@@ -1327,10 +1316,16 @@ namespace cAlgo.Robots
                             context.SweepSource, context.MssIndex);
                     }
 
-                    // Keep a confirmed MSS alive until execution is permitted or the setup expires/invalidates.
+                    // Подтверждённый MSS сохраняется,
+                    // но независимый вход запрещён, пока есть открытая позиция.
                     if (context.MssConfirmed)
                     {
-                        if (!IsDirectionAllowedByBias(context.Direction))
+                        if (HasOpenPosition())
+                        {
+                            // Сетап остаётся активным.
+                            // После закрытия позиции проверим возможность входа.
+                        }
+                        else if (!IsDirectionAllowedByBias(context.Direction))
                         {
                             _biasRevalidatedRejected++;
                             Print("SETUP REJECTED AFTER MSS | ID: {0} | Bias no longer supports direction.",
@@ -1820,10 +1815,6 @@ namespace cAlgo.Robots
 
         private bool CanAcceptAnotherSetup()
         {
-            // Never accept new setups while a position is open.
-            if (HasOpenPosition())
-                return false;
-
             // Count both active setups and already placed pending orders.
             int activeSetups = _activeSetups.Count;
             int pendingOrders = GetMatchingPendingOrders().Length;
@@ -6580,7 +6571,6 @@ namespace cAlgo.Robots
             if (!hasPosition)
                 return;
 
-            ClearUnfilledSetupContexts();
             foreach (var order in GetMatchingPendingOrders())
             {
                 var result = CancelPendingOrder(order);
