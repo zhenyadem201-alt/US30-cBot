@@ -1926,19 +1926,14 @@ namespace cAlgo.Robots
                     ? Bars.HighPrices[selectedPivot]
                     : Bars.LowPrices[selectedPivot];
 
-                // Start sequential processing from the first LTF bar at or after SweepCandleTime
-                // (or right after the pivot confirmation bar if later).
-                int startBar = sweepBoundaryIndex;
-                for (int i = 0; i <= Bars.Count - 2; i++)
-                {
-                    if (Bars.OpenTimes[i] >= context.SweepCandleTime)
-                    {
-                        startBar = i;
-                        break;
-                    }
-                }
+                // Start processing only after the M5 bar
+                // on which the sweep was actually accepted.
+                int firstPostSweepBar = context.SweepLtfIndex + 1;
 
-                int minStart = Math.Max(startBar, selectedPivot + InternalSwingStrength + 1);
+                int minStart = Math.Max(
+                    firstPostSweepBar,
+                    selectedPivot + InternalSwingStrength + 1);
+
                 context.PreSweepLastProcessedIndex = minStart - 1;
 
                 Print(
