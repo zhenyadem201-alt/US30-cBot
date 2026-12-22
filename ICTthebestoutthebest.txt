@@ -901,19 +901,25 @@ namespace cAlgo.Robots
                 RegisterPositionManagementState(position);
             }
 
-            // Если брокер исполнил две заявки почти одновременно,
-            // оставляем только самую раннюю позицию.
-            if (matchingPositions.Length > 1 && !_isOpeningAddOn)
+            // Add-on позиции не считаются дубликатами.
+            // Защита закрывает только лишние обычные позиции.
+            var regularPositions = matchingPositions
+                .Where(p => p.Comment != "POSITION_ADD_ON")
+                .OrderBy(p => p.EntryTime)
+                .ThenBy(p => p.Id)
+                .ToArray();
+
+            if (regularPositions.Length > 1)
             {
-                Position positionToKeep = matchingPositions[0];
+                Position positionToKeep = regularPositions[0];
 
                 Print(
-                    "DUPLICATE POSITION DETECTED | Keeping ID: {0} | Closing additional positions.",
+                    "DUPLICATE POSITION DETECTED | Keeping ID: {0}",
                     positionToKeep.Id);
 
-                for (int i = 1; i < matchingPositions.Length; i++)
+                for (int i = 1; i < regularPositions.Length; i++)
                 {
-                    Position duplicate = matchingPositions[i];
+                    Position duplicate = regularPositions[i];
 
                     var closeResult = ClosePosition(duplicate);
 
@@ -926,7 +932,7 @@ namespace cAlgo.Robots
                     else
                     {
                         Print(
-                            "!!! CRITICAL: FAILED TO CLOSE DUPLICATE POSITION | ID: {0} | Error: {1}",
+                            "CRITICAL: FAILED TO CLOSE DUPLICATE | ID: {0} | Error: {1}",
                             duplicate.Id,
                             closeResult.Error);
                     }
@@ -3011,6 +3017,14 @@ namespace cAlgo.Robots
             if (!EnablePositionAddOn)
                 return;
 
+            // Add-on разрешён только в торговое время
+            // и при допустимом спреде.
+            if (!IsWithinTradingHours())
+                return;
+
+            if (IsSpreadTooHigh())
+                return;
+
             if (lastClosedIndex < InternalSwingStrength * 2 + 2)
                 return;
 
@@ -3166,6 +3180,26 @@ namespace cAlgo.Robots
                     PositionAddOnPercent / 100.0;
             }
 
+            // Проверяем корректность расчётного объёма.
+            if (double.IsNaN(volume) ||
+                double.IsInfinity(volume) ||
+                volume <= 0)
+            {
+                Print("ADD-ON REJECTED: Invalid volume.");
+                return;
+            }
+
+            // Не превышаем максимальный объём символа.
+            if (volume > Symbol.VolumeInUnitsMax)
+            {
+                Print(
+                    "ADD-ON VOLUME LIMITED | Requested: {0} | Maximum: {1}",
+                    volume,
+                    Symbol.VolumeInUnitsMax);
+
+                volume = Symbol.VolumeInUnitsMax;
+            }
+
             volume = Symbol.NormalizeVolumeInUnits(
                 volume,
                 RoundingMode.Down);
@@ -3229,7 +3263,8 @@ namespace cAlgo.Robots
                     volume,
                     BotLabel,
                     stopLossPips,
-                    takeProfitPips);
+                    takeProfitPips,
+                    "POSITION_ADD_ON");
 
                 if (result.IsSuccessful)
                 {
