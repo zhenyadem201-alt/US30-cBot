@@ -428,6 +428,8 @@ namespace cAlgo.Robots
         private Bars _h4;
         private Bars _d1;
         private Bars _trailingStructureBars;
+        // Historical setup recovery: evaluation time of the replayed M5 bar.
+        private DateTime _historicalEvaluationTime = DateTime.MinValue;
 
         // POSITION ADD-ON STATE
         private DateTime _lastAddOnPivotTime = DateTime.MinValue;
@@ -805,6 +807,9 @@ namespace cAlgo.Robots
             EnforceMissingStopLossProtection();
             ManageOpenPositions();
             Positions.Opened += OnPositionOpened;
+
+            // Restore still-valid ICT setups from historical M5 bars.
+            RecoverActiveSetupsFromHistory();
         }
 
         protected override void OnStop()
@@ -1467,6 +1472,238 @@ namespace cAlgo.Robots
 
 
         // SETUP CONTEXT HELPERS
+        // Finds the last bar that was fully closed at evaluationTime.
+        // Used only during historical setup recovery.
+        private int FindLastClosedBarIndexAtTimeForRecovery(
+            Bars source,
+            DateTime evaluationTime,
+            int timeframeMinutes)
+        {
+            if (source == null ||
+                source.Count == 0 ||
+                evaluationTime == DateTime.MinValue ||
+                timeframeMinutes <= 0)
+                return -1;
+
+            int result = -1;
+            int left = 0;
+            int right = source.Count - 1;
+
+            while (left <= right)
+            {
+                int mid = left + (right - left) / 2;
+
+                DateTime closeTime =
+                    source.OpenTimes[mid].AddMinutes(timeframeMinutes);
+
+                if (closeTime <= evaluationTime)
+                {
+                    result = mid;
+                    left = mid + 1;
+                }
+                else
+                {
+                    right = mid - 1;
+                }
+            }
+
+            return result;
+        }
+
+        // RECOVER ACTIVE ICT SETUPS AFTER ROBOT START
+        private void RecoverActiveSetupsFromHistory()
+        {
+            if (_htf == null ||
+                _majorSwingBars == null ||
+                _h1 == null ||
+                _h4 == null ||
+                Bars == null)
+            {
+                Print("SETUP RECOVERY SKIPPED | Missing market data.");
+                return;
+            }
+
+            int lastClosedLtfIndex = Bars.Count - 2;
+
+            if (lastClosedLtfIndex < LtfLookback + AverageBodyPeriod)
+            {
+                Print("SETUP RECOVERY SKIPPED | Not enough M5 history.");
+                return;
+            }
+
+            // We only need to replay the period in which a setup
+            // can still remain valid, plus two extra bars for reclaim logic.
+            int replayStart = Math.Max(
+                0,
+                lastClosedLtfIndex - SetupExpiryBars - 2);
+
+            Print("========================================");
+            Print("HISTORICAL SETUP RECOVERY STARTED");
+            Print("Replay start M5 index: {0}", replayStart);
+            Print("Replay end M5 index: {0}", lastClosedLtfIndex);
+            Print("Setup expiry bars: {0}", SetupExpiryBars);
+
+            int recoveredSweeps = 0;
+            int recoveredMss = 0;
+
+            for (int ltfIndex = replayStart;
+                 ltfIndex <= lastClosedLtfIndex;
+                 ltfIndex++)
+            {
+                DateTime evaluationTime =
+                    Bars.OpenTimes[ltfIndex].AddMinutes(5);
+
+                _historicalEvaluationTime = evaluationTime;
+
+                int htfIndex =
+                    FindLastClosedBarIndexAtTimeForRecovery(
+                        _htf,
+                        evaluationTime,
+                        GetLiquidityTimeframeMinutes());
+
+                int h1Index =
+                    FindLastClosedBarIndexAtTimeForRecovery(
+                        _h1,
+                        evaluationTime,
+                        60);
+
+                int h4Index =
+                    FindLastClosedBarIndexAtTimeForRecovery(
+                        _h4,
+                        evaluationTime,
+                        240);
+
+                if (htfIndex < 1 ||
+                    h1Index < 0 ||
+                    h4Index < 0)
+                    continue;
+
+                // Rebuild Bias and Premium/Discount context
+                // using information available at this historical time.
+                UpdateMarketContext(h1Index, h4Index);
+
+                // Check liquidity only once per completed HTF candle.
+                if (_htf.OpenTimes[htfIndex] != _lastHtfBarTime)
+                {
+                    if (CanAcceptAnotherSetup())
+                    {
+                        ClearCurrentSetupFields();
+
+                        int acceptedBefore = _sweepsAccepted;
+
+                        CheckLiquiditySweep(htfIndex, ltfIndex);
+
+                        if (_direction != 0 &&
+                            _sweepsAccepted > acceptedBefore)
+                        {
+                            SetupContext context = CaptureCurrentSetup();
+
+                            // CaptureCurrentSetup uses the current Bars.Count
+                            // for CreatedLtfIndex. During replay, use the
+                            // actual historical M5 index instead.
+                            context.CreatedLtfIndex = ltfIndex;
+
+                            string sweepEventKey =
+                                context.Direction + "|" +
+                                context.SweepCandleTime.Ticks;
+
+                            if (_acceptedSweepEvents.Add(sweepEventKey))
+                            {
+                                _activeSetups.Add(context);
+                                recoveredSweeps++;
+
+                                Print(
+                                    "HISTORICAL SWEEP RECOVERED | ID: {0} | Direction: {1} | Sweep: {2:yyyy-MM-dd HH:mm}",
+                                    context.SetupId,
+                                    context.Direction == 1 ? "BUY" : "SELL",
+                                    context.SweepCandleTime);
+                            }
+                        }
+
+                        ClearCurrentSetupFields();
+                    }
+                    else
+                    {
+                        _lastHtfBarTime = _htf.OpenTimes[htfIndex];
+                    }
+                }
+
+                // Process all active contexts exactly in chronological order.
+                // Historical replay is not allowed to place orders.
+                foreach (SetupContext context in _activeSetups.ToArray())
+                {
+                    LoadSetupContext(context);
+
+                    bool removeContext = false;
+
+                    if (context.SweepLtfIndex < 0 ||
+                        ltfIndex - context.SweepLtfIndex > SetupExpiryBars)
+                    {
+                        context.Stage = SetupStage.Expired;
+
+                        Print(
+                            "HISTORICAL SETUP EXPIRED | ID: {0}",
+                            context.SetupId);
+
+                        removeContext = true;
+                    }
+                    else if (IsSweepExtremeBreached(ltfIndex))
+                    {
+                        context.Stage = SetupStage.Invalidated;
+
+                        Print(
+                            "HISTORICAL SETUP INVALIDATED | ID: {0}",
+                            context.SetupId);
+
+                        removeContext = true;
+                    }
+                    else if (!context.MssConfirmed &&
+                             ltfIndex > context.SweepLtfIndex)
+                    {
+                        if (CheckDisplacementAndMSS(ltfIndex, context))
+                        {
+                            context.MssConfirmed = true;
+                            context.MssIndex = ltfIndex;
+
+                            MarkLiquidityLevelUsed(context);
+
+                            _mssConfirmed++;
+                            recoveredMss++;
+
+                            Print(
+                                "HISTORICAL MSS RECOVERED | ID: {0} | Direction: {1} | M5 index: {2}",
+                                context.SetupId,
+                                context.Direction == 1 ? "BUY" : "SELL",
+                                context.MssIndex);
+                        }
+                    }
+
+                    if (removeContext)
+                    {
+                        _activeSetups.Remove(context);
+                        ClearSweepVisualization(context.SweepCandleTime);
+                    }
+
+                    ClearCurrentSetupFields();
+                }
+            }
+
+            // Restore normal live processing mode.
+            _historicalEvaluationTime = DateTime.MinValue;
+
+            ClearCurrentSetupFields();
+
+            // Prevent the latest already-processed M5 bar from
+            // being treated as a new bar during normal operation.
+            _lastLtfBarTime = Bars.OpenTimes[lastClosedLtfIndex];
+
+            Print("HISTORICAL SETUP RECOVERY FINISHED");
+            Print("Recovered sweeps: {0}", recoveredSweeps);
+            Print("Recovered MSS: {0}", recoveredMss);
+            Print("Active setups remaining: {0}", _activeSetups.Count);
+            Print("========================================");
+        }
+
         private SetupContext CaptureCurrentSetup()
         {
             SetupContext context = new SetupContext
@@ -2711,7 +2948,13 @@ namespace cAlgo.Robots
                 return false;
 
             // Only completed M5 candles are allowed.
-            int lastClosedM5Index = _m5.Count - 2;
+            int lastClosedM5Index =
+                _historicalEvaluationTime == DateTime.MinValue
+                    ? _m5.Count - 2
+                    : FindLastClosedBarIndexAtTimeForRecovery(
+                        _m5,
+                        _historicalEvaluationTime,
+                        5);
 
             if (lastClosedM5Index < 0)
                 return false;
@@ -2788,7 +3031,13 @@ namespace cAlgo.Robots
                 return false;
 
             // Only completed M5 candles are allowed.
-            int lastClosedM5Index = _m5.Count - 2;
+            int lastClosedM5Index =
+                _historicalEvaluationTime == DateTime.MinValue
+                    ? _m5.Count - 2
+                    : FindLastClosedBarIndexAtTimeForRecovery(
+                        _m5,
+                        _historicalEvaluationTime,
+                        5);
 
             if (lastClosedM5Index < 0)
                 return false;
@@ -3943,7 +4192,13 @@ namespace cAlgo.Robots
             if (_majorSwingBars != null &&
                 _majorSwingBars.Count > SwingStrength * 2 + 2)
             {
-                int lastClosedMajorIndex = _majorSwingBars.Count - 2;
+                int lastClosedMajorIndex =
+                    _historicalEvaluationTime == DateTime.MinValue
+                        ? _majorSwingBars.Count - 2
+                        : FindLastClosedBarIndexAtTimeForRecovery(
+                            _majorSwingBars,
+                            _historicalEvaluationTime,
+                            GetTimeFrameMinutes(_majorSwingBars.TimeFrame));
 
                 int lastConfirmedPivot =
                     lastClosedMajorIndex - SwingStrength;
