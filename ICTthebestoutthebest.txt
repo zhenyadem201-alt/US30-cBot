@@ -7,6 +7,12 @@ using cAlgo.API.Internals;
 
 namespace cAlgo.Robots
 {
+    public enum AddOnSizeMode
+    {
+        Lots,
+        PercentOfFirstPosition
+    }
+
     public enum StopLossReference
     {
         LiquiditySweep,
@@ -79,6 +85,24 @@ namespace cAlgo.Robots
         // 1. RISK AND EXECUTION
         [Parameter("Risk % of Equity", DefaultValue = 1.0, MinValue = 0.1, MaxValue = 10.0)]
         public double RiskPercent { get; set; }
+
+        // POSITION ADD-ON
+        [Parameter("Enable Position Add-on", DefaultValue = false)]
+        public bool EnablePositionAddOn { get; set; }
+
+        [Parameter("Add-on Size Mode",
+            DefaultValue = AddOnSizeMode.PercentOfFirstPosition)]
+        public AddOnSizeMode PositionAddOnSizeMode { get; set; }
+
+        [Parameter("Add-on Lots", DefaultValue = 0.10, MinValue = 0.01)]
+        public double PositionAddOnLots { get; set; }
+
+        [Parameter("Add-on Size (% of First Position)",
+            DefaultValue = 50, MinValue = 1, MaxValue = 1000)]
+        public double PositionAddOnPercent { get; set; }
+
+        [Parameter("Maximum Add-ons", DefaultValue = 2, MinValue = 1, MaxValue = 10)]
+        public int MaximumAddOns { get; set; }
 
         [Parameter("Slippage Buffer (Pips)", DefaultValue = 5, MinValue = 0)]
         public double SlippageBufferPips { get; set; }
@@ -404,6 +428,11 @@ namespace cAlgo.Robots
         private Bars _h4;
         private Bars _d1;
         private Bars _trailingStructureBars;
+
+        // POSITION ADD-ON STATE
+        private DateTime _lastAddOnPivotTime = DateTime.MinValue;
+        private DateTime _lastAddOnSignalBarTime = DateTime.MinValue;
+        private bool _isOpeningAddOn = false;
 
         private class AtrCache
         {
@@ -874,7 +903,7 @@ namespace cAlgo.Robots
 
             // Если брокер исполнил две заявки почти одновременно,
             // оставляем только самую раннюю позицию.
-            if (matchingPositions.Length > 1)
+            if (matchingPositions.Length > 1 && !_isOpeningAddOn)
             {
                 Position positionToKeep = matchingPositions[0];
 
@@ -1195,7 +1224,12 @@ namespace cAlgo.Robots
 
             if (HasOpenPosition())
             {
+                // Проверяем возможность добавить позицию.
+                TryOpenPositionAddOn(ltfIndex);
+
+                // Новые независимые ICT-сетапы не ищем.
                 ClearUnfilledSetupContexts();
+
                 PrintDiagnosticsIfDue();
                 return;
             }
@@ -2970,6 +3004,254 @@ namespace cAlgo.Robots
             validFromIndex = newestMatchingPivot + SwingStrength + 1;
 
             return true;
+        }
+
+        private void TryOpenPositionAddOn(int lastClosedIndex)
+        {
+            if (!EnablePositionAddOn)
+                return;
+
+            if (lastClosedIndex < InternalSwingStrength * 2 + 2)
+                return;
+
+            var positions = Positions
+                .Where(p =>
+                    p.SymbolName == SymbolName &&
+                    p.Label == BotLabel)
+                .OrderBy(p => p.EntryTime)
+                .ThenBy(p => p.Id)
+                .ToArray();
+
+            if (positions.Length == 0)
+                return;
+
+            Position firstPosition = positions[0];
+            Position latestPosition = positions[positions.Length - 1];
+
+            // Проверяем направление всех позиций.
+            if (positions.Any(p => p.TradeType != firstPosition.TradeType))
+                return;
+
+            // Ограничиваем количество добавлений.
+            int addOnsOpened = positions.Length - 1;
+
+            if (addOnsOpened >= MaximumAddOns)
+                return;
+
+            // Первая позиция обязательно должна иметь защитный SL.
+            if (!firstPosition.StopLoss.HasValue)
+                return;
+
+            double firstSL = firstPosition.StopLoss.Value;
+
+            bool firstPositionProtected =
+                firstPosition.TradeType == TradeType.Buy
+                    ? firstSL >= firstPosition.EntryPrice - Symbol.TickSize
+                    : firstSL <= firstPosition.EntryPrice + Symbol.TickSize;
+
+            if (!firstPositionProtected)
+                return;
+
+            // Последнее добавление должно иметь возможность сформировать
+            // новый структурный уровень после своего открытия.
+            int strength = Math.Max(1, InternalSwingStrength);
+
+            int lastConfirmedPivot = lastClosedIndex - strength;
+
+            int firstPivot = Math.Max(
+                strength,
+                lastConfirmedPivot - LtfLookback + 1);
+
+            if (lastConfirmedPivot <= firstPivot)
+                return;
+
+            int selectedPivot = -1;
+            double breakoutLevel = double.NaN;
+
+            // Ищем последний подтверждённый HH или LL.
+            for (int i = lastConfirmedPivot; i >= firstPivot; i--)
+            {
+                if (Bars.OpenTimes[i] <= latestPosition.EntryTime)
+                    continue;
+
+                if (Bars.OpenTimes[i] <= _lastAddOnPivotTime)
+                    continue;
+
+                if (firstPosition.TradeType == TradeType.Buy)
+                {
+                    if (!IsPivotHigh(Bars, i, strength))
+                        continue;
+
+                    // HH должен быть выше предыдущего подтверждённого High.
+                    int previousHigh = -1;
+
+                    for (int j = i - 1; j >= firstPivot; j--)
+                    {
+                        if (IsPivotHigh(Bars, j, strength))
+                        {
+                            previousHigh = j;
+                            break;
+                        }
+                    }
+
+                    if (previousHigh < 0)
+                        continue;
+
+                    if (Bars.HighPrices[i] <= Bars.HighPrices[previousHigh])
+                        continue;
+
+                    selectedPivot = i;
+                    breakoutLevel = Bars.HighPrices[i];
+                    break;
+                }
+                else
+                {
+                    if (!IsPivotLow(Bars, i, strength))
+                        continue;
+
+                    // LL должен быть ниже предыдущего подтверждённого Low.
+                    int previousLow = -1;
+
+                    for (int j = i - 1; j >= firstPivot; j--)
+                    {
+                        if (IsPivotLow(Bars, j, strength))
+                        {
+                            previousLow = j;
+                            break;
+                        }
+                    }
+
+                    if (previousLow < 0)
+                        continue;
+
+                    if (Bars.LowPrices[i] >= Bars.LowPrices[previousLow])
+                        continue;
+
+                    selectedPivot = i;
+                    breakoutLevel = Bars.LowPrices[i];
+                    break;
+                }
+            }
+
+            if (selectedPivot < 0)
+                return;
+
+            DateTime pivotTime = Bars.OpenTimes[selectedPivot];
+            DateTime signalBarTime = Bars.OpenTimes[lastClosedIndex];
+
+            if (signalBarTime == _lastAddOnSignalBarTime)
+                return;
+
+            double closedPrice = Bars.ClosePrices[lastClosedIndex];
+
+            bool breakoutConfirmed =
+                firstPosition.TradeType == TradeType.Buy
+                    ? closedPrice > breakoutLevel
+                    : closedPrice < breakoutLevel;
+
+            if (!breakoutConfirmed)
+                return;
+
+            // Рассчитываем объём добавления.
+            double volume;
+
+            if (PositionAddOnSizeMode == AddOnSizeMode.Lots)
+            {
+                volume = Symbol.QuantityToVolumeInUnits(
+                    PositionAddOnLots);
+            }
+            else
+            {
+                volume = firstPosition.VolumeInUnits *
+                    PositionAddOnPercent / 100.0;
+            }
+
+            volume = Symbol.NormalizeVolumeInUnits(
+                volume,
+                RoundingMode.Down);
+
+            if (volume < Symbol.VolumeInUnitsMin)
+            {
+                Print("ADD-ON REJECTED: Volume below minimum.");
+                return;
+            }
+
+            // Для новой позиции используем текущий защитный SL
+            // первоначальной позиции.
+            double marketPrice =
+                firstPosition.TradeType == TradeType.Buy
+                    ? Symbol.Ask
+                    : Symbol.Bid;
+
+            double stopLossPips =
+                firstPosition.TradeType == TradeType.Buy
+                    ? (marketPrice - firstSL) / Symbol.PipSize
+                    : (firstSL - marketPrice) / Symbol.PipSize;
+
+            if (stopLossPips <= 0)
+                return;
+
+            // Сохраняем исходную цель, если она ещё впереди.
+            double takeProfitPips = 0;
+
+            if (firstPosition.TakeProfit.HasValue)
+            {
+                double tp = firstPosition.TakeProfit.Value;
+
+                takeProfitPips =
+                    firstPosition.TradeType == TradeType.Buy
+                        ? (tp - marketPrice) / Symbol.PipSize
+                        : (marketPrice - tp) / Symbol.PipSize;
+
+                if (takeProfitPips <= 0)
+                {
+                    Print("ADD-ON REJECTED: Original TP already reached.");
+                    return;
+                }
+            }
+
+            Print(
+                "POSITION ADD-ON SIGNAL | Direction: {0} | Level: {1} | Close: {2} | Volume: {3}",
+                firstPosition.TradeType,
+                breakoutLevel,
+                closedPrice,
+                volume);
+
+            _lastAddOnSignalBarTime = signalBarTime;
+
+            _isOpeningAddOn = true;
+
+            try
+            {
+                var result = ExecuteMarketOrder(
+                    firstPosition.TradeType,
+                    SymbolName,
+                    volume,
+                    BotLabel,
+                    stopLossPips,
+                    takeProfitPips);
+
+                if (result.IsSuccessful)
+                {
+                    _lastAddOnPivotTime = pivotTime;
+
+                    Print(
+                        "POSITION ADD-ON OPENED | ID: {0} | Volume: {1} | Pivot: {2}",
+                        result.Position.Id,
+                        result.Position.VolumeInUnits,
+                        pivotTime);
+                }
+                else
+                {
+                    Print(
+                        "POSITION ADD-ON FAILED | Error: {0}",
+                        result.Error);
+                }
+            }
+            finally
+            {
+                _isOpeningAddOn = false;
+            }
         }
 
         // PIVOT HELPERS
