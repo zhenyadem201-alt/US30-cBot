@@ -7012,150 +7012,106 @@ namespace cAlgo.Robots
 
             if (EnableSwingTrailing && state != null)
             {
-                // Режим BOS_ONLY:
-                // активация и перемещение SL только по BOS.
-                if (SwingTrailingMode == SwingTrailingActivationMode.BOS_ONLY)
+                int pivotIndex = -1;
+                double candidateStop = double.NaN;
+
+                DateTime bosBreakTime = DateTime.MinValue;
+                DateTime pullbackConfirmTime = DateTime.MinValue;
+
+                bool requiresBos =
+                    SwingTrailingMode == SwingTrailingActivationMode.BOS ||
+                    SwingTrailingMode == SwingTrailingActivationMode.BOS_ONLY;
+
+                bool structureConfirmed;
+
+                if (requiresBos)
                 {
-                    int bosPivotIndex = -1;
-                    double bosStopPrice = double.NaN;
-                    DateTime bosBreakTime = DateTime.MinValue;
-
-                    if (TryGetLatestPostEntryBOSStop(
+                    structureConfirmed = TryGetLatestPostEntryBOSStop(
                         position,
-                        out bosPivotIndex,
-                        out bosStopPrice,
-                        out bosBreakTime) &&
-                        bosBreakTime > state.LastTrailingBosBreakTime)
-                    {
-                        if (!state.SwingTrailingStarted)
-                        {
-                            state.SwingTrailingStarted = true;
-
-                            if (EnableAdaptiveSwingTrailing)
-                            {
-                                state.AdaptiveActivationBarTime =
-                                    _trailingStructureBars != null &&
-                                    _trailingStructureBars.Count >= 2
-                                        ? _trailingStructureBars.OpenTimes[
-                                            _trailingStructureBars.Count - 2]
-                                        : Server.Time;
-
-                                state.LastStrengthAnalysisBarTime =
-                                    state.AdaptiveActivationBarTime;
-
-                                state.LastStrengthScore = -1;
-                            }
-
-                            SavePositionManagementState(position.Id, state);
-
-                            Print(
-                                "BOS ONLY TRAILING ACTIVATED | Position={0} | TF={1}",
-                                position.Id,
-                                TrailingStructureTimeframe);
-                        }
-
-                        // Не отмечаем BOS обработанным заранее.
-                        // Сначала проверяем, удалось ли обработать новый SL.
-                        if (bosPivotIndex >= 0 &&
-                            !double.IsNaN(bosStopPrice) &&
-                            !double.IsInfinity(bosStopPrice))
-                        {
-                            bool stopHandled = TryMoveStopToStructureHLorLH(
-                                position,
-                                bosPivotIndex,
-                                bosStopPrice);
-
-                            if (stopHandled)
-                            {
-                                state.LastTrailingBosBreakTime = bosBreakTime;
-                                SavePositionManagementState(position.Id, state);
-
-                                Print(
-                                    "BOS ONLY | BOS PROCESSED | Position={0} | BOS Time={1}",
-                                    position.Id,
-                                    bosBreakTime);
-                            }
-                            else
-                            {
-                                Print(
-                                    "BOS ONLY | RETRY PENDING | Position={0} | BOS Time={1}",
-                                    position.Id,
-                                    bosBreakTime);
-                            }
-                        }
-                    }
+                        out pivotIndex,
+                        out candidateStop,
+                        out bosBreakTime,
+                        out pullbackConfirmTime);
                 }
                 else
                 {
-                    bool bosConfirmed =
-                        SwingTrailingMode == SwingTrailingActivationMode.BOS &&
-                        HasPostEntryStructureBreak(position);
+                    structureConfirmed = TryGetLatestPostEntryHLorLH(
+                        position,
+                        1,
+                        out pivotIndex,
+                        out candidateStop,
+                        out pullbackConfirmTime);
+                }
 
-                    int hlLhPivotIndex = -1;
-                    double hlLhStopPrice = double.NaN;
-                    DateTime pullbackConfirmTime = DateTime.MinValue;
+                bool newPullback =
+                    structureConfirmed &&
+                    pullbackConfirmTime != DateTime.MinValue &&
+                    pullbackConfirmTime > state.LastTrailingPullbackConfirmTime;
 
-                    bool hlLhConfirmed =
-                        TryGetLatestPostEntryHLorLH(
-                            position,
-                            1,
-                            out hlLhPivotIndex,
-                            out hlLhStopPrice,
-                            out pullbackConfirmTime);
+                if (!state.SwingTrailingStarted && newPullback)
+                {
+                    state.SwingTrailingStarted = true;
 
-                    bool activationAllowed =
-                        SwingTrailingMode == SwingTrailingActivationMode.BOS
-                            ? bosConfirmed
-                            : hlLhConfirmed;
-
-                    if (!state.SwingTrailingStarted && activationAllowed)
+                    if (EnableAdaptiveSwingTrailing)
                     {
-                        state.SwingTrailingStarted = true;
+                        state.AdaptiveActivationBarTime =
+                            _trailingStructureBars != null &&
+                            _trailingStructureBars.Count >= 2
+                                ? _trailingStructureBars.OpenTimes[
+                                    _trailingStructureBars.Count - 2]
+                                : Server.Time;
 
-                        if (EnableAdaptiveSwingTrailing)
+                        state.LastStrengthAnalysisBarTime =
+                            state.AdaptiveActivationBarTime;
+
+                        state.LastStrengthScore = -1;
+                    }
+
+                    SavePositionManagementState(position.Id, state);
+
+                    Print(
+                        "SWING TRAILING ACTIVATED | Position={0} | Mode={1} | BOS={2} | Pullback={3}",
+                        position.Id,
+                        SwingTrailingMode,
+                        requiresBos ? bosBreakTime.ToString() : "NOT REQUIRED",
+                        pullbackConfirmTime);
+                }
+
+                if (state.SwingTrailingStarted && newPullback)
+                {
+                    bool stopHandled = TryMoveStopToStructureHLorLH(
+                        position,
+                        pivotIndex,
+                        candidateStop);
+
+                    if (stopHandled)
+                    {
+                        state.LastTrailingPullbackConfirmTime =
+                            pullbackConfirmTime;
+
+                        if (requiresBos)
                         {
-                            state.AdaptiveActivationBarTime =
-                                _trailingStructureBars != null &&
-                                _trailingStructureBars.Count >= 2
-                                    ? _trailingStructureBars.OpenTimes[
-                                        _trailingStructureBars.Count - 2]
-                                    : Server.Time;
-
-                            state.LastStrengthAnalysisBarTime =
-                                state.AdaptiveActivationBarTime;
-
-                            state.LastStrengthScore = -1;
+                            state.LastTrailingBosBreakTime =
+                                bosBreakTime;
                         }
 
                         SavePositionManagementState(position.Id, state);
 
                         Print(
-                            "SWING TRAILING ACTIVATED | Position={0} | Mode={1} | TF={2}",
+                            "SWING TRAILING | SL UPDATED | Position={0} | Mode={1} | BOS={2} | Pullback={3} | SL={4}",
                             position.Id,
                             SwingTrailingMode,
-                            TrailingStructureTimeframe);
+                            requiresBos ? bosBreakTime.ToString() : "NOT REQUIRED",
+                            pullbackConfirmTime,
+                            candidateStop);
                     }
-
-                    if (state.SwingTrailingStarted &&
-                        hlLhConfirmed &&
-                        pullbackConfirmTime != DateTime.MinValue &&
-                        pullbackConfirmTime > state.LastTrailingPullbackConfirmTime)
+                    else
                     {
-                        bool stopHandled = TryMoveStopToStructureHLorLH(
-                            position,
-                            hlLhPivotIndex,
-                            hlLhStopPrice);
-
-                        if (stopHandled)
-                        {
-                            state.LastTrailingPullbackConfirmTime = pullbackConfirmTime;
-                            SavePositionManagementState(position.Id, state);
-
-                            Print(
-                                "PULLBACK TRAILING | PROCESSED | Position={0} | ConfirmTime={1}",
-                                position.Id,
-                                pullbackConfirmTime);
-                        }
+                        Print(
+                            "SWING TRAILING | RETRY PENDING | Position={0} | Pullback={1} | Candidate SL={2}",
+                            position.Id,
+                            pullbackConfirmTime,
+                            candidateStop);
                     }
                 }
             }
@@ -7357,11 +7313,13 @@ namespace cAlgo.Robots
             Position position,
             out int selectedPivotIndex,
             out double candidateStop,
-            out DateTime selectedBosBreakTime)
+            out DateTime selectedBosBreakTime,
+            out DateTime pullbackConfirmTime)
         {
             selectedPivotIndex = -1;
             candidateStop = double.NaN;
             selectedBosBreakTime = DateTime.MinValue;
+            pullbackConfirmTime = DateTime.MinValue;
 
             if (_trailingStructureBars == null)
                 return false;
@@ -7377,12 +7335,8 @@ namespace cAlgo.Robots
             double breakBuffer =
                 TrailingStructureBreakBufferPips * Symbol.PipSize;
 
-            double swingBuffer =
-                GetAdaptiveSwingBufferPips(position) * Symbol.PipSize;
-
             int latestBosBreakIndex = -1;
             int latestBreakPivotIndex = -1;
-            int latestPossiblePivotForBos = -1;
 
             // Ищем самый последний подтверждённый BOS после входа.
             for (int breakIndex = 1;
@@ -7392,12 +7346,12 @@ namespace cAlgo.Robots
                 if (bars.OpenTimes[breakIndex] <= position.EntryTime)
                     continue;
 
-                int latestPossiblePivot = breakIndex - strength - 1;
+                int latestPossiblePivot =
+                    breakIndex - strength - 1;
 
                 if (latestPossiblePivot < strength)
                     continue;
 
-                // Lookback ограничивает поиск уровня BOS.
                 int firstBosPivot = Math.Max(
                     strength,
                     latestPossiblePivot - TrailingSwingLookback + 1);
@@ -7405,8 +7359,8 @@ namespace cAlgo.Robots
                 double structureLevel = double.NaN;
                 int breakPivotIndex = -1;
 
-                // BUY: последний Swing High.
-                // SELL: последний Swing Low.
+                // BUY: пробой последнего Swing High.
+                // SELL: пробой последнего Swing Low.
                 for (int pivotIndex = latestPossiblePivot;
                      pivotIndex >= firstBosPivot;
                      pivotIndex--)
@@ -7433,8 +7387,11 @@ namespace cAlgo.Robots
                     double.IsNaN(structureLevel))
                     continue;
 
-                double previousClose = bars.ClosePrices[breakIndex - 1];
-                double currentClose = bars.ClosePrices[breakIndex];
+                double previousClose =
+                    bars.ClosePrices[breakIndex - 1];
+
+                double currentClose =
+                    bars.ClosePrices[breakIndex];
 
                 bool bosConfirmed =
                     position.TradeType == TradeType.Buy
@@ -7446,116 +7403,43 @@ namespace cAlgo.Robots
                 if (!bosConfirmed)
                     continue;
 
-                // Запоминаем именно самый свежий BOS.
+                // Сохраняем самый свежий BOS.
                 latestBosBreakIndex = breakIndex;
                 latestBreakPivotIndex = breakPivotIndex;
-                latestPossiblePivotForBos = latestPossiblePivot;
             }
 
-            // Если BOS после входа не найден — SL не перемещаем.
             if (latestBosBreakIndex < 0)
                 return false;
 
             selectedBosBreakTime =
                 bars.OpenTimes[latestBosBreakIndex];
 
-            int oppositePivotIndex = -1;
+            // ВАЖНО:
+            // Ищем HL/LH только после свечи BOS.
+            // Предыдущая коррекция для сравнения может быть до BOS.
+            bool pullbackFound = TryGetLatestPostEntryHLorLH(
+                position,
+                latestBosBreakIndex + 1,
+                out selectedPivotIndex,
+                out candidateStop,
+                out pullbackConfirmTime);
 
-            // Ищем последний подтверждённый противоположный свинг
-            // после входа и до свечи BOS.
-            //
-            // BUY: последний Swing Low (кандидат на HL).
-            // SELL: последний Swing High (кандидат на LH).
-            //
-            // Свинг может находиться как до пробитого pivot,
-            // так и после него. Главное — он должен быть до BOS
-            // и подтверждён к моменту BOS.
-
-            for (int pivotIndex = latestPossiblePivotForBos;
-                 pivotIndex >= strength;
-                 pivotIndex--)
-            {
-                // Свинг должен сформироваться после открытия позиции.
-                if (bars.OpenTimes[pivotIndex] <= position.EntryTime)
-                    continue;
-
-                bool isOppositePivot =
-                    position.TradeType == TradeType.Buy
-                        ? IsPivotLow(bars, pivotIndex, strength)
-                        : IsPivotHigh(bars, pivotIndex, strength);
-
-                if (!isOppositePivot)
-                    continue;
-
-                oppositePivotIndex = pivotIndex;
-                break;
-            }
-
-            // Если у последнего BOS нет подходящего свинга,
-            // не используем старый BOS вместо него.
-            if (oppositePivotIndex < 0)
-                return false;
-            // Проверяем, что найденный pivot действительно является HL или LH.
-            int previousOppositePivotIndex = -1;
-
-            for (int pivotIndex = oppositePivotIndex - 1;
-                 pivotIndex >= strength;
-                 pivotIndex--)
-            {
-                bool isPreviousOppositePivot =
-                    position.TradeType == TradeType.Buy
-                        ? IsPivotLow(bars, pivotIndex, strength)
-                        : IsPivotHigh(bars, pivotIndex, strength);
-
-                if (!isPreviousOppositePivot)
-                    continue;
-
-                previousOppositePivotIndex = pivotIndex;
-                break;
-            }
-
-            if (previousOppositePivotIndex < 0)
+            if (!pullbackFound)
             {
                 Print(
-                    "BOS ONLY TRAILING WAITING | Position={0} | Previous swing not found",
-                    position.Id);
+                    "BOS TRAILING WAITING | Position={0} | BOS={1} | Waiting for confirmed post-BOS pullback",
+                    position.Id,
+                    selectedBosBreakTime);
+
                 return false;
             }
-
-            bool validHigherLow =
-                position.TradeType == TradeType.Buy &&
-                bars.LowPrices[oppositePivotIndex] >
-                bars.LowPrices[previousOppositePivotIndex];
-
-            bool validLowerHigh =
-                position.TradeType == TradeType.Sell &&
-                bars.HighPrices[oppositePivotIndex] <
-                bars.HighPrices[previousOppositePivotIndex];
-
-            if (!validHigherLow && !validLowerHigh)
-            {
-                Print(
-                    "BOS ONLY TRAILING WAITING | Position={0} | Not a valid HL/LH",
-                    position.Id);
-                return false;
-            }
-
-
-            // Рассчитываем SL за противоположным свингом.
-            candidateStop =
-                position.TradeType == TradeType.Buy
-                    ? bars.LowPrices[oppositePivotIndex] - swingBuffer
-                    : bars.HighPrices[oppositePivotIndex] + swingBuffer;
-
-            candidateStop = NormalizePriceToTick(candidateStop);
-            selectedPivotIndex = oppositePivotIndex;
 
             Print(
-                "BOS ONLY TRAILING CANDIDATE | Position={0} | BOS={1} | BrokenPivot={2} | OppositeSwing={3} | SL={4}",
+                "BOS + PULLBACK CONFIRMED | Position={0} | BOS={1} | BrokenPivot={2} | Pullback={3} | SL={4}",
                 position.Id,
-                bars.OpenTimes[latestBosBreakIndex],
+                selectedBosBreakTime,
                 bars.OpenTimes[latestBreakPivotIndex],
-                bars.OpenTimes[oppositePivotIndex],
+                pullbackConfirmTime,
                 candidateStop);
 
             return true;
@@ -7716,7 +7600,7 @@ namespace cAlgo.Robots
 
             if (!TryFindConfirmedPullback(
                 position,
-                firstAllowedIndex,
+                1,
                 runStartIndex - 1,
                 out previousExtremeIndex,
                 out previousExtremePrice,
