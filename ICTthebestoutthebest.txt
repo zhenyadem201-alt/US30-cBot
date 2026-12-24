@@ -7587,21 +7587,18 @@ namespace cAlgo.Robots
             Bars bars = _trailingStructureBars;
 
             int lastClosed = bars.Count - 2;
-            // Для сравнения HL/LH используем минимальный Swing Strength.
-            // Это не заставляет ждать подтверждения по большой адаптивной силе.
-            int strength = 1;
 
-            if (lastClosed <= strength * 2)
+            if (lastClosed <= firstAllowedIndex)
                 return false;
 
             int searchEnd = lastClosed;
 
-            // Проверяем подтверждённые откаты от самого нового к более старым.
+            // Ищем подтверждённые откаты от самого нового к более старым.
             while (searchEnd >= firstAllowedIndex)
             {
                 int extremeIndex;
                 double extremePrice;
-                int confirmIndex;
+                int pullbackConfirmIndex;
                 int runStartIndex;
 
                 if (!TryFindConfirmedPullback(
@@ -7610,49 +7607,41 @@ namespace cAlgo.Robots
                     searchEnd,
                     out extremeIndex,
                     out extremePrice,
-                    out confirmIndex,
+                    out pullbackConfirmIndex,
                     out runStartIndex))
                 {
                     return false;
                 }
 
-                // Ищем последний уже подтверждённый структурный
-                // Swing Low для BUY или Swing High для SELL.
-                // Он может находиться до открытия позиции.
-                int previousPivotIndex = -1;
+                // Ищем предыдущий подтверждённый откат.
+                // Не используем IsPivotLow/IsPivotHigh:
+                // сравниваем непосредственно экстремумы двух откатов.
+                int previousExtremeIndex;
+                double previousExtremePrice;
+                int previousConfirmIndex;
+                int previousRunStartIndex;
 
-                int previousSearchEnd =
-                    runStartIndex - strength - 1;
+                int previousSearchEnd = runStartIndex - 1;
 
                 int previousSearchStart = Math.Max(
-                    strength,
-                    previousSearchEnd - TrailingSwingLookback + 1);
+                    firstAllowedIndex,
+                    runStartIndex - TrailingSwingLookback);
 
-                for (int i = previousSearchEnd;
-                     i >= previousSearchStart;
-                     i--)
-                {
-                    bool isPreviousPivot =
-                        position.TradeType == TradeType.Buy
-                            ? IsPivotLow(bars, i, strength)
-                            : IsPivotHigh(bars, i, strength);
-
-                    if (isPreviousPivot)
-                    {
-                        previousPivotIndex = i;
-                        break;
-                    }
-                }
+                bool previousPullbackFound =
+                    previousSearchEnd > previousSearchStart &&
+                    TryFindConfirmedPullback(
+                        position,
+                        previousSearchStart,
+                        previousSearchEnd,
+                        out previousExtremeIndex,
+                        out previousExtremePrice,
+                        out previousConfirmIndex,
+                        out previousRunStartIndex);
 
                 bool validStructure = false;
 
-                if (previousPivotIndex >= 0)
+                if (previousPullbackFound)
                 {
-                    double previousExtremePrice =
-                        position.TradeType == TradeType.Buy
-                            ? bars.LowPrices[previousPivotIndex]
-                            : bars.HighPrices[previousPivotIndex];
-
                     bool validHigherLow =
                         position.TradeType == TradeType.Buy &&
                         extremePrice > previousExtremePrice;
@@ -7664,9 +7653,11 @@ namespace cAlgo.Robots
                     validStructure = validHigherLow || validLowerHigh;
                 }
 
-                // Первый откат после BOS разрешаем использовать сразу.
-                // Следующие переносы должны пройти обычную проверку HL/LH.
-                if (validStructure || allowInitialPullback)
+                // Первый откат после BOS можно использовать сразу.
+                // Каждый следующий должен образовать новый HL или LH
+                // относительно непосредственно предыдущего подтверждённого отката.
+                if (validStructure ||
+                    (allowInitialPullback && !previousPullbackFound))
                 {
                     double buffer =
                         GetAdaptiveSwingBufferPips(position) *
@@ -7680,15 +7671,18 @@ namespace cAlgo.Robots
                     candidateStop = NormalizePriceToTick(candidateStop);
 
                     selectedPivotIndex = extremeIndex;
-                    confirmTime = bars.OpenTimes[confirmIndex];
+                    confirmTime = bars.OpenTimes[pullbackConfirmIndex];
 
                     Print(
                         "HL/LH CONFIRMED | Position={0} | Type={1} | " +
-                        "InitialPullback={2} | NewExtreme={3} | " +
-                        "ConfirmTime={4} | SL={5}",
+                        "InitialPullback={2} | PreviousExtreme={3} | " +
+                        "NewExtreme={4} | ConfirmTime={5} | SL={6}",
                         position.Id,
                         position.TradeType,
-                        allowInitialPullback && !validStructure,
+                        !previousPullbackFound,
+                        previousPullbackFound
+                            ? previousExtremePrice
+                            : double.NaN,
                         extremePrice,
                         confirmTime,
                         candidateStop);
@@ -7696,8 +7690,9 @@ namespace cAlgo.Robots
                     return true;
                 }
 
-                // Последний откат не подходит — проверяем предыдущий.
-                searchEnd = confirmIndex - 1;
+                // Последний откат не образовал HL/LH.
+                // Проверяем более ранний подтверждённый откат.
+                searchEnd = pullbackConfirmIndex - 1;
             }
 
             return false;
