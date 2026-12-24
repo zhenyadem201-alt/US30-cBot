@@ -7475,7 +7475,8 @@ namespace cAlgo.Robots
                  candidateConfirm > first;
                  candidateConfirm--)
             {
-                // Учитываем только закрытую свечу продолжения.
+                // Свеча продолжения должна быть закрытой
+                // и иметь цвет в направлении сделки.
                 bool confirmedCandle = isSell
                     ? bars.ClosePrices[candidateConfirm] < bars.OpenPrices[candidateConfirm]
                     : bars.ClosePrices[candidateConfirm] > bars.OpenPrices[candidateConfirm];
@@ -7485,7 +7486,7 @@ namespace cAlgo.Robots
 
                 int lastPullbackIndex = candidateConfirm - 1;
 
-                // Перед продолжением должна быть свеча отката.
+                // Перед свечой продолжения должна быть свеча отката.
                 bool isPullbackCandle = isSell
                     ? bars.ClosePrices[lastPullbackIndex] > bars.OpenPrices[lastPullbackIndex]
                     : bars.ClosePrices[lastPullbackIndex] < bars.OpenPrices[lastPullbackIndex];
@@ -7493,7 +7494,7 @@ namespace cAlgo.Robots
                 if (!isPullbackCandle)
                     continue;
 
-                // Собираем всю последовательность свечей отката.
+                // Находим начало всей последовательности отката.
                 int runStart = lastPullbackIndex;
 
                 while (runStart > first)
@@ -7513,12 +7514,8 @@ namespace cAlgo.Robots
                 if (bars.OpenTimes[runStart] <= position.EntryTime)
                     continue;
 
-                // Определяем границу и экстремум всей группы.
+                // Находим экстремум всего отката для сравнения HL/LH.
                 int selected = runStart;
-
-                double groupBoundary = isSell
-                    ? bars.LowPrices[runStart]
-                    : bars.HighPrices[runStart];
 
                 double extreme = isSell
                     ? bars.HighPrices[runStart]
@@ -7528,9 +7525,6 @@ namespace cAlgo.Robots
                 {
                     if (isSell)
                     {
-                        if (bars.LowPrices[i] < groupBoundary)
-                            groupBoundary = bars.LowPrices[i];
-
                         if (bars.HighPrices[i] > extreme)
                         {
                             extreme = bars.HighPrices[i];
@@ -7539,9 +7533,6 @@ namespace cAlgo.Robots
                     }
                     else
                     {
-                        if (bars.HighPrices[i] > groupBoundary)
-                            groupBoundary = bars.HighPrices[i];
-
                         if (bars.LowPrices[i] < extreme)
                         {
                             extreme = bars.LowPrices[i];
@@ -7550,13 +7541,8 @@ namespace cAlgo.Robots
                     }
                 }
 
-                // Продолжение должно пробить границу ВСЕЙ группы отката.
-                bool brokePullback = isSell
-                    ? bars.ClosePrices[candidateConfirm] < groupBoundary
-                    : bars.ClosePrices[candidateConfirm] > groupBoundary;
-
-                if (!brokePullback)
-                    continue;
+                // Не ждём пробоя High/Low всей группы отката.
+                // Достаточно закрытия первой свечи продолжения.
 
                 extremeIndex = selected;
                 extremePrice = extreme;
@@ -7659,14 +7645,17 @@ namespace cAlgo.Robots
                 GetAdaptiveSwingBufferPips(position) *
                 Symbol.PipSize;
 
+            // BUY: SL под Low первой зелёной свечи.
+            // SELL: SL над High первой красной свечи.
             candidateStop =
                 position.TradeType == TradeType.Buy
-                    ? extremePrice - buffer
-                    : extremePrice + buffer;
+                    ? bars.LowPrices[pullbackConfirmIndex] - buffer
+                    : bars.HighPrices[pullbackConfirmIndex] + buffer;
 
             candidateStop = NormalizePriceToTick(candidateStop);
 
-            selectedPivotIndex = extremeIndex;
+            // Используем свечу продолжения для проверки и обработки.
+            selectedPivotIndex = pullbackConfirmIndex;
             confirmTime = bars.OpenTimes[pullbackConfirmIndex];
 
             Print(
@@ -7684,91 +7673,6 @@ namespace cAlgo.Robots
                 candidateStop);
 
             return true;
-        }
-
-                // Ищем предыдущий подтверждённый откат.
-                // Не используем IsPivotLow/IsPivotHigh:
-                // сравниваем непосредственно экстремумы двух откатов.
-                int previousExtremeIndex;
-                double previousExtremePrice;
-                int previousConfirmIndex;
-                int previousRunStartIndex;
-
-                int previousSearchEnd = runStartIndex - 1;
-
-                int previousSearchStart = Math.Max(
-                    firstAllowedIndex,
-                    runStartIndex - TrailingSwingLookback);
-
-                bool previousPullbackFound =
-                    previousSearchEnd > previousSearchStart &&
-                    TryFindConfirmedPullback(
-                        position,
-                        previousSearchStart,
-                        previousSearchEnd,
-                        out previousExtremeIndex,
-                        out previousExtremePrice,
-                        out previousConfirmIndex,
-                        out previousRunStartIndex);
-
-                bool validStructure = false;
-
-                if (previousPullbackFound)
-                {
-                    bool validHigherLow =
-                        position.TradeType == TradeType.Buy &&
-                        extremePrice > previousExtremePrice;
-
-                    bool validLowerHigh =
-                        position.TradeType == TradeType.Sell &&
-                        extremePrice < previousExtremePrice;
-
-                    validStructure = validHigherLow || validLowerHigh;
-                }
-
-                // Первый откат после BOS можно использовать сразу.
-                // Каждый следующий должен образовать новый HL или LH
-                // относительно непосредственно предыдущего подтверждённого отката.
-                if (validStructure ||
-                    (allowInitialPullback && !previousPullbackFound))
-                {
-                    double buffer =
-                        GetAdaptiveSwingBufferPips(position) *
-                        Symbol.PipSize;
-
-                    candidateStop =
-                        position.TradeType == TradeType.Buy
-                            ? extremePrice - buffer
-                            : extremePrice + buffer;
-
-                    candidateStop = NormalizePriceToTick(candidateStop);
-
-                    selectedPivotIndex = extremeIndex;
-                    confirmTime = bars.OpenTimes[pullbackConfirmIndex];
-
-                    Print(
-                        "HL/LH CONFIRMED | Position={0} | Type={1} | " +
-                        "InitialPullback={2} | PreviousExtreme={3} | " +
-                        "NewExtreme={4} | ConfirmTime={5} | SL={6}",
-                        position.Id,
-                        position.TradeType,
-                        !previousPullbackFound,
-                        previousPullbackFound
-                            ? previousExtremePrice
-                            : double.NaN,
-                        extremePrice,
-                        confirmTime,
-                        candidateStop);
-
-                    return true;
-                }
-
-                // Последний откат не образовал HL/LH.
-                // Проверяем более ранний подтверждённый откат.
-                searchEnd = pullbackConfirmIndex - 1;
-            }
-
-            return false;
         }
 
         private bool TryMoveStopToStructureHLorLH(
