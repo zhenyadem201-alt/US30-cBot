@@ -589,6 +589,8 @@ namespace cAlgo.Robots
             public DateTime LastStrengthAnalysisBarTime = DateTime.MinValue;
             // BOS_ONLY: последний BOS, по которому уже обработан Stop Loss.
             public DateTime LastTrailingBosBreakTime = DateTime.MinValue;
+            // Последняя подтверждённая коррекция, по которой обработан SL.
+            public DateTime LastTrailingPullbackConfirmTime = DateTime.MinValue;
 
             public int LastStrengthScore = -1;
 
@@ -6085,7 +6087,7 @@ namespace cAlgo.Robots
         {
             string value = string.Format(
                 CultureInfo.InvariantCulture,
-                "{0:R}|{1:R}|{2}|{3}|{4}|{5}|{6}|{7}|{8}|{9}|{10}",
+                "{0:R}|{1:R}|{2}|{3}|{4}|{5}|{6}|{7}|{8}|{9}|{10}|{11}",
                 state.InitialRiskPips,
                 state.InitialStopLoss,
                 state.BreakEvenCompleted,
@@ -6096,7 +6098,8 @@ namespace cAlgo.Robots
                 state.PendingStrengthState,
                 state.PendingStrengthCount,
                 state.AdaptiveActivationBarTime.ToString("o", CultureInfo.InvariantCulture),
-                state.LastTrailingBosBreakTime.ToString("o", CultureInfo.InvariantCulture));
+                state.LastTrailingBosBreakTime.ToString("o", CultureInfo.InvariantCulture),
+                state.LastTrailingPullbackConfirmTime.ToString("o", CultureInfo.InvariantCulture));
 
             LocalStorage.SetString(
                 GetPositionStateKey(positionId),
@@ -6128,7 +6131,8 @@ namespace cAlgo.Robots
             if (parts.Length != 4 &&
                 parts.Length != 9 &&
                 parts.Length != 10 &&
-                parts.Length != 11)
+                parts.Length != 11 &&
+                parts.Length != 12)
                 return false;
 
             double initialRisk;
@@ -6271,7 +6275,7 @@ namespace cAlgo.Robots
                             state.AdaptiveActivationBarTime = activationTime;
                         }
 
-                        if (parts.Length == 11)
+                        if (parts.Length >= 11)
                         {
                             DateTime lastBosTime;
 
@@ -6282,6 +6286,20 @@ namespace cAlgo.Robots
                                 out lastBosTime))
                             {
                                 state.LastTrailingBosBreakTime = lastBosTime;
+                            }
+                        }
+
+                        if (parts.Length == 12)
+                        {
+                            DateTime lastPullbackConfirmTime;
+
+                            if (DateTime.TryParse(
+                                parts[11],
+                                CultureInfo.InvariantCulture,
+                                DateTimeStyles.RoundtripKind,
+                                out lastPullbackConfirmTime))
+                            {
+                                state.LastTrailingPullbackConfirmTime = lastPullbackConfirmTime;
                             }
                         }
                     }
@@ -7075,12 +7093,14 @@ namespace cAlgo.Robots
 
                     int hlLhPivotIndex = -1;
                     double hlLhStopPrice = double.NaN;
+                    DateTime pullbackConfirmTime = DateTime.MinValue;
 
                     bool hlLhConfirmed =
                         TryGetLatestPostEntryHLorLH(
                             position,
                             out hlLhPivotIndex,
-                            out hlLhStopPrice);
+                            out hlLhStopPrice,
+                            out pullbackConfirmTime);
 
                     bool activationAllowed =
                         SwingTrailingMode == SwingTrailingActivationMode.BOS
@@ -7115,12 +7135,26 @@ namespace cAlgo.Robots
                             TrailingStructureTimeframe);
                     }
 
-                    if (state.SwingTrailingStarted && hlLhConfirmed)
+                    if (state.SwingTrailingStarted &&
+                        hlLhConfirmed &&
+                        pullbackConfirmTime != DateTime.MinValue &&
+                        pullbackConfirmTime > state.LastTrailingPullbackConfirmTime)
                     {
-                        TryMoveStopToStructureHLorLH(
+                        bool stopHandled = TryMoveStopToStructureHLorLH(
                             position,
                             hlLhPivotIndex,
                             hlLhStopPrice);
+
+                        if (stopHandled)
+                        {
+                            state.LastTrailingPullbackConfirmTime = pullbackConfirmTime;
+                            SavePositionManagementState(position.Id, state);
+
+                            Print(
+                                "PULLBACK TRAILING | PROCESSED | Position={0} | ConfirmTime={1}",
+                                position.Id,
+                                pullbackConfirmTime);
+                        }
                     }
                 }
             }
@@ -7531,10 +7565,12 @@ namespace cAlgo.Robots
             int firstAllowedIndex,
             int lastClosedIndex,
             out int extremeIndex,
-            out double extremePrice)
+            out double extremePrice,
+            out int confirmIndex)
         {
             extremeIndex = -1;
             extremePrice = double.NaN;
+            confirmIndex = -1;
 
             if (_trailingStructureBars == null)
                 return false;
@@ -7543,56 +7579,51 @@ namespace cAlgo.Robots
 
             int first = Math.Max(1, firstAllowedIndex);
 
-            for (int confirmIndex = lastClosedIndex;
-                 confirmIndex > first;
-                 confirmIndex--)
+            for (int candidateConfirm = lastClosedIndex;
+                 candidateConfirm > first;
+                 candidateConfirm--)
             {
-                bool confirmed =
-                    position.TradeType == TradeType.Sell
-                        ? bars.ClosePrices[confirmIndex] <
-                          bars.OpenPrices[confirmIndex]
-                        : bars.ClosePrices[confirmIndex] >
-                          bars.OpenPrices[confirmIndex];
+                bool isSell = position.TradeType == TradeType.Sell;
 
-                if (!confirmed)
+                // Подтверждение учитывается только после закрытия свечи:
+                // SELL: красная свеча; BUY: зелёная свеча.
+                bool confirmedCandle = isSell
+                    ? bars.ClosePrices[candidateConfirm] < bars.OpenPrices[candidateConfirm]
+                    : bars.ClosePrices[candidateConfirm] > bars.OpenPrices[candidateConfirm];
+
+                if (!confirmedCandle)
                     continue;
 
-                int previousIndex = confirmIndex - 1;
+                int lastPullbackIndex = candidateConfirm - 1;
 
-                bool previousOpposite =
-                    position.TradeType == TradeType.Sell
-                        ? bars.ClosePrices[previousIndex] >
-                          bars.OpenPrices[previousIndex]
-                        : bars.ClosePrices[previousIndex] <
-                          bars.OpenPrices[previousIndex];
+                // Свеча непосредственно перед подтверждением должна быть откатной:
+                // SELL: зелёная свеча; BUY: красная свеча.
+                bool isPullbackCandle = isSell
+                    ? bars.ClosePrices[lastPullbackIndex] > bars.OpenPrices[lastPullbackIndex]
+                    : bars.ClosePrices[lastPullbackIndex] < bars.OpenPrices[lastPullbackIndex];
 
-                if (!previousOpposite)
+                if (!isPullbackCandle)
                     continue;
 
-                // Подтверждение должно закрыться за экстремумом
-                // последней противоположной свечи.
-                bool brokePullback =
-                    position.TradeType == TradeType.Sell
-                        ? bars.ClosePrices[confirmIndex] <
-                          bars.LowPrices[previousIndex]
-                        : bars.ClosePrices[confirmIndex] >
-                          bars.HighPrices[previousIndex];
+                // SELL: красная свеча закрывается ниже Low последней зелёной свечи.
+                // BUY: зелёная свеча закрывается выше High последней красной свечи.
+                bool brokePullback = isSell
+                    ? bars.ClosePrices[candidateConfirm] < bars.LowPrices[lastPullbackIndex]
+                    : bars.ClosePrices[candidateConfirm] > bars.HighPrices[lastPullbackIndex];
 
                 if (!brokePullback)
                     continue;
 
-                int runStart = previousIndex;
+                // Собираем всю группу свечей отката (одна или несколько свечей).
+                int runStart = lastPullbackIndex;
 
                 while (runStart > first)
                 {
                     int check = runStart - 1;
 
-                    bool samePullbackDirection =
-                        position.TradeType == TradeType.Sell
-                            ? bars.ClosePrices[check] >
-                              bars.OpenPrices[check]
-                            : bars.ClosePrices[check] <
-                              bars.OpenPrices[check];
+                    bool samePullbackDirection = isSell
+                        ? bars.ClosePrices[check] > bars.OpenPrices[check]
+                        : bars.ClosePrices[check] < bars.OpenPrices[check];
 
                     if (!samePullbackDirection)
                         break;
@@ -7603,15 +7634,17 @@ namespace cAlgo.Robots
                 if (bars.OpenTimes[runStart] <= position.EntryTime)
                     continue;
 
-                int selected = previousIndex;
-                double extreme =
-                    position.TradeType == TradeType.Sell
-                        ? bars.HighPrices[selected]
-                        : bars.LowPrices[selected];
+                // Экстремум берётся по всей группе свечей отката:
+                // SELL: максимальный High всей группы зелёных свечей.
+                // BUY: минимальный Low всей группы красных свечей.
+                int selected = lastPullbackIndex;
+                double extreme = isSell
+                    ? bars.HighPrices[selected]
+                    : bars.LowPrices[selected];
 
-                for (int i = runStart; i <= previousIndex; i++)
+                for (int i = runStart; i <= lastPullbackIndex; i++)
                 {
-                    if (position.TradeType == TradeType.Sell)
+                    if (isSell)
                     {
                         if (bars.HighPrices[i] > extreme)
                         {
@@ -7631,6 +7664,7 @@ namespace cAlgo.Robots
 
                 extremeIndex = selected;
                 extremePrice = extreme;
+                confirmIndex = candidateConfirm;
                 return true;
             }
 
@@ -7640,10 +7674,12 @@ namespace cAlgo.Robots
         private bool TryGetLatestPostEntryHLorLH(
             Position position,
             out int selectedPivotIndex,
-            out double candidateStop)
+            out double candidateStop,
+            out DateTime confirmTime)
         {
             selectedPivotIndex = -1;
             candidateStop = double.NaN;
+            confirmTime = DateTime.MinValue;
 
             if (_trailingStructureBars == null)
                 return false;
@@ -7654,52 +7690,15 @@ namespace cAlgo.Robots
 
             int extremeIndex;
             double extremePrice;
+            int confirmIndex;
 
             if (!TryFindConfirmedPullback(
                 position,
                 1,
                 lastClosed,
                 out extremeIndex,
-                out extremePrice))
-                return false;
-
-            int strength = GetAdaptiveSwingStrength(position);
-
-            // Ищем предыдущий структурный экстремум
-            // для проверки HL/LH.
-            int previousPivotIndex = -1;
-
-            for (int i = extremeIndex - 1;
-                 i >= strength;
-                 i--)
-            {
-                if (i + strength >= extremeIndex)
-                    continue;
-
-                bool isPreviousPivot =
-                    position.TradeType == TradeType.Buy
-                        ? IsPivotLow(bars, i, strength)
-                        : IsPivotHigh(bars, i, strength);
-
-                if (isPreviousPivot)
-                {
-                    previousPivotIndex = i;
-                    break;
-                }
-            }
-
-            if (previousPivotIndex < 0)
-                return false;
-
-            bool validHL =
-                position.TradeType == TradeType.Buy &&
-                extremePrice > bars.LowPrices[previousPivotIndex];
-
-            bool validLH =
-                position.TradeType == TradeType.Sell &&
-                extremePrice < bars.HighPrices[previousPivotIndex];
-
-            if (!validHL && !validLH)
+                out extremePrice,
+                out confirmIndex))
                 return false;
 
             double buffer =
@@ -7712,10 +7711,13 @@ namespace cAlgo.Robots
 
             candidateStop = NormalizePriceToTick(candidateStop);
             selectedPivotIndex = extremeIndex;
+            confirmTime = bars.OpenTimes[confirmIndex];
 
             Print(
-                "PULLBACK HL/LH CONFIRMED | Position={0} | Extreme={1} | Stop={2}",
+                "PULLBACK CONFIRMED | Position={0} | ConfirmTime={1} | ExtremeIndex={2} | Extreme={3} | Stop={4}",
                 position.Id,
+                confirmTime,
+                extremeIndex,
                 extremePrice,
                 candidateStop);
 
@@ -8396,25 +8398,26 @@ namespace cAlgo.Robots
             string sweepName = GetVisualizationObjectName("SWEEP", sweepTime);
             Chart.RemoveObject(sweepName);
             Chart.RemoveObject(sweepName + "_LABEL");
-            Chart.RemoveObject(GetVisualizationObjectName("SWEEP_LEVEL", sweepTime));
+            Chart.RemoveObject(sweepName + "_LEVEL");
         }
 
         private void ClearRetainedSweepVisualizationWhenFlat()
         {
-            if (_retainedSweepVisualizationTimes.Count == 0)
+            if (_retainedSweepVisualizationTimes.Count == 0 || HasExposure())
                 return;
-            if (_activeSetups.Count > 0 || HasExposure())
-                return;
+
             foreach (DateTime sweepTime in _retainedSweepVisualizationTimes.ToArray())
                 ClearSweepVisualization(sweepTime);
+
             _retainedSweepVisualizationTimes.Clear();
-            Print("SWEEP VISUALIZATION REMOVED: No active setup, pending order or open position remains.");
         }
 
-        private void ResetSetup(bool preserveSweepVisualization = false)
+        // RESET
+        private void ResetSetup(bool preserveVisualization = false)
         {
-            if (!preserveSweepVisualization)
+            if (!preserveVisualization && _sweepCandleTime != DateTime.MinValue)
                 ClearSweepVisualization(_sweepCandleTime);
+
             ClearCurrentSetupFields();
         }
     }
