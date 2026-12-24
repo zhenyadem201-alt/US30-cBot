@@ -7465,15 +7465,13 @@ namespace cAlgo.Robots
             Bars bars = _trailingStructureBars;
 
             int first = Math.Max(1, firstAllowedIndex);
+            bool isSell = position.TradeType == TradeType.Sell;
 
             for (int candidateConfirm = lastClosedIndex;
                  candidateConfirm > first;
                  candidateConfirm--)
             {
-                bool isSell = position.TradeType == TradeType.Sell;
-
-                // Подтверждение учитывается только после закрытия свечи:
-                // SELL: красная свеча; BUY: зелёная свеча.
+                // Учитываем только закрытую свечу продолжения.
                 bool confirmedCandle = isSell
                     ? bars.ClosePrices[candidateConfirm] < bars.OpenPrices[candidateConfirm]
                     : bars.ClosePrices[candidateConfirm] > bars.OpenPrices[candidateConfirm];
@@ -7483,8 +7481,7 @@ namespace cAlgo.Robots
 
                 int lastPullbackIndex = candidateConfirm - 1;
 
-                // Свеча непосредственно перед подтверждением должна быть откатной:
-                // SELL: зелёная свеча; BUY: красная свеча.
+                // Перед продолжением должна быть свеча отката.
                 bool isPullbackCandle = isSell
                     ? bars.ClosePrices[lastPullbackIndex] > bars.OpenPrices[lastPullbackIndex]
                     : bars.ClosePrices[lastPullbackIndex] < bars.OpenPrices[lastPullbackIndex];
@@ -7492,16 +7489,7 @@ namespace cAlgo.Robots
                 if (!isPullbackCandle)
                     continue;
 
-                // SELL: красная свеча закрывается ниже Low последней зелёной свечи.
-                // BUY: зелёная свеча закрывается выше High последней красной свечи.
-                bool brokePullback = isSell
-                    ? bars.ClosePrices[candidateConfirm] < bars.LowPrices[lastPullbackIndex]
-                    : bars.ClosePrices[candidateConfirm] > bars.HighPrices[lastPullbackIndex];
-
-                if (!brokePullback)
-                    continue;
-
-                // Собираем всю группу свечей отката (одна или несколько свечей).
+                // Собираем всю последовательность свечей отката.
                 int runStart = lastPullbackIndex;
 
                 while (runStart > first)
@@ -7521,18 +7509,24 @@ namespace cAlgo.Robots
                 if (bars.OpenTimes[runStart] <= position.EntryTime)
                     continue;
 
-                // Экстремум берётся по всей группе свечей отката:
-                // SELL: максимальный High всей группы зелёных свечей.
-                // BUY: минимальный Low всей группы красных свечей.
-                int selected = lastPullbackIndex;
-                double extreme = isSell
-                    ? bars.HighPrices[selected]
-                    : bars.LowPrices[selected];
+                // Определяем границу и экстремум всей группы.
+                int selected = runStart;
 
-                for (int i = runStart; i <= lastPullbackIndex; i++)
+                double groupBoundary = isSell
+                    ? bars.LowPrices[runStart]
+                    : bars.HighPrices[runStart];
+
+                double extreme = isSell
+                    ? bars.HighPrices[runStart]
+                    : bars.LowPrices[runStart];
+
+                for (int i = runStart + 1; i <= lastPullbackIndex; i++)
                 {
                     if (isSell)
                     {
+                        if (bars.LowPrices[i] < groupBoundary)
+                            groupBoundary = bars.LowPrices[i];
+
                         if (bars.HighPrices[i] > extreme)
                         {
                             extreme = bars.HighPrices[i];
@@ -7541,6 +7535,9 @@ namespace cAlgo.Robots
                     }
                     else
                     {
+                        if (bars.HighPrices[i] > groupBoundary)
+                            groupBoundary = bars.HighPrices[i];
+
                         if (bars.LowPrices[i] < extreme)
                         {
                             extreme = bars.LowPrices[i];
@@ -7548,6 +7545,14 @@ namespace cAlgo.Robots
                         }
                     }
                 }
+
+                // Продолжение должно пробить границу ВСЕЙ группы отката.
+                bool brokePullback = isSell
+                    ? bars.ClosePrices[candidateConfirm] < groupBoundary
+                    : bars.ClosePrices[candidateConfirm] > groupBoundary;
+
+                if (!brokePullback)
+                    continue;
 
                 extremeIndex = selected;
                 extremePrice = extreme;
@@ -7577,7 +7582,9 @@ namespace cAlgo.Robots
             Bars bars = _trailingStructureBars;
 
             int lastClosed = bars.Count - 2;
-            int strength = GetAdaptiveSwingStrength(position);
+            // Для сравнения HL/LH используем минимальный Swing Strength.
+            // Это не заставляет ждать подтверждения по большой адаптивной силе.
+            int strength = 1;
 
             if (lastClosed <= strength * 2)
                 return false;
