@@ -7526,6 +7526,117 @@ namespace cAlgo.Robots
             return true;
         }
 
+        private bool TryFindConfirmedPullback(
+            Position position,
+            int firstAllowedIndex,
+            int lastClosedIndex,
+            out int extremeIndex,
+            out double extremePrice)
+        {
+            extremeIndex = -1;
+            extremePrice = double.NaN;
+
+            if (_trailingStructureBars == null)
+                return false;
+
+            Bars bars = _trailingStructureBars;
+
+            int first = Math.Max(1, firstAllowedIndex);
+
+            for (int confirmIndex = lastClosedIndex;
+                 confirmIndex > first;
+                 confirmIndex--)
+            {
+                bool confirmed =
+                    position.TradeType == TradeType.Sell
+                        ? bars.ClosePrices[confirmIndex] <
+                          bars.OpenPrices[confirmIndex]
+                        : bars.ClosePrices[confirmIndex] >
+                          bars.OpenPrices[confirmIndex];
+
+                if (!confirmed)
+                    continue;
+
+                int previousIndex = confirmIndex - 1;
+
+                bool previousOpposite =
+                    position.TradeType == TradeType.Sell
+                        ? bars.ClosePrices[previousIndex] >
+                          bars.OpenPrices[previousIndex]
+                        : bars.ClosePrices[previousIndex] <
+                          bars.OpenPrices[previousIndex];
+
+                if (!previousOpposite)
+                    continue;
+
+                // Подтверждение должно закрыться за экстремумом
+                // последней противоположной свечи.
+                bool brokePullback =
+                    position.TradeType == TradeType.Sell
+                        ? bars.ClosePrices[confirmIndex] <
+                          bars.LowPrices[previousIndex]
+                        : bars.ClosePrices[confirmIndex] >
+                          bars.HighPrices[previousIndex];
+
+                if (!brokePullback)
+                    continue;
+
+                int runStart = previousIndex;
+
+                while (runStart > first)
+                {
+                    int check = runStart - 1;
+
+                    bool samePullbackDirection =
+                        position.TradeType == TradeType.Sell
+                            ? bars.ClosePrices[check] >
+                              bars.OpenPrices[check]
+                            : bars.ClosePrices[check] <
+                              bars.OpenPrices[check];
+
+                    if (!samePullbackDirection)
+                        break;
+
+                    runStart = check;
+                }
+
+                if (bars.OpenTimes[runStart] <= position.EntryTime)
+                    continue;
+
+                int selected = previousIndex;
+                double extreme =
+                    position.TradeType == TradeType.Sell
+                        ? bars.HighPrices[selected]
+                        : bars.LowPrices[selected];
+
+                for (int i = runStart; i <= previousIndex; i++)
+                {
+                    if (position.TradeType == TradeType.Sell)
+                    {
+                        if (bars.HighPrices[i] > extreme)
+                        {
+                            extreme = bars.HighPrices[i];
+                            selected = i;
+                        }
+                    }
+                    else
+                    {
+                        if (bars.LowPrices[i] < extreme)
+                        {
+                            extreme = bars.LowPrices[i];
+                            selected = i;
+                        }
+                    }
+                }
+
+                extremeIndex = selected;
+                extremePrice = extreme;
+                return true;
+            }
+
+            return false;
+        }
+
         private bool TryGetLatestPostEntryHLorLH(
             Position position,
             out int selectedPivotIndex,
@@ -7538,97 +7649,77 @@ namespace cAlgo.Robots
                 return false;
 
             Bars bars = _trailingStructureBars;
-            int strength = GetAdaptiveSwingStrength(position);
 
-            // Pivot считается подтверждённым только после strength
-            // закрытых свечей справа от него.
             int lastClosed = bars.Count - 2;
-            int lastConfirmedPivot = lastClosed - strength;
 
-            if (lastConfirmedPivot < strength)
+            int extremeIndex;
+            double extremePrice;
+
+            if (!TryFindConfirmedPullback(
+                position,
+                1,
+                lastClosed,
+                out extremeIndex,
+                out extremePrice))
                 return false;
 
-            int firstPivot = Math.Max(
-                strength,
-                lastConfirmedPivot - TrailingSwingLookback + 1);
+            int strength = GetAdaptiveSwingStrength(position);
 
-            // Ищем от самого нового pivot к старым.
-            // Если последний pivot оказался LL/HH, продолжаем поиск.
-            for (int candidateIndex = lastConfirmedPivot;
-                 candidateIndex >= firstPivot;
-                 candidateIndex--)
+            // Ищем предыдущий структурный экстремум
+            // для проверки HL/LH.
+            int previousPivotIndex = -1;
+
+            for (int i = extremeIndex - 1;
+                 i >= strength;
+                 i--)
             {
-                // Pivot для переноса SL обязательно должен быть после входа.
-                if (bars.OpenTimes[candidateIndex] <= position.EntryTime)
+                if (i + strength >= extremeIndex)
                     continue;
 
-                bool isCandidatePivot = position.TradeType == TradeType.Buy
-                    ? IsPivotLow(bars, candidateIndex, strength)
-                    : IsPivotHigh(bars, candidateIndex, strength);
+                bool isPreviousPivot =
+                    position.TradeType == TradeType.Buy
+                        ? IsPivotLow(bars, i, strength)
+                        : IsPivotHigh(bars, i, strength);
 
-                if (!isCandidatePivot)
-                    continue;
-
-                // Ищем предыдущий pivot для сравнения.
-                // Он может быть сформирован ещё до открытия позиции.
-                int previousPivotIndex = -1;
-
-                for (int previousIndex = candidateIndex - 1;
-                     previousIndex >= firstPivot;
-                     previousIndex--)
+                if (isPreviousPivot)
                 {
-                    bool isPreviousPivot = position.TradeType == TradeType.Buy
-                        ? IsPivotLow(bars, previousIndex, strength)
-                        : IsPivotHigh(bars, previousIndex, strength);
-
-                    if (!isPreviousPivot)
-                        continue;
-
-                    previousPivotIndex = previousIndex;
+                    previousPivotIndex = i;
                     break;
                 }
-
-                if (previousPivotIndex < 0)
-                    continue;
-
-                // BUY: новый Low выше предыдущего Low.
-                bool isHigherLow =
-                    position.TradeType == TradeType.Buy &&
-                    bars.LowPrices[candidateIndex] >
-                    bars.LowPrices[previousPivotIndex];
-
-                // SELL: новый High ниже предыдущего High.
-                bool isLowerHigh =
-                    position.TradeType == TradeType.Sell &&
-                    bars.HighPrices[candidateIndex] <
-                    bars.HighPrices[previousPivotIndex];
-
-                if (!isHigherLow && !isLowerHigh)
-                    continue;
-
-                double buffer =
-                    GetAdaptiveSwingBufferPips(position) * Symbol.PipSize;
-
-                candidateStop = position.TradeType == TradeType.Buy
-                    ? bars.LowPrices[candidateIndex] - buffer
-                    : bars.HighPrices[candidateIndex] + buffer;
-
-                candidateStop = NormalizePriceToTick(candidateStop);
-                selectedPivotIndex = candidateIndex;
-
-                Print(
-                    "HL/LH TRAILING CANDIDATE | Position={0} | Direction={1} | TF={2} | Candidate={3} | ComparePivot={4} | Stop={5}",
-                    position.Id,
-                    position.TradeType,
-                    TrailingStructureTimeframe,
-                    bars.OpenTimes[candidateIndex],
-                    bars.OpenTimes[previousPivotIndex],
-                    candidateStop);
-
-                return true;
             }
 
-            return false;
+            if (previousPivotIndex < 0)
+                return false;
+
+            bool validHL =
+                position.TradeType == TradeType.Buy &&
+                extremePrice > bars.LowPrices[previousPivotIndex];
+
+            bool validLH =
+                position.TradeType == TradeType.Sell &&
+                extremePrice < bars.HighPrices[previousPivotIndex];
+
+            if (!validHL && !validLH)
+                return false;
+
+            double buffer =
+                GetAdaptiveSwingBufferPips(position) * Symbol.PipSize;
+
+            candidateStop =
+                position.TradeType == TradeType.Buy
+                    ? extremePrice - buffer
+                    : extremePrice + buffer;
+
+            candidateStop = NormalizePriceToTick(candidateStop);
+            selectedPivotIndex = extremeIndex;
+
+            Print(
+                "PULLBACK HL/LH CONFIRMED | Position={0} | Extreme={1} | Stop={2}",
+                position.Id,
+                extremePrice,
+                candidateStop);
+
+            return true;
         }
 
         private bool TryMoveStopToStructureHLorLH(
