@@ -7475,53 +7475,56 @@ namespace cAlgo.Robots
                  candidateConfirm > first;
                  candidateConfirm--)
             {
-                // Свеча продолжения должна быть закрытой
-                // и иметь цвет в направлении сделки.
-                bool confirmedCandle = isSell
-                    ? bars.ClosePrices[candidateConfirm] < bars.OpenPrices[candidateConfirm]
-                    : bars.ClosePrices[candidateConfirm] > bars.OpenPrices[candidateConfirm];
-
-                if (!confirmedCandle)
-                    continue;
-
+                // Последняя свеча отката.
                 int lastPullbackIndex = candidateConfirm - 1;
 
-                // Перед свечой продолжения должна быть свеча отката.
-                bool isPullbackCandle = isSell
-                    ? bars.ClosePrices[lastPullbackIndex] > bars.OpenPrices[lastPullbackIndex]
-                    : bars.ClosePrices[lastPullbackIndex] < bars.OpenPrices[lastPullbackIndex];
+                // BUY: закрытие выше High последней свечи отката.
+                // SELL: закрытие ниже Low последней свечи отката.
+                bool confirmed = isSell
+                    ? bars.ClosePrices[candidateConfirm] <
+                      bars.LowPrices[lastPullbackIndex]
+                    : bars.ClosePrices[candidateConfirm] >
+                      bars.HighPrices[lastPullbackIndex];
 
-                if (!isPullbackCandle)
+                if (!confirmed)
                     continue;
 
-                // Находим начало всей последовательности отката.
-                int runStart = lastPullbackIndex;
+                // Ищем начало коррекции.
+                // Внутри коррекции допускаются свечи любого цвета.
+                int runStart = first;
 
-                while (runStart > first)
+                for (int i = lastPullbackIndex; i > first; i--)
                 {
-                    int check = runStart - 1;
+                    bool previousContinuation = isSell
+                        ? bars.ClosePrices[i] <
+                          bars.LowPrices[i - 1]
+                        : bars.ClosePrices[i] >
+                          bars.HighPrices[i - 1];
 
-                    bool samePullbackDirection = isSell
-                        ? bars.ClosePrices[check] > bars.OpenPrices[check]
-                        : bars.ClosePrices[check] < bars.OpenPrices[check];
-
-                    if (!samePullbackDirection)
+                    if (previousContinuation)
+                    {
+                        runStart = i + 1;
                         break;
-
-                    runStart = check;
+                    }
                 }
 
+                if (runStart > lastPullbackIndex)
+                    continue;
+
+                // Коррекция должна сформироваться после входа.
                 if (bars.OpenTimes[runStart] <= position.EntryTime)
                     continue;
 
-                // Находим экстремум всего отката для сравнения HL/LH.
+                // Находим экстремум всей коррекции.
                 int selected = runStart;
 
                 double extreme = isSell
                     ? bars.HighPrices[runStart]
                     : bars.LowPrices[runStart];
 
-                for (int i = runStart + 1; i <= lastPullbackIndex; i++)
+                for (int i = runStart + 1;
+                     i <= lastPullbackIndex;
+                     i++)
                 {
                     if (isSell)
                     {
@@ -7540,9 +7543,6 @@ namespace cAlgo.Robots
                         }
                     }
                 }
-
-                // Не ждём пробоя High/Low всей группы отката.
-                // Достаточно закрытия первой свечи продолжения.
 
                 extremeIndex = selected;
                 extremePrice = extreme;
