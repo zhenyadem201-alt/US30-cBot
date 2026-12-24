@@ -7028,6 +7028,7 @@ namespace cAlgo.Robots
                 {
                     structureConfirmed = TryGetLatestPostEntryBOSStop(
                         position,
+                        !state.SwingTrailingStarted,
                         out pivotIndex,
                         out candidateStop,
                         out bosBreakTime,
@@ -7038,6 +7039,7 @@ namespace cAlgo.Robots
                     structureConfirmed = TryGetLatestPostEntryHLorLH(
                         position,
                         1,
+                        !state.SwingTrailingStarted,
                         out pivotIndex,
                         out candidateStop,
                         out pullbackConfirmTime);
@@ -7311,6 +7313,7 @@ namespace cAlgo.Robots
 
         private bool TryGetLatestPostEntryBOSStop(
             Position position,
+            bool allowInitialPullback,
             out int selectedPivotIndex,
             out double candidateStop,
             out DateTime selectedBosBreakTime,
@@ -7420,6 +7423,7 @@ namespace cAlgo.Robots
             bool pullbackFound = TryGetLatestPostEntryHLorLH(
                 position,
                 latestBosBreakIndex + 1,
+                allowInitialPullback,
                 out selectedPivotIndex,
                 out candidateStop,
                 out pullbackConfirmTime);
@@ -7568,6 +7572,7 @@ namespace cAlgo.Robots
         private bool TryGetLatestPostEntryHLorLH(
             Position position,
             int firstAllowedIndex,
+            bool allowInitialPullback,
             out int selectedPivotIndex,
             out double candidateStop,
             out DateTime confirmTime)
@@ -7639,6 +7644,8 @@ namespace cAlgo.Robots
                     }
                 }
 
+                bool validStructure = false;
+
                 if (previousPivotIndex >= 0)
                 {
                     double previousExtremePrice =
@@ -7654,36 +7661,39 @@ namespace cAlgo.Robots
                         position.TradeType == TradeType.Sell &&
                         extremePrice < previousExtremePrice;
 
-                    if (validHigherLow || validLowerHigh)
-                    {
-                        double buffer =
-                            GetAdaptiveSwingBufferPips(position) *
-                            Symbol.PipSize;
+                    validStructure = validHigherLow || validLowerHigh;
+                }
 
-                        candidateStop =
-                            position.TradeType == TradeType.Buy
-                                ? extremePrice - buffer
-                                : extremePrice + buffer;
+                // Первый откат после BOS разрешаем использовать сразу.
+                // Следующие переносы должны пройти обычную проверку HL/LH.
+                if (validStructure || allowInitialPullback)
+                {
+                    double buffer =
+                        GetAdaptiveSwingBufferPips(position) *
+                        Symbol.PipSize;
 
-                        candidateStop =
-                            NormalizePriceToTick(candidateStop);
+                    candidateStop =
+                        position.TradeType == TradeType.Buy
+                            ? extremePrice - buffer
+                            : extremePrice + buffer;
 
-                        selectedPivotIndex = extremeIndex;
-                        confirmTime = bars.OpenTimes[confirmIndex];
+                    candidateStop = NormalizePriceToTick(candidateStop);
 
-                        Print(
-                            "HL/LH CONFIRMED | Position={0} | Type={1} | " +
-                            "PreviousPivot={2} | NewExtreme={3} | " +
-                            "ConfirmTime={4} | SL={5}",
-                            position.Id,
-                            position.TradeType,
-                            previousExtremePrice,
-                            extremePrice,
-                            confirmTime,
-                            candidateStop);
+                    selectedPivotIndex = extremeIndex;
+                    confirmTime = bars.OpenTimes[confirmIndex];
 
-                        return true;
-                    }
+                    Print(
+                        "HL/LH CONFIRMED | Position={0} | Type={1} | " +
+                        "InitialPullback={2} | NewExtreme={3} | " +
+                        "ConfirmTime={4} | SL={5}",
+                        position.Id,
+                        position.TradeType,
+                        allowInitialPullback && !validStructure,
+                        extremePrice,
+                        confirmTime,
+                        candidateStop);
+
+                    return true;
                 }
 
                 // Последний откат не подходит — проверяем предыдущий.
