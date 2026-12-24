@@ -7463,19 +7463,40 @@ namespace cAlgo.Robots
             confirmIndex = -1;
             runStartIndex = -1;
 
-            if (_trailingStructureBars == null)
+            if (position == null ||
+                _trailingStructureBars == null)
                 return false;
 
             Bars bars = _trailingStructureBars;
 
-            int first = Math.Max(1, firstAllowedIndex);
+            if (bars.Count < 3)
+                return false;
+
             bool isSell = position.TradeType == TradeType.Sell;
 
-            for (int candidateConfirm = lastClosedIndex;
+            int first = Math.Max(1, firstAllowedIndex);
+            int last = Math.Min(lastClosedIndex, bars.Count - 2);
+
+            if (first > last)
+                return false;
+
+            // Не используем свечи, открывшиеся до входа.
+            // Для режима BOS дополнительно соблюдаем firstAllowedIndex,
+            // который ограничивает поиск свечами после BOS.
+            while (first <= last &&
+                   bars.OpenTimes[first] <= position.EntryTime)
+            {
+                first++;
+            }
+
+            if (first > last)
+                return false;
+
+            // Ищем самое свежее подтверждение коррекции.
+            for (int candidateConfirm = last;
                  candidateConfirm > first;
                  candidateConfirm--)
             {
-                // Последняя свеча отката.
                 int lastPullbackIndex = candidateConfirm - 1;
 
                 // BUY: закрытие выше High последней свечи отката.
@@ -7489,33 +7510,39 @@ namespace cAlgo.Robots
                 if (!confirmed)
                     continue;
 
-                // Ищем начало коррекции.
-                // Внутри коррекции допускаются свечи любого цвета.
+                // Находим начало коррекции.
+                // Цвет свечей не учитывается.
+                // Граница определяется последним локальным
+                // продолжением движения в сторону сделки.
                 int runStart = first;
 
-                for (int i = lastPullbackIndex; i > first; i--)
+                for (int i = lastPullbackIndex;
+                     i > first;
+                     i--)
                 {
-                    bool previousContinuation = isSell
+                    bool continuation = isSell
                         ? bars.ClosePrices[i] <
                           bars.LowPrices[i - 1]
                         : bars.ClosePrices[i] >
                           bars.HighPrices[i - 1];
 
-                    if (previousContinuation)
+                    if (continuation)
                     {
                         runStart = i + 1;
                         break;
                     }
                 }
 
+                // Если последняя свеча отката сама оказалась
+                // свечой продолжения, это не подтверждённый откат.
                 if (runStart > lastPullbackIndex)
                     continue;
 
-                // Коррекция должна сформироваться после входа.
+                // Дополнительная защита от свечей до входа.
                 if (bars.OpenTimes[runStart] <= position.EntryTime)
                     continue;
 
-                // Находим экстремум всей коррекции.
+                // Определяем экстремум всей коррекции.
                 int selected = runStart;
 
                 double extreme = isSell
