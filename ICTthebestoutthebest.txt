@@ -7098,6 +7098,7 @@ namespace cAlgo.Robots
                     bool hlLhConfirmed =
                         TryGetLatestPostEntryHLorLH(
                             position,
+                            1,
                             out hlLhPivotIndex,
                             out hlLhStopPrice,
                             out pullbackConfirmTime);
@@ -7566,11 +7567,13 @@ namespace cAlgo.Robots
             int lastClosedIndex,
             out int extremeIndex,
             out double extremePrice,
-            out int confirmIndex)
+            out int confirmIndex,
+            out int runStartIndex)
         {
             extremeIndex = -1;
             extremePrice = double.NaN;
             confirmIndex = -1;
+            runStartIndex = -1;
 
             if (_trailingStructureBars == null)
                 return false;
@@ -7665,6 +7668,8 @@ namespace cAlgo.Robots
                 extremeIndex = selected;
                 extremePrice = extreme;
                 confirmIndex = candidateConfirm;
+                runStartIndex = runStart;
+
                 return true;
             }
 
@@ -7673,6 +7678,7 @@ namespace cAlgo.Robots
 
         private bool TryGetLatestPostEntryHLorLH(
             Position position,
+            int firstAllowedIndex,
             out int selectedPivotIndex,
             out double candidateStop,
             out DateTime confirmTime)
@@ -7685,20 +7691,51 @@ namespace cAlgo.Robots
                 return false;
 
             Bars bars = _trailingStructureBars;
-
             int lastClosed = bars.Count - 2;
 
             int extremeIndex;
             double extremePrice;
             int confirmIndex;
+            int runStartIndex;
 
             if (!TryFindConfirmedPullback(
                 position,
-                1,
+                firstAllowedIndex,
                 lastClosed,
                 out extremeIndex,
                 out extremePrice,
-                out confirmIndex))
+                out confirmIndex,
+                out runStartIndex))
+                return false;
+
+            // Ищем предыдущую подтверждённую коррекцию.
+            int previousExtremeIndex;
+            double previousExtremePrice;
+            int previousConfirmIndex;
+            int previousRunStartIndex;
+
+            if (!TryFindConfirmedPullback(
+                position,
+                firstAllowedIndex,
+                runStartIndex - 1,
+                out previousExtremeIndex,
+                out previousExtremePrice,
+                out previousConfirmIndex,
+                out previousRunStartIndex))
+            {
+                return false;
+            }
+
+            // Проверяем настоящий HL или LH.
+            bool validHigherLow =
+                position.TradeType == TradeType.Buy &&
+                extremePrice > previousExtremePrice;
+
+            bool validLowerHigh =
+                position.TradeType == TradeType.Sell &&
+                extremePrice < previousExtremePrice;
+
+            if (!validHigherLow && !validLowerHigh)
                 return false;
 
             double buffer =
@@ -7710,15 +7747,17 @@ namespace cAlgo.Robots
                     : extremePrice + buffer;
 
             candidateStop = NormalizePriceToTick(candidateStop);
+
             selectedPivotIndex = extremeIndex;
             confirmTime = bars.OpenTimes[confirmIndex];
 
             Print(
-                "PULLBACK CONFIRMED | Position={0} | ConfirmTime={1} | ExtremeIndex={2} | Extreme={3} | Stop={4}",
+                "PULLBACK CONFIRMED | Position={0} | Type={1} | ConfirmTime={2} | Extreme={3} | PreviousExtreme={4} | SL={5}",
                 position.Id,
+                position.TradeType,
                 confirmTime,
-                extremeIndex,
                 extremePrice,
+                previousExtremePrice,
                 candidateStop);
 
             return true;
