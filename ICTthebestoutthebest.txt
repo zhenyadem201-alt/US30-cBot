@@ -7534,16 +7534,16 @@ namespace cAlgo.Robots
             if (lastClosed < strength + 2)
                 return false;
 
-            // Последняя закрытая свеча — подтверждение продолжения.
+            // Последняя закрытая свеча подтверждает продолжение движения.
             int confirmationIndex = lastClosed;
 
             if (bars.OpenTimes[confirmationIndex] <= position.EntryTime)
                 return false;
 
-            // Последняя свеча перед подтверждением.
             int pullbackEnd = confirmationIndex - 1;
 
-            // Подтверждающая свеча должна продолжить движение.
+            // BUY: зелёная свеча закрывается выше High последней свечи отката.
+            // SELL: красная свеча закрывается ниже Low последней свечи отката.
             bool continuationConfirmed =
                 position.TradeType == TradeType.Buy
                     ? bars.ClosePrices[confirmationIndex] >
@@ -7558,49 +7558,50 @@ namespace cAlgo.Robots
             if (!continuationConfirmed)
                 return false;
 
-            // Ограничиваем поиск историей Trailing Swing Lookback.
+            // Ограничиваем поиск Trailing Swing Lookback.
             int firstSearch = Math.Max(
-                0,
+                strength,
                 confirmationIndex - TrailingSwingLookback);
 
-            // Ищем последний благоприятный экстремум перед откатом.
+            // Pivot должен иметь strength подтверждающих свечей справа,
+            // поэтому не ищем его ближе к концу отката.
+            int lastPossibleAnchor = pullbackEnd - strength;
+
+            if (lastPossibleAnchor < firstSearch)
+                return false;
+
+            // Ищем ПОСЛЕДНИЙ локальный максимум BUY
+            // или локальный минимум SELL перед откатом.
             int impulseExtremeIndex = -1;
 
-            for (int i = pullbackEnd; i >= firstSearch; i--)
+            for (int i = lastPossibleAnchor; i >= firstSearch; i--)
             {
                 if (bars.OpenTimes[i] <= position.EntryTime)
                     break;
 
-                if (impulseExtremeIndex < 0)
+                bool isImpulsePivot =
+                    position.TradeType == TradeType.Buy
+                        ? IsPivotHigh(bars, i, strength)
+                        : IsPivotLow(bars, i, strength);
+
+                if (isImpulsePivot)
                 {
                     impulseExtremeIndex = i;
-                    continue;
+                    break;
                 }
-
-                bool moreFavorable =
-                    position.TradeType == TradeType.Buy
-                        ? bars.HighPrices[i] >=
-                              bars.HighPrices[impulseExtremeIndex]
-                        : bars.LowPrices[i] <=
-                              bars.LowPrices[impulseExtremeIndex];
-
-                if (moreFavorable)
-                    impulseExtremeIndex = i;
             }
 
-            if (impulseExtremeIndex < 0 ||
-                impulseExtremeIndex >= pullbackEnd)
+            if (impulseExtremeIndex < 0)
                 return false;
 
-            // Откат — все свечи после импульсного экстремума
-            // и до подтверждающей свечи.
+            // Откат начинается сразу после последнего локального экстремума.
             int pullbackStart = impulseExtremeIndex + 1;
 
             if (pullbackStart > pullbackEnd)
                 return false;
 
-            // Внутри отката должна быть хотя бы одна свеча
-            // противоположного направления.
+            // Внутри отката должна присутствовать хотя бы одна
+            // свеча противоположного направления.
             bool hasOppositeCandle = false;
 
             for (int i = pullbackStart; i <= pullbackEnd; i++)
@@ -7617,8 +7618,8 @@ namespace cAlgo.Robots
             if (!hasOppositeCandle)
                 return false;
 
-            // Находим экстремум всего отката,
-            // включая свечи обоих цветов.
+            // Находим экстремум ВСЕГО отката.
+            // Учитываем свечи обоих цветов.
             int extremeIndex = pullbackStart;
 
             for (int i = pullbackStart + 1; i <= pullbackEnd; i++)
@@ -7634,14 +7635,10 @@ namespace cAlgo.Robots
                     extremeIndex = i;
             }
 
-            // Ищем предыдущий подтверждённый структурный уровень.
-            int firstPivot = Math.Max(
-                strength,
-                confirmationIndex - TrailingSwingLookback);
-
+            // Ищем предыдущий подтверждённый структурный pivot.
             int previousPivotIndex = -1;
 
-            for (int i = pullbackStart - 1; i >= firstPivot; i--)
+            for (int i = pullbackStart - 1; i >= firstSearch; i--)
             {
                 bool isPreviousPivot =
                     position.TradeType == TradeType.Buy
@@ -7658,13 +7655,13 @@ namespace cAlgo.Robots
             if (previousPivotIndex < 0)
                 return false;
 
-            // BUY: минимум отката выше предыдущего Low.
+            // BUY: минимум отката должен быть выше предыдущего Low.
             bool isHigherLow =
                 position.TradeType == TradeType.Buy &&
                 bars.LowPrices[extremeIndex] >
                 bars.LowPrices[previousPivotIndex];
 
-            // SELL: максимум отката ниже предыдущего High.
+            // SELL: максимум отката должен быть ниже предыдущего High.
             bool isLowerHigh =
                 position.TradeType == TradeType.Sell &&
                 bars.HighPrices[extremeIndex] <
@@ -7673,6 +7670,7 @@ namespace cAlgo.Robots
             if (!isHigherLow && !isLowerHigh)
                 return false;
 
+            // Адаптивный буфер оставляем прежним.
             double buffer =
                 GetAdaptiveSwingBufferPips(position) * Symbol.PipSize;
 
@@ -7686,9 +7684,10 @@ namespace cAlgo.Robots
             selectedPivotIndex = extremeIndex;
 
             Print(
-                "MICRO HL/LH CONFIRMED | Position={0} | Direction={1} | Start={2} | End={3} | Confirmation={4} | Extreme={5} | PreviousStructure={6} | Stop={7}",
+                "MICRO HL/LH CONFIRMED | Position={0} | Direction={1} | Anchor={2} | PullbackStart={3} | PullbackEnd={4} | Confirmation={5} | Extreme={6} | PreviousStructure={7} | Stop={8}",
                 position.Id,
                 position.TradeType,
+                bars.OpenTimes[impulseExtremeIndex],
                 bars.OpenTimes[pullbackStart],
                 bars.OpenTimes[pullbackEnd],
                 bars.OpenTimes[confirmationIndex],
