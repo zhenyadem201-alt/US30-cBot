@@ -7318,154 +7318,202 @@ namespace cAlgo.Robots
             return false;
         }
 
-        private bool TryGetLatestPostEntryBOSStop(
-            Position position,
-            out int selectedPivotIndex,
-            out double candidateStop,
-            out DateTime selectedBosBreakTime)
-        {
-            selectedPivotIndex = -1;
-            candidateStop = double.NaN;
-            selectedBosBreakTime = DateTime.MinValue;
-
-            if (position == null || _trailingStructureBars == null)
-                return false;
-
-            Bars bars = _trailingStructureBars;
-            int lastClosed = bars.Count - 2;
-
-            if (lastClosed < 2)
-                return false;
-
-            double swingBuffer =
-                GetAdaptiveSwingBufferPips(position) * Symbol.PipSize;
-
-            int firstIndex = 1;
-
-            while (firstIndex <= lastClosed &&
-                   bars.OpenTimes[firstIndex] <= position.EntryTime)
+                    private bool TryGetLatestPostEntryBOSStop(
+                Position position,
+                out int selectedPivotIndex,
+                out double candidateStop,
+                out DateTime selectedBosBreakTime)
             {
-                firstIndex++;
-            }
+                selectedPivotIndex = -1;
+                candidateStop = double.NaN;
+                selectedBosBreakTime = DateTime.MinValue;
 
-            int lastTrendColorCandle = -1;
-            bool pullbackActive = false;
+                if (position == null || _trailingStructureBars == null)
+                    return false;
 
-            int controlCandleIndex = -1;
-            int extremeCandleIndex = -1;
+                Bars bars = _trailingStructureBars;
+                int lastClosed = bars.Count - 2;
 
-            double pullbackExtreme = double.NaN;
+                if (lastClosed < 2)
+                    return false;
 
-            for (int i = firstIndex; i <= lastClosed; i++)
-            {
-                bool bullish =
-                    bars.ClosePrices[i] > bars.OpenPrices[i];
+                double swingBuffer =
+                    GetAdaptiveSwingBufferPips(position) * Symbol.PipSize;
 
-                bool bearish =
-                    bars.ClosePrices[i] < bars.OpenPrices[i];
+                int firstIndex = 1;
 
-                // НАЧАЛО ПОИСКА ОТКАТА
-                if (!pullbackActive)
+                while (firstIndex <= lastClosed &&
+                       bars.OpenTimes[firstIndex] <= position.EntryTime)
                 {
+                    firstIndex++;
+                }
+
+                // Ищем последнюю свечу нужного цвета,
+                // которая полностью закрылась до входа.
+                int lastTrendColorCandle = -1;
+
+                for (int j = firstIndex - 1; j >= 1; j--)
+                {
+                    if (j + 1 >= bars.Count ||
+                        bars.OpenTimes[j + 1] > position.EntryTime)
+                        continue;
+
+                    bool bullish =
+                        bars.ClosePrices[j] > bars.OpenPrices[j];
+
+                    bool bearish =
+                        bars.ClosePrices[j] < bars.OpenPrices[j];
+
+                    if (position.TradeType == TradeType.Buy && bullish)
+                    {
+                        lastTrendColorCandle = j;
+                        break;
+                    }
+
+                    if (position.TradeType == TradeType.Sell && bearish)
+                    {
+                        lastTrendColorCandle = j;
+                        break;
+                    }
+                }
+
+                bool pullbackActive = false;
+
+                int controlCandleIndex = -1;
+                int extremeCandleIndex = -1;
+
+                double pullbackExtreme = double.NaN;
+
+                // Ищем завершённые откаты.
+                // Сохраняем наиболее защитный подтверждённый SL.
+                for (int i = firstIndex; i <= lastClosed; i++)
+                {
+                    bool bullish =
+                        bars.ClosePrices[i] > bars.OpenPrices[i];
+
+                    bool bearish =
+                        bars.ClosePrices[i] < bars.OpenPrices[i];
+
+                    // Поиск начала отката.
+                    if (!pullbackActive)
+                    {
+                        if (position.TradeType == TradeType.Buy)
+                        {
+                            if (bearish && lastTrendColorCandle >= 0)
+                            {
+                                controlCandleIndex = lastTrendColorCandle;
+                                pullbackActive = true;
+
+                                extremeCandleIndex = i;
+                                pullbackExtreme = bars.LowPrices[i];
+                            }
+                            else if (bullish)
+                            {
+                                lastTrendColorCandle = i;
+                            }
+                        }
+                        else
+                        {
+                            if (bullish && lastTrendColorCandle >= 0)
+                            {
+                                controlCandleIndex = lastTrendColorCandle;
+                                pullbackActive = true;
+
+                                extremeCandleIndex = i;
+                                pullbackExtreme = bars.HighPrices[i];
+                            }
+                            else if (bearish)
+                            {
+                                lastTrendColorCandle = i;
+                            }
+                        }
+
+                        continue;
+                    }
+
+                    // BUY: обновляем минимум всего отката.
                     if (position.TradeType == TradeType.Buy)
                     {
-                        if (bearish && lastTrendColorCandle >= firstIndex)
+                        if (bars.LowPrices[i] < pullbackExtreme)
                         {
-                            controlCandleIndex = lastTrendColorCandle;
-                            pullbackActive = true;
-
-                            extremeCandleIndex = i;
                             pullbackExtreme = bars.LowPrices[i];
+                            extremeCandleIndex = i;
                         }
-                        else if (bullish)
+
+                        // Подтверждение только закрытием выше High
+                        // контрольной зелёной свечи.
+                        if (bars.ClosePrices[i] >
+                            bars.HighPrices[controlCandleIndex])
                         {
-                            lastTrendColorCandle = i;
+                            double newCandidate =
+                                NormalizePriceToTick(
+                                    pullbackExtreme - swingBuffer);
+
+                            // Для BUY выбираем более высокий защитный SL.
+                            if (selectedPivotIndex < 0 ||
+                                newCandidate > candidateStop)
+                            {
+                                candidateStop = newCandidate;
+                                selectedPivotIndex = extremeCandleIndex;
+                                selectedBosBreakTime = bars.OpenTimes[i];
+                            }
+
+                            // Новый цикл.
+                            pullbackActive = false;
+                            controlCandleIndex = -1;
+                            extremeCandleIndex = -1;
+                            pullbackExtreme = double.NaN;
+
+                            // Подтверждающая свеча становится контрольной
+                            // только если она сама зелёная.
+                            lastTrendColorCandle = bullish ? i : -1;
                         }
                     }
+                    // SELL: обновляем максимум всего отката.
                     else
                     {
-                        if (bullish && lastTrendColorCandle >= firstIndex)
+                        if (bars.HighPrices[i] > pullbackExtreme)
                         {
-                            controlCandleIndex = lastTrendColorCandle;
-                            pullbackActive = true;
-
-                            extremeCandleIndex = i;
                             pullbackExtreme = bars.HighPrices[i];
+                            extremeCandleIndex = i;
                         }
-                        else if (bearish)
+
+                        // Подтверждение только закрытием ниже Low
+                        // контрольной красной свечи.
+                        if (bars.ClosePrices[i] <
+                            bars.LowPrices[controlCandleIndex])
                         {
-                            lastTrendColorCandle = i;
+                            double newCandidate =
+                                NormalizePriceToTick(
+                                    pullbackExtreme + swingBuffer);
+
+                            // Для SELL выбираем более низкий защитный SL.
+                            if (selectedPivotIndex < 0 ||
+                                newCandidate < candidateStop)
+                            {
+                                candidateStop = newCandidate;
+                                selectedPivotIndex = extremeCandleIndex;
+                                selectedBosBreakTime = bars.OpenTimes[i];
+                            }
+
+                            // Новый цикл.
+                            pullbackActive = false;
+                            controlCandleIndex = -1;
+                            extremeCandleIndex = -1;
+                            pullbackExtreme = double.NaN;
+
+                            // Подтверждающая свеча становится контрольной
+                            // только если она сама красная.
+                            lastTrendColorCandle = bearish ? i : -1;
                         }
                     }
-
-                    continue;
                 }
 
-                // BUY
-                if (position.TradeType == TradeType.Buy)
-                {
-                    if (bars.LowPrices[i] < pullbackExtreme)
-                    {
-                        pullbackExtreme = bars.LowPrices[i];
-                        extremeCandleIndex = i;
-                    }
-
-                    // Подтверждение завершения отката
-                    if (bars.ClosePrices[i] >
-                        bars.HighPrices[controlCandleIndex])
-                    {
-                        candidateStop =
-                            NormalizePriceToTick(
-                                pullbackExtreme - swingBuffer);
-
-                        selectedPivotIndex = extremeCandleIndex;
-                        selectedBosBreakTime = bars.OpenTimes[i];
-
-                        // Закрываем старый откат.
-                        pullbackActive = false;
-                        controlCandleIndex = -1;
-                        extremeCandleIndex = -1;
-                        pullbackExtreme = double.NaN;
-
-                        lastTrendColorCandle = i;
-                    }
-                }
-                // SELL
-                else
-                {
-                    if (bars.HighPrices[i] > pullbackExtreme)
-                    {
-                        pullbackExtreme = bars.HighPrices[i];
-                        extremeCandleIndex = i;
-                    }
-
-                    // Подтверждение завершения отката
-                    if (bars.ClosePrices[i] <
-                        bars.LowPrices[controlCandleIndex])
-                    {
-                        candidateStop =
-                            NormalizePriceToTick(
-                                pullbackExtreme + swingBuffer);
-
-                        selectedPivotIndex = extremeCandleIndex;
-                        selectedBosBreakTime = bars.OpenTimes[i];
-
-                        // Закрываем старый откат.
-                        pullbackActive = false;
-                        controlCandleIndex = -1;
-                        extremeCandleIndex = -1;
-                        pullbackExtreme = double.NaN;
-
-                        lastTrendColorCandle = i;
-                    }
-                }
+                return selectedPivotIndex >= 0 &&
+                       !double.IsNaN(candidateStop) &&
+                       !double.IsInfinity(candidateStop) &&
+                       selectedBosBreakTime != DateTime.MinValue;
             }
-
-            return selectedPivotIndex >= 0 &&
-                   !double.IsNaN(candidateStop) &&
-                   !double.IsInfinity(candidateStop) &&
-                   selectedBosBreakTime != DateTime.MinValue;
-        }
 
         private bool TryGetLatestPostEntryHLorLH(
             Position position,
