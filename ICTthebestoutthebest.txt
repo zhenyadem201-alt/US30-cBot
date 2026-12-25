@@ -7476,6 +7476,7 @@ namespace cAlgo.Robots
             int first = Math.Max(1, firstAllowedIndex);
             int last = Math.Min(lastClosedIndex, bars.Count - 2);
 
+            // Не используем свечи, открывшиеся до входа в позицию.
             while (first <= last &&
                    bars.OpenTimes[first] <= position.EntryTime)
             {
@@ -7487,18 +7488,25 @@ namespace cAlgo.Robots
 
             int searchStart = first;
 
-            // Последняя найденная подтверждённая коррекция.
             int latestExtremeIndex = -1;
             double latestExtremePrice = double.NaN;
             int latestConfirmIndex = -1;
             int latestRunStartIndex = -1;
 
+            // Последовательно ищем подтверждённые откаты.
             while (searchStart < last)
             {
                 int pullbackStart = searchStart;
                 int pullbackConfirm = -1;
 
-                // Ищем подтверждение коррекции.
+                // BUY:
+                // Откат подтверждается закрытием выше High
+                // последней свечи отката.
+                //
+                // SELL:
+                // Откат подтверждается закрытием ниже Low
+                // последней свечи отката.
+                //
                 // Цвет свечей не учитывается.
                 for (int i = pullbackStart + 1; i <= last; i++)
                 {
@@ -7513,6 +7521,7 @@ namespace cAlgo.Robots
                     }
                 }
 
+                // Нет подтверждённого отката.
                 if (pullbackConfirm < 0)
                     break;
 
@@ -7521,7 +7530,7 @@ namespace cAlgo.Robots
                 if (pullbackStart > pullbackEnd)
                     break;
 
-                // Определяем экстремум всей коррекции.
+                // Находим экстремум всего отката.
                 int selected = pullbackStart;
 
                 double extreme = isSell
@@ -7550,39 +7559,15 @@ namespace cAlgo.Robots
                     }
                 }
 
-                // Сохраняем последнюю подтверждённую коррекцию.
+                // Сохраняем найденный откат.
                 latestExtremeIndex = selected;
                 latestExtremePrice = extreme;
                 latestConfirmIndex = pullbackConfirm;
                 latestRunStartIndex = pullbackStart;
 
-                // Теперь ждём отдельного продолжения движения
-                // за экстремум подтверждающей свечи.
-                int continuationIndex = -1;
-
-                for (int i = pullbackConfirm + 1; i <= last; i++)
-                {
-                    bool continuation = isSell
-                        ? bars.ClosePrices[i] <
-                          bars.LowPrices[pullbackConfirm]
-                        : bars.ClosePrices[i] >
-                          bars.HighPrices[pullbackConfirm];
-
-                    if (continuation)
-                    {
-                        continuationIndex = i;
-                        break;
-                    }
-                }
-
-                // Продолжение ещё не появилось.
-                // Возвращаем последнюю подтверждённую коррекцию.
-                if (continuationIndex < 0)
-                    break;
-
-                // Следующая коррекция может начаться
-                // только после подтверждённого продолжения.
-                searchStart = continuationIndex + 1;
+                // Следующий откат начинается после свечи,
+                // которая подтвердила завершение предыдущего.
+                searchStart = pullbackConfirm + 1;
             }
 
             if (latestConfirmIndex < 0)
