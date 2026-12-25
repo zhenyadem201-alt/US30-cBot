@@ -7476,7 +7476,7 @@ namespace cAlgo.Robots
             int first = Math.Max(1, firstAllowedIndex);
             int last = Math.Min(lastClosedIndex, bars.Count - 2);
 
-            // Не используем свечи, открывшиеся до входа в позицию.
+            // Не используем свечи до входа в позицию.
             while (first <= last &&
                    bars.OpenTimes[first] <= position.EntryTime)
             {
@@ -7486,28 +7486,46 @@ namespace cAlgo.Robots
             if (first > last)
                 return false;
 
-            int searchStart = first;
+            int searchFrom = first;
 
             int latestExtremeIndex = -1;
             double latestExtremePrice = double.NaN;
             int latestConfirmIndex = -1;
             int latestRunStartIndex = -1;
 
-            // Последовательно ищем подтверждённые откаты.
-            while (searchStart < last)
+            // Последовательно ищем подтверждённые коррекции.
+            while (searchFrom < last)
             {
-                int pullbackStart = searchStart;
+                int pullbackStart = -1;
+
+                // 1. Ищем начало коррекции.
+                //
+                // BUY: Low текущей свечи ниже Low предыдущей.
+                // SELL: High текущей свечи выше High предыдущей.
+                //
+                // Цвет свечи не учитывается.
+                for (int i = searchFrom; i <= last; i++)
+                {
+                    bool pullbackStarted = isSell
+                        ? bars.HighPrices[i] > bars.HighPrices[i - 1]
+                        : bars.LowPrices[i] < bars.LowPrices[i - 1];
+
+                    if (pullbackStarted)
+                    {
+                        pullbackStart = i;
+                        break;
+                    }
+                }
+
+                if (pullbackStart < 0)
+                    break;
+
                 int pullbackConfirm = -1;
 
-                // BUY:
-                // Откат подтверждается закрытием выше High
-                // последней свечи отката.
+                // 2. Ищем подтверждение окончания коррекции.
                 //
-                // SELL:
-                // Откат подтверждается закрытием ниже Low
-                // последней свечи отката.
-                //
-                // Цвет свечей не учитывается.
+                // BUY: Close выше High последней свечи коррекции.
+                // SELL: Close ниже Low последней свечи коррекции.
                 for (int i = pullbackStart + 1; i <= last; i++)
                 {
                     bool confirmed = isSell
@@ -7521,7 +7539,7 @@ namespace cAlgo.Robots
                     }
                 }
 
-                // Нет подтверждённого отката.
+                // Коррекция ещё не подтверждена.
                 if (pullbackConfirm < 0)
                     break;
 
@@ -7530,7 +7548,7 @@ namespace cAlgo.Robots
                 if (pullbackStart > pullbackEnd)
                     break;
 
-                // Находим экстремум всего отката.
+                // 3. Находим экстремум всей коррекции.
                 int selected = pullbackStart;
 
                 double extreme = isSell
@@ -7559,15 +7577,14 @@ namespace cAlgo.Robots
                     }
                 }
 
-                // Сохраняем найденный откат.
+                // Сохраняем последнюю подтверждённую коррекцию.
                 latestExtremeIndex = selected;
                 latestExtremePrice = extreme;
                 latestConfirmIndex = pullbackConfirm;
                 latestRunStartIndex = pullbackStart;
 
-                // Следующий откат начинается после свечи,
-                // которая подтвердила завершение предыдущего.
-                searchStart = pullbackConfirm + 1;
+                // Следующую коррекцию ищем после подтверждения.
+                searchFrom = pullbackConfirm + 1;
             }
 
             if (latestConfirmIndex < 0)
@@ -7671,8 +7688,8 @@ namespace cAlgo.Robots
                 GetAdaptiveSwingBufferPips(position) *
                 Symbol.PipSize;
 
-            // BUY: SL под Low первой зелёной свечи.
-            // SELL: SL над High первой красной свечи.
+            // BUY: SL под Low свечи подтверждения коррекции.
+            // SELL: SL над High свечи подтверждения коррекции.
             candidateStop =
                 position.TradeType == TradeType.Buy
                     ? bars.LowPrices[pullbackConfirmIndex] - buffer
