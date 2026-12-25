@@ -590,6 +590,9 @@ namespace cAlgo.Robots
             // BOS_ONLY: последний BOS, по которому уже обработан Stop Loss.
             public DateTime LastTrailingBosBreakTime = DateTime.MinValue;
 
+            // Время последнего обработанного подтверждения Micro HL/LH.
+            public DateTime LastTrailingMicroConfirmationTime = DateTime.MinValue;
+
             public int LastStrengthScore = -1;
 
             // Legacy fields retained for storage compatibility
@@ -6085,7 +6088,7 @@ namespace cAlgo.Robots
         {
             string value = string.Format(
                 CultureInfo.InvariantCulture,
-                "{0:R}|{1:R}|{2}|{3}|{4}|{5}|{6}|{7}|{8}|{9}|{10}",
+                "{0:R}|{1:R}|{2}|{3}|{4}|{5}|{6}|{7}|{8}|{9}|{10}|{11}",
                 state.InitialRiskPips,
                 state.InitialStopLoss,
                 state.BreakEvenCompleted,
@@ -6096,7 +6099,8 @@ namespace cAlgo.Robots
                 state.PendingStrengthState,
                 state.PendingStrengthCount,
                 state.AdaptiveActivationBarTime.ToString("o", CultureInfo.InvariantCulture),
-                state.LastTrailingBosBreakTime.ToString("o", CultureInfo.InvariantCulture));
+                state.LastTrailingBosBreakTime.ToString("o", CultureInfo.InvariantCulture),
+                state.LastTrailingMicroConfirmationTime.ToString("o", CultureInfo.InvariantCulture));
 
             LocalStorage.SetString(
                 GetPositionStateKey(positionId),
@@ -6128,7 +6132,8 @@ namespace cAlgo.Robots
             if (parts.Length != 4 &&
                 parts.Length != 9 &&
                 parts.Length != 10 &&
-                parts.Length != 11)
+                parts.Length != 11 &&
+                parts.Length != 12)
                 return false;
 
             double initialRisk;
@@ -6271,7 +6276,7 @@ namespace cAlgo.Robots
                             state.AdaptiveActivationBarTime = activationTime;
                         }
 
-                        if (parts.Length == 11)
+                        if (parts.Length >= 11)
                         {
                             DateTime lastBosTime;
 
@@ -6282,6 +6287,21 @@ namespace cAlgo.Robots
                                 out lastBosTime))
                             {
                                 state.LastTrailingBosBreakTime = lastBosTime;
+                            }
+                        }
+
+                        if (parts.Length >= 12)
+                        {
+                            DateTime lastMicroConfirmationTime;
+
+                            if (DateTime.TryParse(
+                                parts[11],
+                                CultureInfo.InvariantCulture,
+                                DateTimeStyles.RoundtripKind,
+                                out lastMicroConfirmationTime))
+                            {
+                                state.LastTrailingMicroConfirmationTime =
+                                    lastMicroConfirmationTime;
                             }
                         }
                     }
@@ -7077,15 +7097,19 @@ namespace cAlgo.Robots
                     double hlLhStopPrice = double.NaN;
 
                     // Сначала проверяем Micro HL/LH.
-                    // Если Micro не найден — используем классический HL/LH.
+                    DateTime microConfirmationTime = DateTime.MinValue;
+
                     bool microHLorLHConfirmed =
                         TryGetLatestPostEntryMicroHLorLH(
                             position,
+                            state.LastTrailingMicroConfirmationTime,
                             out hlLhPivotIndex,
-                            out hlLhStopPrice);
+                            out hlLhStopPrice,
+                            out microConfirmationTime);
 
                     bool hlLhConfirmed = microHLorLHConfirmed;
 
+                    // Если Micro не найден — используем классический HL/LH.
                     if (!microHLorLHConfirmed)
                     {
                         hlLhConfirmed =
@@ -7130,10 +7154,28 @@ namespace cAlgo.Robots
 
                     if (state.SwingTrailingStarted && hlLhConfirmed)
                     {
-                        TryMoveStopToStructureHLorLH(
+                        bool stopHandled = TryMoveStopToStructureHLorLH(
                             position,
                             hlLhPivotIndex,
                             hlLhStopPrice);
+
+                        // Запоминаем подтверждение только после успешной
+                        // обработки Micro HL/LH.
+                        if (microHLorLHConfirmed && stopHandled)
+                        {
+                            state.LastTrailingMicroConfirmationTime =
+                                microConfirmationTime;
+
+                            SavePositionManagementState(
+                                position.Id,
+                                state);
+
+                            Print(
+                                "MICRO HL/LH PROCESSED | Position={0} | Confirmation={1} | Stop={2}",
+                                position.Id,
+                                microConfirmationTime,
+                                hlLhStopPrice);
+                        }
                     }
                 }
             }
@@ -8331,200 +8373,232 @@ namespace cAlgo.Robots
 
         private bool TryGetLatestPostEntryMicroHLorLH(
             Position position,
+            DateTime lastProcessedConfirmationTime,
             out int selectedPivotIndex,
-            out double candidateStop)
+            out double candidateStop,
+            out DateTime selectedConfirmationTime)
         {
             selectedPivotIndex = -1;
             candidateStop = double.NaN;
+            selectedConfirmationTime = DateTime.MinValue;
 
-            if (_trailingStructureBars == null)
+            if (position == null || _trailingStructureBars == null)
                 return false;
 
             Bars bars = _trailingStructureBars;
 
             int lastClosed = bars.Count - 2;
+
+            if (lastClosed < 3)
+                return false;
+
             int strength = GetAdaptiveSwingStrength(position);
 
-            if (lastClosed < 2)
-                return false;
-
-            // Последняя закрытая свеча должна подтвердить продолжение движения.
-            int confirmationIndex = lastClosed;
-            int pullbackEnd = confirmationIndex - 1;
-
-            if (bars.OpenTimes[confirmationIndex] <= position.EntryTime)
-                return false;
-
-            bool isBullishConfirmation =
-                bars.ClosePrices[confirmationIndex] >
-                bars.OpenPrices[confirmationIndex];
-
-            bool isBearishConfirmation =
-                bars.ClosePrices[confirmationIndex] <
-                bars.OpenPrices[confirmationIndex];
-
-            if (position.TradeType == TradeType.Buy && !isBullishConfirmation)
-                return false;
-
-            if (position.TradeType == TradeType.Sell && !isBearishConfirmation)
-                return false;
-
-            // Ограничиваем поиск глубиной Trailing Swing Lookback.
             int firstSearch = Math.Max(
-                0,
-                confirmationIndex - TrailingSwingLookback);
+                1,
+                lastClosed - TrailingSwingLookback);
 
-            // Ищем последнюю свечу импульса перед откатом.
-            // Для BUY это зелёная свеча, для SELL — красная.
-            int impulseIndex = -1;
-
-            for (int i = pullbackEnd; i >= firstSearch; i--)
+            // Ищем подтверждения от самой новой закрытой свечи к старым.
+            // Это позволяет обнаружить паттерн, если робот пропустил
+            // первый тик после закрытия подтверждающей свечи.
+            for (int confirmationIndex = lastClosed;
+                 confirmationIndex >= firstSearch;
+                 confirmationIndex--)
             {
-                if (bars.OpenTimes[i] <= position.EntryTime)
-                    break;
+                DateTime confirmationTime =
+                    bars.OpenTimes[confirmationIndex];
 
-                bool impulseCandle =
-                    position.TradeType == TradeType.Buy
-                        ? bars.ClosePrices[i] > bars.OpenPrices[i]
-                        : bars.ClosePrices[i] < bars.OpenPrices[i];
+                // Не обрабатываем свечи до входа в позицию.
+                if (confirmationTime <= position.EntryTime)
+                    continue;
 
-                if (impulseCandle)
-                {
-                    impulseIndex = i;
-                    break;
-                }
-            }
+                // Не обрабатываем уже обработанные подтверждения.
+                if (confirmationTime <= lastProcessedConfirmationTime)
+                    continue;
 
-            if (impulseIndex < 0)
-                return false;
-
-            int pullbackStart = impulseIndex + 1;
-
-            if (pullbackStart > pullbackEnd)
-                return false;
-
-            // Находим последнюю свечу противоположного направления.
-            int lastOppositeIndex = -1;
-
-            for (int i = pullbackEnd; i >= pullbackStart; i--)
-            {
-                bool oppositeCandle =
-                    position.TradeType == TradeType.Buy
-                        ? bars.ClosePrices[i] < bars.OpenPrices[i]
-                        : bars.ClosePrices[i] > bars.OpenPrices[i];
-
-                if (oppositeCandle)
-                {
-                    lastOppositeIndex = i;
-                    break;
-                }
-            }
-
-            if (lastOppositeIndex < 0)
-                return false;
-
-            // Ищем экстремум отката на участке от lastOppositeIndex до pullbackEnd.
-            int extremeIndex = lastOppositeIndex;
-
-            for (int i = lastOppositeIndex; i <= pullbackEnd; i++)
-            {
-                if (position.TradeType == TradeType.Buy)
-                {
-                    if (bars.LowPrices[i] < bars.LowPrices[extremeIndex])
-                        extremeIndex = i;
-                }
-                else
-                {
-                    if (bars.HighPrices[i] > bars.HighPrices[extremeIndex])
-                        extremeIndex = i;
-                }
-            }
-
-            // Проверяем, что новая свеча подтвердила пробой отката.
-            if (position.TradeType == TradeType.Buy)
-            {
-                bool brokePullbackHigh =
+                bool bullishConfirmation =
                     bars.ClosePrices[confirmationIndex] >
-                    bars.HighPrices[lastOppositeIndex];
+                    bars.OpenPrices[confirmationIndex];
 
-                if (!brokePullbackHigh)
-                    return false;
-            }
-            else
-            {
-                bool brokePullbackLow =
+                bool bearishConfirmation =
                     bars.ClosePrices[confirmationIndex] <
-                    bars.LowPrices[lastOppositeIndex];
+                    bars.OpenPrices[confirmationIndex];
 
-                if (!brokePullbackLow)
-                    return false;
-            }
-
-            // Сравниваем с предыдущим микро-экстремумом, если он есть.
-            int previousExtremeIndex = -1;
-
-            for (int i = impulseIndex - 1; i >= firstSearch; i--)
-            {
-                if (position.TradeType == TradeType.Buy)
-                {
-                    bool oppositeCandle =
-                        bars.ClosePrices[i] < bars.OpenPrices[i];
-
-                    if (oppositeCandle)
-                    {
-                        previousExtremeIndex = i;
-                        break;
-                    }
-                }
-                else
-                {
-                    bool oppositeCandle =
-                        bars.ClosePrices[i] > bars.OpenPrices[i];
-
-                    if (oppositeCandle)
-                    {
-                        previousExtremeIndex = i;
-                        break;
-                    }
-                }
-            }
-
-            if (previousExtremeIndex >= 0)
-            {
                 if (position.TradeType == TradeType.Buy &&
-                    bars.LowPrices[extremeIndex] <=
-                    bars.LowPrices[previousExtremeIndex])
-                    return false;
+                    !bullishConfirmation)
+                    continue;
 
                 if (position.TradeType == TradeType.Sell &&
-                    bars.HighPrices[extremeIndex] >=
-                    bars.HighPrices[previousExtremeIndex])
-                    return false;
+                    !bearishConfirmation)
+                    continue;
+
+                int pullbackEnd = confirmationIndex - 1;
+
+                if (pullbackEnd <= firstSearch)
+                    continue;
+
+                // Ищем последнюю противоположную свечу отката.
+                // BUY: красная свеча.
+                // SELL: зелёная свеча.
+                int lastOppositeIndex = -1;
+
+                for (int i = pullbackEnd; i > firstSearch; i--)
+                {
+                    bool oppositeCandle =
+                        position.TradeType == TradeType.Buy
+                            ? bars.ClosePrices[i] < bars.OpenPrices[i]
+                            : bars.ClosePrices[i] > bars.OpenPrices[i];
+
+                    if (oppositeCandle)
+                    {
+                        lastOppositeIndex = i;
+                        break;
+                    }
+                }
+
+                if (lastOppositeIndex < 0)
+                    continue;
+
+                // Ищем импульсную свечу перед откатом.
+                // BUY: зелёная.
+                // SELL: красная.
+                int impulseIndex = -1;
+
+                for (int i = lastOppositeIndex - 1;
+                     i >= firstSearch;
+                     i--)
+                {
+                    if (bars.OpenTimes[i] <= position.EntryTime)
+                        break;
+
+                    bool impulseCandle =
+                        position.TradeType == TradeType.Buy
+                            ? bars.ClosePrices[i] > bars.OpenPrices[i]
+                            : bars.ClosePrices[i] < bars.OpenPrices[i];
+
+                    if (impulseCandle)
+                    {
+                        impulseIndex = i;
+                        break;
+                    }
+                }
+
+                if (impulseIndex < 0)
+                    continue;
+
+                int pullbackStart = impulseIndex + 1;
+
+                if (pullbackStart > pullbackEnd)
+                    continue;
+
+                // Определяем экстремум ВСЕГО отката,
+                // а не только последней противоположной свечи.
+                int extremeIndex = pullbackStart;
+
+                for (int i = pullbackStart + 1;
+                     i <= pullbackEnd;
+                     i++)
+                {
+                    if (position.TradeType == TradeType.Buy)
+                    {
+                        if (bars.LowPrices[i] <
+                            bars.LowPrices[extremeIndex])
+                        {
+                            extremeIndex = i;
+                        }
+                    }
+                    else
+                    {
+                        if (bars.HighPrices[i] >
+                            bars.HighPrices[extremeIndex])
+                        {
+                            extremeIndex = i;
+                        }
+                    }
+                }
+
+                // Подтверждение должно закрыться за уровнем
+                // последней противоположной свечи отката.
+                if (position.TradeType == TradeType.Buy)
+                {
+                    if (bars.ClosePrices[confirmationIndex] <=
+                        bars.HighPrices[lastOppositeIndex])
+                        continue;
+                }
+                else
+                {
+                    if (bars.ClosePrices[confirmationIndex] >=
+                        bars.LowPrices[lastOppositeIndex])
+                        continue;
+                }
+
+                // Ищем предыдущую противоположную свечу
+                // для проверки формирования HL или LH.
+                int previousExtremeIndex = -1;
+
+                for (int i = impulseIndex - 1;
+                     i >= firstSearch;
+                     i--)
+                {
+                    bool oppositeCandle =
+                        position.TradeType == TradeType.Buy
+                            ? bars.ClosePrices[i] < bars.OpenPrices[i]
+                            : bars.ClosePrices[i] > bars.OpenPrices[i];
+
+                    if (oppositeCandle)
+                    {
+                        previousExtremeIndex = i;
+                        break;
+                    }
+                }
+
+                // Новый минимум BUY должен быть выше предыдущего.
+                // Новый максимум SELL должен быть ниже предыдущего.
+                if (previousExtremeIndex >= 0)
+                {
+                    if (position.TradeType == TradeType.Buy &&
+                        bars.LowPrices[extremeIndex] <=
+                        bars.LowPrices[previousExtremeIndex])
+                        continue;
+
+                    if (position.TradeType == TradeType.Sell &&
+                        bars.HighPrices[extremeIndex] >=
+                        bars.HighPrices[previousExtremeIndex])
+                        continue;
+                }
+
+                double buffer =
+                    GetAdaptiveSwingBufferPips(position) *
+                    Symbol.PipSize;
+
+                candidateStop =
+                    position.TradeType == TradeType.Buy
+                        ? bars.LowPrices[extremeIndex] - buffer
+                        : bars.HighPrices[extremeIndex] + buffer;
+
+                candidateStop = NormalizePriceToTick(candidateStop);
+
+                selectedPivotIndex = extremeIndex;
+                selectedConfirmationTime = confirmationTime;
+
+                Print(
+                    "MICRO HL/LH CANDIDATE | Position={0} | Direction={1} | TF={2} | Impulse={3} | PullbackStart={4} | PullbackEnd={5} | Opposite={6} | Extreme={7} | Confirm={8} | Stop={9} | Strength={10}",
+                    position.Id,
+                    position.TradeType,
+                    TrailingStructureTimeframe,
+                    bars.OpenTimes[impulseIndex],
+                    bars.OpenTimes[pullbackStart],
+                    bars.OpenTimes[pullbackEnd],
+                    bars.OpenTimes[lastOppositeIndex],
+                    bars.OpenTimes[extremeIndex],
+                    confirmationTime,
+                    candidateStop,
+                    strength);
+
+                return true;
             }
 
-            double buffer =
-                GetAdaptiveSwingBufferPips(position) * Symbol.PipSize;
-
-            candidateStop = position.TradeType == TradeType.Buy
-                ? bars.LowPrices[extremeIndex] - buffer
-                : bars.HighPrices[extremeIndex] + buffer;
-
-            candidateStop = NormalizePriceToTick(candidateStop);
-            selectedPivotIndex = extremeIndex;
-
-            Print(
-                "MICRO HL/LH TRAILING CANDIDATE | Position={0} | Direction={1} | TF={2} | Impulse={3} | Opposite={4} | Extreme={5} | Confirm={6} | Stop={7} | Strength={8}",
-                position.Id,
-                position.TradeType,
-                TrailingStructureTimeframe,
-                bars.OpenTimes[impulseIndex],
-                bars.OpenTimes[lastOppositeIndex],
-                bars.OpenTimes[extremeIndex],
-                bars.OpenTimes[confirmationIndex],
-                candidateStop,
-                strength);
-
-            return true;
+            return false;
         }
     }
 }
