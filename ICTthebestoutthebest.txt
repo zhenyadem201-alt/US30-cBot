@@ -7749,8 +7749,29 @@ namespace cAlgo.Robots
             }
             else
             {
+                // SELL: ищем последнюю зелёную свечу отката.
+                // SL ставим выше её High с прежним буфером.
+
+                int lastGreenCandleIndex = -1;
+
+                for (int i = pullbackConfirmIndex - 1;
+                     i >= runStartIndex;
+                     i--)
+                {
+                    if (bars.ClosePrices[i] > bars.OpenPrices[i])
+                    {
+                        lastGreenCandleIndex = i;
+                        break;
+                    }
+                }
+
+                // Если зелёной свечи в откате нет,
+                // не используем свечу продолжения.
+                if (lastGreenCandleIndex < 0)
+                    return false;
+
                 candidateStop =
-                    bars.HighPrices[pullbackConfirmIndex] + buffer;
+                    bars.HighPrices[lastGreenCandleIndex] + buffer;
             }
 
             candidateStop = NormalizePriceToTick(candidateStop);
