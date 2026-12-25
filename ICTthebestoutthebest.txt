@@ -7691,12 +7691,38 @@ namespace cAlgo.Robots
                 GetAdaptiveSwingBufferPips(position) *
                 Symbol.PipSize;
 
-            // BUY: SL под Low свечи подтверждения коррекции.
-            // SELL: SL над High свечи подтверждения коррекции.
-            candidateStop =
-                position.TradeType == TradeType.Buy
-                    ? bars.LowPrices[pullbackConfirmIndex] - buffer
-                    : bars.HighPrices[pullbackConfirmIndex] + buffer;
+            // BUY: ищем последнюю красную свечу внутри коррекции.
+            // SL ставим ниже её Low.
+            // SELL: сохраняем прежнее правило — SL над High свечи подтверждения.
+
+            if (position.TradeType == TradeType.Buy)
+            {
+                int lastRedCandleIndex = -1;
+
+                for (int i = pullbackConfirmIndex - 1;
+                     i >= runStartIndex;
+                     i--)
+                {
+                    if (bars.ClosePrices[i] < bars.OpenPrices[i])
+                    {
+                        lastRedCandleIndex = i;
+                        break;
+                    }
+                }
+
+                // Если красной свечи в коррекции нет,
+                // не переносим SL по другой свече.
+                if (lastRedCandleIndex < 0)
+                    return false;
+
+                candidateStop =
+                    bars.LowPrices[lastRedCandleIndex] - buffer;
+            }
+            else
+            {
+                candidateStop =
+                    bars.HighPrices[pullbackConfirmIndex] + buffer;
+            }
 
             candidateStop = NormalizePriceToTick(candidateStop);
 
