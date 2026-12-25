@@ -7523,21 +7523,50 @@ namespace cAlgo.Robots
                     break;
 
                 int pullbackConfirm = -1;
+                int lastOppositeCandleIndex = -1;
 
                 // 2. Ищем подтверждение окончания коррекции.
                 //
-                // BUY: Close выше High последней свечи коррекции.
-                // SELL: Close ниже Low последней свечи коррекции.
-                for (int i = pullbackStart + 1; i <= last; i++)
+                // BUY:
+                // Запоминаем последнюю красную свечу коррекции.
+                // Подтверждение — закрытие любой последующей свечи
+                // выше High последней красной свечи.
+                //
+                // SELL:
+                // Запоминаем последнюю зелёную свечу коррекции.
+                // Подтверждение — закрытие любой последующей свечи
+                // ниже Low последней зелёной свечи.
+                //
+                // Промежуточные свечи не сбрасывают контрольный уровень.
+                for (int i = pullbackStart; i <= last; i++)
                 {
-                    bool confirmed = isSell
-                        ? bars.ClosePrices[i] < bars.LowPrices[i - 1]
-                        : bars.ClosePrices[i] > bars.HighPrices[i - 1];
-
-                    if (confirmed)
+                    // Проверяем подтверждение относительно последней
+                    // противоположной свечи, сформированной ранее.
+                    if (lastOppositeCandleIndex >= pullbackStart &&
+                        i > lastOppositeCandleIndex)
                     {
-                        pullbackConfirm = i;
-                        break;
+                        bool confirmed = isSell
+                            ? bars.ClosePrices[i] <
+                              bars.LowPrices[lastOppositeCandleIndex]
+                            : bars.ClosePrices[i] >
+                              bars.HighPrices[lastOppositeCandleIndex];
+
+                        if (confirmed)
+                        {
+                            pullbackConfirm = i;
+                            break;
+                        }
+                    }
+
+                    // BUY: новая красная свеча становится контрольной.
+                    // SELL: новая зелёная свеча становится контрольной.
+                    bool isOppositeCandle = isSell
+                        ? bars.ClosePrices[i] > bars.OpenPrices[i]
+                        : bars.ClosePrices[i] < bars.OpenPrices[i];
+
+                    if (isOppositeCandle)
+                    {
+                        lastOppositeCandleIndex = i;
                     }
                 }
 
