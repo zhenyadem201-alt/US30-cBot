@@ -7039,6 +7039,7 @@ namespace cAlgo.Robots
                     structureConfirmed = TryGetLatestPostEntryHLorLH(
                         position,
                         1,
+                        1,
                         !state.SwingTrailingStarted,
                         out pivotIndex,
                         out candidateStop,
@@ -7423,6 +7424,7 @@ namespace cAlgo.Robots
             bool pullbackFound = TryGetLatestPostEntryHLorLH(
                 position,
                 latestBosBreakIndex + 1,
+                1,
                 allowInitialPullback,
                 out selectedPivotIndex,
                 out candidateStop,
