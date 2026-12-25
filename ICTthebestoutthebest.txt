@@ -7570,9 +7570,11 @@ namespace cAlgo.Robots
                     }
                 }
 
-                // Коррекция ещё не подтверждена.
+                // Найден новый откат, но он ещё не подтверждён.
+                // Старую коррекцию больше не используем.
+                // Ждём подтверждения нового отката.
                 if (pullbackConfirm < 0)
-                    break;
+                    return false;
 
                 int pullbackEnd = pullbackConfirm - 1;
 
