@@ -7328,145 +7328,146 @@ namespace cAlgo.Robots
             candidateStop = double.NaN;
             selectedBosBreakTime = DateTime.MinValue;
 
-            if (_trailingStructureBars == null)
+            if (position == null || _trailingStructureBars == null)
                 return false;
 
             Bars bars = _trailingStructureBars;
-            int strength = GetAdaptiveSwingStrength(position);
             int lastClosed = bars.Count - 2;
 
-            if (lastClosed <= strength * 2)
+            if (lastClosed < 2)
                 return false;
 
-            double breakBuffer =
-                TrailingStructureBreakBufferPips * Symbol.PipSize;
             double swingBuffer =
                 GetAdaptiveSwingBufferPips(position) * Symbol.PipSize;
 
-            // Search newest confirmed post-entry HL/LH first.
-            int latestPossiblePivot = lastClosed - strength;
+            int firstIndex = 1;
 
-            for (int candidateIndex = latestPossiblePivot;
-                 candidateIndex >= strength * 2;
-                 candidateIndex--)
+            while (firstIndex <= lastClosed &&
+                   bars.OpenTimes[firstIndex] <= position.EntryTime)
             {
-                if (bars.OpenTimes[candidateIndex] <= position.EntryTime)
-                    continue;
+                firstIndex++;
+            }
 
-                bool isCandidatePivot =
-                    position.TradeType == TradeType.Buy
-                        ? IsPivotLow(bars, candidateIndex, strength)
-                        : IsPivotHigh(bars, candidateIndex, strength);
+            int lastTrendColorCandle = -1;
+            bool pullbackActive = false;
 
-                if (!isCandidatePivot)
-                    continue;
+            int controlCandleIndex = -1;
+            int extremeCandleIndex = -1;
 
-                // Find the previous opposite swing to validate HL/LH.
-                int previousOppositePivot = -1;
+            double pullbackExtreme = double.NaN;
 
-                for (int i = candidateIndex - 1; i >= strength; i--)
+            for (int i = firstIndex; i <= lastClosed; i++)
+            {
+                bool bullish =
+                    bars.ClosePrices[i] > bars.OpenPrices[i];
+
+                bool bearish =
+                    bars.ClosePrices[i] < bars.OpenPrices[i];
+
+                // НАЧАЛО ПОИСКА ОТКАТА
+                if (!pullbackActive)
                 {
-                    bool isPrevious =
-                        position.TradeType == TradeType.Buy
-                            ? IsPivotLow(bars, i, strength)
-                            : IsPivotHigh(bars, i, strength);
-
-                    if (isPrevious)
+                    if (position.TradeType == TradeType.Buy)
                     {
-                        previousOppositePivot = i;
-                        break;
+                        if (bearish && lastTrendColorCandle >= firstIndex)
+                        {
+                            controlCandleIndex = lastTrendColorCandle;
+                            pullbackActive = true;
+
+                            extremeCandleIndex = i;
+                            pullbackExtreme = bars.LowPrices[i];
+                        }
+                        else if (bullish)
+                        {
+                            lastTrendColorCandle = i;
+                        }
                     }
+                    else
+                    {
+                        if (bullish && lastTrendColorCandle >= firstIndex)
+                        {
+                            controlCandleIndex = lastTrendColorCandle;
+                            pullbackActive = true;
+
+                            extremeCandleIndex = i;
+                            pullbackExtreme = bars.HighPrices[i];
+                        }
+                        else if (bearish)
+                        {
+                            lastTrendColorCandle = i;
+                        }
+                    }
+
+                    continue;
                 }
 
-                if (previousOppositePivot < 0)
-                    continue;
-
-                bool validHigherLow =
-                    position.TradeType == TradeType.Buy &&
-                    bars.LowPrices[candidateIndex] >
-                    bars.LowPrices[previousOppositePivot];
-
-                bool validLowerHigh =
-                    position.TradeType == TradeType.Sell &&
-                    bars.HighPrices[candidateIndex] <
-                    bars.HighPrices[previousOppositePivot];
-
-                if (!validHigherLow && !validLowerHigh)
-                    continue;
-
-                // Find the most recent opposing structure pivot formed
-                // before the HL/LH: Swing High for BUY, Swing Low for SELL.
-                int structurePivotIndex = -1;
-                int latestStructurePivot = candidateIndex - strength - 1;
-
-                for (int i = latestStructurePivot; i >= strength; i--)
+                // BUY
+                if (position.TradeType == TradeType.Buy)
                 {
-                    bool isStructurePivot =
-                        position.TradeType == TradeType.Buy
-                            ? IsPivotHigh(bars, i, strength)
-                            : IsPivotLow(bars, i, strength);
-
-                    if (isStructurePivot)
+                    if (bars.LowPrices[i] < pullbackExtreme)
                     {
-                        structurePivotIndex = i;
-                        break;
+                        pullbackExtreme = bars.LowPrices[i];
+                        extremeCandleIndex = i;
+                    }
+
+                    // Подтверждение завершения отката
+                    if (bars.ClosePrices[i] >
+                        bars.HighPrices[controlCandleIndex])
+                    {
+                        candidateStop =
+                            NormalizePriceToTick(
+                                pullbackExtreme - swingBuffer);
+
+                        selectedPivotIndex = extremeCandleIndex;
+                        selectedBosBreakTime = bars.OpenTimes[i];
+
+                        // Закрываем старый откат.
+                        pullbackActive = false;
+                        controlCandleIndex = -1;
+                        extremeCandleIndex = -1;
+                        pullbackExtreme = double.NaN;
+
+                        lastTrendColorCandle = i;
                     }
                 }
-
-                if (structurePivotIndex < 0)
-                    continue;
-
-                double structureLevel =
-                    position.TradeType == TradeType.Buy
-                        ? bars.HighPrices[structurePivotIndex] + breakBuffer
-                        : bars.LowPrices[structurePivotIndex] - breakBuffer;
-
-                // A wick is not enough: require a candle CLOSE beyond
-                // the structure level, after the HL/LH is confirmed.
-                int firstBreakIndex = candidateIndex + strength + 1;
-
-                for (int breakIndex = firstBreakIndex;
-                     breakIndex <= lastClosed;
-                     breakIndex++)
+                // SELL
+                else
                 {
-                    double previousClose = bars.ClosePrices[breakIndex - 1];
-                    double currentClose = bars.ClosePrices[breakIndex];
+                    if (bars.HighPrices[i] > pullbackExtreme)
+                    {
+                        pullbackExtreme = bars.HighPrices[i];
+                        extremeCandleIndex = i;
+                    }
 
-                    bool bosConfirmed =
-                        position.TradeType == TradeType.Buy
-                            ? previousClose <= structureLevel &&
-                              currentClose > structureLevel
-                            : previousClose >= structureLevel &&
-                              currentClose < structureLevel;
+                    // Подтверждение завершения отката
+                    if (bars.ClosePrices[i] <
+                        bars.LowPrices[controlCandleIndex])
+                    {
+                        candidateStop =
+                            NormalizePriceToTick(
+                                pullbackExtreme + swingBuffer);
 
-                    if (!bosConfirmed)
-                        continue;
+                        selectedPivotIndex = extremeCandleIndex;
+                        selectedBosBreakTime = bars.OpenTimes[i];
 
-                    candidateStop =
-                        position.TradeType == TradeType.Buy
-                            ? bars.LowPrices[candidateIndex] - swingBuffer
-                            : bars.HighPrices[candidateIndex] + swingBuffer;
+                        // Закрываем старый откат.
+                        pullbackActive = false;
+                        controlCandleIndex = -1;
+                        extremeCandleIndex = -1;
+                        pullbackExtreme = double.NaN;
 
-                    candidateStop = NormalizePriceToTick(candidateStop);
-                    selectedPivotIndex = candidateIndex;
-                    selectedBosBreakTime = bars.OpenTimes[breakIndex];
-
-                    Print(
-                        "BOS ONLY CLASSIC SWING | Position={0} | HL/LH={1} | Structure={2} | BOS={3} | SL={4}",
-                        position.Id,
-                        bars.OpenTimes[candidateIndex],
-                        structureLevel,
-                        selectedBosBreakTime,
-                        candidateStop);
-
-                    return true;
+                        lastTrendColorCandle = i;
+                    }
                 }
             }
 
-            return false;
+            return selectedPivotIndex >= 0 &&
+                   !double.IsNaN(candidateStop) &&
+                   !double.IsInfinity(candidateStop) &&
+                   selectedBosBreakTime != DateTime.MinValue;
         }
 
-private bool TryGetLatestPostEntryHLorLH(
+        private bool TryGetLatestPostEntryHLorLH(
             Position position,
             out int selectedPivotIndex,
             out double candidateStop)
