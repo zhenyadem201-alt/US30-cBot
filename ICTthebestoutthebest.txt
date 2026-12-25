@@ -7500,17 +7500,17 @@ namespace cAlgo.Robots
             {
                 int pullbackStart = -1;
 
-                // 1. Ищем начало коррекции.
+                // 1. Ищем начало коррекции по цвету свечи.
                 //
-                // BUY: Low текущей свечи ниже Low предыдущей.
-                // SELL: High текущей свечи выше High предыдущей.
+                // BUY: начало отката — красная свеча.
+                // SELL: начало отката — зелёная свеча.
                 //
-                // Цвет свечи не учитывается.
+                // Не требуем обновления Low/High предыдущей свечи.
                 for (int i = searchFrom; i <= last; i++)
                 {
                     bool pullbackStarted = isSell
-                        ? bars.HighPrices[i] > bars.HighPrices[i - 1]
-                        : bars.LowPrices[i] < bars.LowPrices[i - 1];
+                        ? bars.ClosePrices[i] > bars.OpenPrices[i]
+                        : bars.ClosePrices[i] < bars.OpenPrices[i];
 
                     if (pullbackStarted)
                     {
