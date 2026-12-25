@@ -7019,12 +7019,11 @@ namespace cAlgo.Robots
                 DateTime pullbackConfirmTime = DateTime.MinValue;
 
                 bool requiresBos =
-                    SwingTrailingMode == SwingTrailingActivationMode.BOS ||
-                    SwingTrailingMode == SwingTrailingActivationMode.BOS_ONLY;
+                    SwingTrailingMode == SwingTrailingActivationMode.BOS;
 
                 bool structureConfirmed;
 
-                if (requiresBos)
+                if (SwingTrailingMode == SwingTrailingActivationMode.BOS)
                 {
                     structureConfirmed = TryGetLatestPostEntryBOSStop(
                         position,
@@ -7032,6 +7031,14 @@ namespace cAlgo.Robots
                         out pivotIndex,
                         out candidateStop,
                         out bosBreakTime,
+                        out pullbackConfirmTime);
+                }
+                else if (SwingTrailingMode == SwingTrailingActivationMode.BOS_ONLY)
+                {
+                    structureConfirmed = TryGetLatestPostEntryClassicSwingStop(
+                        position,
+                        out pivotIndex,
+                        out candidateStop,
                         out pullbackConfirmTime);
                 }
                 else
@@ -7449,6 +7456,86 @@ namespace cAlgo.Robots
                 candidateStop);
 
             return true;
+        }
+
+        private bool TryGetLatestPostEntryClassicSwingStop(
+            Position position,
+            out int selectedPivotIndex,
+            out double candidateStop,
+            out DateTime confirmTime)
+        {
+            selectedPivotIndex = -1;
+            candidateStop = double.NaN;
+            confirmTime = DateTime.MinValue;
+
+            if (position == null || _trailingStructureBars == null)
+                return false;
+
+            Bars bars = _trailingStructureBars;
+
+            int strength = GetAdaptiveSwingStrength(position);
+
+            int lastClosed = bars.Count - 2;
+
+            // Пивот должен иметь strength закрытых свечей справа.
+            int lastConfirmedPivot = lastClosed - strength;
+
+            if (lastConfirmedPivot < strength)
+                return false;
+
+            int firstPivot = Math.Max(
+                strength,
+                lastConfirmedPivot - TrailingSwingLookback + 1);
+
+            double buffer =
+                GetAdaptiveSwingBufferPips(position) * Symbol.PipSize;
+
+            // Ищем самый свежий подтверждённый пивот после входа.
+            for (int i = lastConfirmedPivot; i >= firstPivot; i--)
+            {
+                if (bars.OpenTimes[i] <= position.EntryTime)
+                    continue;
+
+                if (position.TradeType == TradeType.Buy)
+                {
+                    // BUY: используем подтверждённый Swing Low.
+                    if (!IsPivotLow(bars, i, strength))
+                        continue;
+
+                    candidateStop =
+                        bars.LowPrices[i] - buffer;
+                }
+                else
+                {
+                    // SELL: используем подтверждённый Swing High.
+                    if (!IsPivotHigh(bars, i, strength))
+                        continue;
+
+                    candidateStop =
+                        bars.HighPrices[i] + buffer;
+                }
+
+                selectedPivotIndex = i;
+
+                // Пивот считается подтверждённым после закрытия
+                // последней свечи справа от него.
+                confirmTime = bars.OpenTimes[i + strength];
+
+                candidateStop = NormalizePriceToTick(candidateStop);
+
+                Print(
+                    "CLASSIC SWING CONFIRMED | Position={0} | Direction={1} | Pivot={2} | Confirmation={3} | SL={4} | Strength={5}",
+                    position.Id,
+                    position.TradeType,
+                    bars.OpenTimes[i],
+                    confirmTime,
+                    candidateStop,
+                    strength);
+
+                return true;
+            }
+
+            return false;
         }
 
         private bool TryFindConfirmedPullback(
