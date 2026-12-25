@@ -7603,6 +7603,7 @@ namespace cAlgo.Robots
         private bool TryGetLatestPostEntryHLorLH(
             Position position,
             int firstAllowedIndex,
+            int comparisonStartIndex,
             bool allowInitialPullback,
             out int selectedPivotIndex,
             out double candidateStop,
@@ -7649,10 +7650,10 @@ namespace cAlgo.Robots
             int previousSearchEnd = runStartIndex - 1;
 
             bool previousPullbackFound =
-                previousSearchEnd > firstAllowedIndex &&
+                previousSearchEnd > comparisonStartIndex &&
                 TryFindConfirmedPullback(
                     position,
-                    firstAllowedIndex,
+                    comparisonStartIndex,
                     previousSearchEnd,
                     out previousExtremeIndex,
                     out previousExtremePrice,
