@@ -7533,6 +7533,37 @@ namespace cAlgo.Robots
                     }
                 }
 
+                // Если локального продолжения не найдено,
+                // разрешаем только самый первый откат после входа/BOS.
+                // Повторно объединять несколько откатов в один нельзя.
+                if (runStart == first)
+                {
+                    bool earlierPullbackAlreadyConfirmed = false;
+
+                    for (int j = first + 1; j < candidateConfirm; j++)
+                    {
+                        int previousPullbackIndex = j - 1;
+
+                        bool earlierConfirmed = isSell
+                            ? bars.ClosePrices[j] <
+                              bars.LowPrices[previousPullbackIndex]
+                            : bars.ClosePrices[j] >
+                              bars.HighPrices[previousPullbackIndex];
+
+                        if (earlierConfirmed)
+                        {
+                            earlierPullbackAlreadyConfirmed = true;
+                            break;
+                        }
+                    }
+
+                    // Если ранее откат уже был подтверждён,
+                    // но нового продолжения движения не было,
+                    // новый откат не принимаем.
+                    if (earlierPullbackAlreadyConfirmed)
+                        continue;
+                }
+
                 // Если последняя свеча отката сама оказалась
                 // свечой продолжения, это не подтверждённый откат.
                 if (runStart > lastPullbackIndex)
