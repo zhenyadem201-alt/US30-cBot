@@ -7515,7 +7515,7 @@ namespace cAlgo.Robots
                        selectedBosBreakTime != DateTime.MinValue;
             }
 
-        private bool TryGetLatestPostEntryMicroHLorLH(
+        private bool TryGetLatestPostEntryHLorLH(
             Position position,
             out int selectedPivotIndex,
             out double candidateStop)
@@ -7527,176 +7527,954 @@ namespace cAlgo.Robots
                 return false;
 
             Bars bars = _trailingStructureBars;
-
             int strength = GetAdaptiveSwingStrength(position);
+
+            // Pivot считается подтверждённым только после strength
+            // закрытых свечей справа от него.
             int lastClosed = bars.Count - 2;
+            int lastConfirmedPivot = lastClosed - strength;
 
-            if (lastClosed < strength + 2)
+            if (lastConfirmedPivot < strength)
                 return false;
 
-            // Последняя закрытая свеча подтверждает продолжение движения.
-            int confirmationIndex = lastClosed;
-
-            if (bars.OpenTimes[confirmationIndex] <= position.EntryTime)
-                return false;
-
-            int pullbackEnd = confirmationIndex - 1;
-
-            // BUY: зелёная свеча закрывается выше High последней свечи отката.
-            // SELL: красная свеча закрывается ниже Low последней свечи отката.
-            bool continuationConfirmed =
-                position.TradeType == TradeType.Buy
-                    ? bars.ClosePrices[confirmationIndex] >
-                          bars.OpenPrices[confirmationIndex] &&
-                      bars.ClosePrices[confirmationIndex] >
-                          bars.HighPrices[pullbackEnd]
-                    : bars.ClosePrices[confirmationIndex] <
-                          bars.OpenPrices[confirmationIndex] &&
-                      bars.ClosePrices[confirmationIndex] <
-                          bars.LowPrices[pullbackEnd];
-
-            if (!continuationConfirmed)
-                return false;
-
-            // Ограничиваем поиск Trailing Swing Lookback.
-            int firstSearch = Math.Max(
+            int firstPivot = Math.Max(
                 strength,
-                confirmationIndex - TrailingSwingLookback);
+                lastConfirmedPivot - TrailingSwingLookback + 1);
 
-            // Pivot должен иметь strength подтверждающих свечей справа,
-            // поэтому не ищем его ближе к концу отката.
-            int lastPossibleAnchor = pullbackEnd - strength;
-
-            if (lastPossibleAnchor < firstSearch)
-                return false;
-
-            // Ищем ПОСЛЕДНИЙ локальный максимум BUY
-            // или локальный минимум SELL перед откатом.
-            int impulseExtremeIndex = -1;
-
-            for (int i = lastPossibleAnchor; i >= firstSearch; i--)
+            // Ищем от самого нового pivot к старым.
+            // Если последний pivot оказался LL/HH, продолжаем поиск.
+            for (int candidateIndex = lastConfirmedPivot;
+                 candidateIndex >= firstPivot;
+                 candidateIndex--)
             {
-                if (bars.OpenTimes[i] <= position.EntryTime)
-                    break;
+                // Pivot для переноса SL обязательно должен быть после входа.
+                if (bars.OpenTimes[candidateIndex] <= position.EntryTime)
+                    continue;
 
-                bool isImpulsePivot =
-                    position.TradeType == TradeType.Buy
-                        ? IsPivotHigh(bars, i, strength)
-                        : IsPivotLow(bars, i, strength);
+                bool isCandidatePivot = position.TradeType == TradeType.Buy
+                    ? IsPivotLow(bars, candidateIndex, strength)
+                    : IsPivotHigh(bars, candidateIndex, strength);
 
-                if (isImpulsePivot)
+                if (!isCandidatePivot)
+                    continue;
+
+                // Ищем предыдущий pivot для сравнения.
+                // Он может быть сформирован ещё до открытия позиции.
+                int previousPivotIndex = -1;
+
+                for (int previousIndex = candidateIndex - 1;
+                     previousIndex >= firstPivot;
+                     previousIndex--)
                 {
-                    impulseExtremeIndex = i;
+                    bool isPreviousPivot = position.TradeType == TradeType.Buy
+                        ? IsPivotLow(bars, previousIndex, strength)
+                        : IsPivotHigh(bars, previousIndex, strength);
+
+                    if (!isPreviousPivot)
+                        continue;
+
+                    previousPivotIndex = previousIndex;
                     break;
+                }
+
+                if (previousPivotIndex < 0)
+                    continue;
+
+                // BUY: новый Low выше предыдущего Low.
+                bool isHigherLow =
+                    position.TradeType == TradeType.Buy &&
+                    bars.LowPrices[candidateIndex] >
+                    bars.LowPrices[previousPivotIndex];
+
+                // SELL: новый High ниже предыдущего High.
+                bool isLowerHigh =
+                    position.TradeType == TradeType.Sell &&
+                    bars.HighPrices[candidateIndex] <
+                    bars.HighPrices[previousPivotIndex];
+
+                if (!isHigherLow && !isLowerHigh)
+                    continue;
+
+                double buffer =
+                    GetAdaptiveSwingBufferPips(position) * Symbol.PipSize;
+
+                candidateStop = position.TradeType == TradeType.Buy
+                    ? bars.LowPrices[candidateIndex] - buffer
+                    : bars.HighPrices[candidateIndex] + buffer;
+
+                candidateStop = NormalizePriceToTick(candidateStop);
+                selectedPivotIndex = candidateIndex;
+
+                Print(
+                    "HL/LH TRAILING CANDIDATE | Position={0} | Direction={1} | TF={2} | Candidate={3} | ComparePivot={4} | Stop={5}",
+                    position.Id,
+                    position.TradeType,
+                    TrailingStructureTimeframe,
+                    bars.OpenTimes[candidateIndex],
+                    bars.OpenTimes[previousPivotIndex],
+                    candidateStop);
+
+                return true;
+            }
+
+            return false;
+        }
+
+        private bool TryMoveStopToStructureHLorLH(
+            Position position,
+            int pivotIndex,
+            double candidateStop)
+        {
+            if (position == null ||
+                _trailingStructureBars == null ||
+                pivotIndex < 0 ||
+                pivotIndex >= _trailingStructureBars.Count ||
+                double.IsNaN(candidateStop) ||
+                double.IsInfinity(candidateStop))
+            {
+                return false;
+            }
+
+            double currentPrice = position.TradeType == TradeType.Buy
+                ? Symbol.Bid
+                : Symbol.Ask;
+
+            if (position.TradeType == TradeType.Buy)
+            {
+                // SL должен оставаться ниже текущей цены.
+                // Если пока слишком близко к рынку — попробуем позже.
+                if (candidateStop >= currentPrice - Symbol.TickSize)
+                    return false;
+
+                // Текущий SL уже лучше или равен новому уровню.
+                // Этот BOS можно считать обработанным.
+                if (position.StopLoss.HasValue &&
+                    candidateStop <= position.StopLoss.Value)
+                {
+                    return true;
+                }
+            }
+            else
+            {
+                // SL должен оставаться выше текущей цены.
+                if (candidateStop <= currentPrice + Symbol.TickSize)
+                    return false;
+
+                // Текущий SL уже лучше или равен новому уровню.
+                if (position.StopLoss.HasValue &&
+                    candidateStop >= position.StopLoss.Value)
+                {
+                    return true;
                 }
             }
 
-            if (impulseExtremeIndex < 0)
-                return false;
+            var result = ModifyPosition(
+                position,
+                candidateStop,
+                position.TakeProfit,
+                ProtectionType.Absolute);
 
-            // Откат начинается сразу после последнего локального экстремума.
-            int pullbackStart = impulseExtremeIndex + 1;
-
-            if (pullbackStart > pullbackEnd)
-                return false;
-
-            // Внутри отката должна присутствовать хотя бы одна
-            // свеча противоположного направления.
-            bool hasOppositeCandle = false;
-
-            for (int i = pullbackStart; i <= pullbackEnd; i++)
+            if (!result.IsSuccessful)
             {
-                bool opposite =
-                    position.TradeType == TradeType.Buy
-                        ? bars.ClosePrices[i] < bars.OpenPrices[i]
-                        : bars.ClosePrices[i] > bars.OpenPrices[i];
+                Print(
+                    "STRUCTURE TRAILING FAILED | Position={0} | SL={1} | Error={2}",
+                    position.Id,
+                    candidateStop,
+                    result.Error);
 
-                if (opposite)
-                    hasOppositeCandle = true;
-            }
-
-            if (!hasOppositeCandle)
+                // BOS не фиксируем — будет повторная попытка.
                 return false;
-
-            // Находим экстремум ВСЕГО отката.
-            // Учитываем свечи обоих цветов.
-            int extremeIndex = pullbackStart;
-
-            for (int i = pullbackStart + 1; i <= pullbackEnd; i++)
-            {
-                bool moreExtreme =
-                    position.TradeType == TradeType.Buy
-                        ? bars.LowPrices[i] <
-                              bars.LowPrices[extremeIndex]
-                        : bars.HighPrices[i] >
-                              bars.HighPrices[extremeIndex];
-
-                if (moreExtreme)
-                    extremeIndex = i;
             }
-
-            // Ищем предыдущий подтверждённый структурный pivot.
-            int previousPivotIndex = -1;
-
-            for (int i = pullbackStart - 1; i >= firstSearch; i--)
-            {
-                bool isPreviousPivot =
-                    position.TradeType == TradeType.Buy
-                        ? IsPivotLow(bars, i, strength)
-                        : IsPivotHigh(bars, i, strength);
-
-                if (isPreviousPivot)
-                {
-                    previousPivotIndex = i;
-                    break;
-                }
-            }
-
-            if (previousPivotIndex < 0)
-                return false;
-
-            // BUY: минимум отката должен быть выше предыдущего Low.
-            bool isHigherLow =
-                position.TradeType == TradeType.Buy &&
-                bars.LowPrices[extremeIndex] >
-                bars.LowPrices[previousPivotIndex];
-
-            // SELL: максимум отката должен быть ниже предыдущего High.
-            bool isLowerHigh =
-                position.TradeType == TradeType.Sell &&
-                bars.HighPrices[extremeIndex] <
-                bars.HighPrices[previousPivotIndex];
-
-            if (!isHigherLow && !isLowerHigh)
-                return false;
-
-            // Адаптивный буфер оставляем прежним.
-            double buffer =
-                GetAdaptiveSwingBufferPips(position) * Symbol.PipSize;
-
-            candidateStop =
-                position.TradeType == TradeType.Buy
-                    ? bars.LowPrices[extremeIndex] - buffer
-                    : bars.HighPrices[extremeIndex] + buffer;
-
-            candidateStop = NormalizePriceToTick(candidateStop);
-
-            selectedPivotIndex = extremeIndex;
 
             Print(
-                "MICRO HL/LH CONFIRMED | Position={0} | Direction={1} | Anchor={2} | PullbackStart={3} | PullbackEnd={4} | Confirmation={5} | Extreme={6} | PreviousStructure={7} | Stop={8}",
+                "STRUCTURE TRAILING UPDATED | Position={0} | Direction={1} | TF={2} | Pivot={3} | SL={4}",
                 position.Id,
                 position.TradeType,
-                bars.OpenTimes[impulseExtremeIndex],
-                bars.OpenTimes[pullbackStart],
-                bars.OpenTimes[pullbackEnd],
-                bars.OpenTimes[confirmationIndex],
-                bars.OpenTimes[extremeIndex],
-                bars.OpenTimes[previousPivotIndex],
+                TrailingStructureTimeframe,
+                _trailingStructureBars.OpenTimes[pivotIndex],
                 candidateStop);
 
             return true;
         }
+
+        // SWING TRAILING STOP
+        private void TrySwingTrailing(Position position)
+        {
+            if (_trailingStructureBars == null)
+                return;
+
+            Bars trailingBars = _trailingStructureBars;
+
+            int strength = GetAdaptiveSwingStrength(position);
+
+            int lastClosed = trailingBars.Count - 2;
+            int lastConfirmedPivot = lastClosed - strength;
+
+            if (lastConfirmedPivot < strength)
+                return;
+
+            int firstPivot = Math.Max(
+                strength,
+                lastConfirmedPivot - TrailingSwingLookback + 1);
+
+            int entryBarIndex = -1;
+
+            for (int i = trailingBars.Count - 1; i >= 0; i--)
+            {
+                if (trailingBars.OpenTimes[i] <= position.EntryTime)
+                {
+                    entryBarIndex = i;
+                    break;
+                }
+            }
+
+            if (entryBarIndex < 0)
+                return;
+
+            double candidateStop = double.NaN;
+            int selectedPivotIndex = -1;
+
+            for (int i = lastConfirmedPivot; i >= firstPivot; i--)
+            {
+                if (i <= entryBarIndex)
+                    break;
+
+                if (position.TradeType == TradeType.Buy)
+                {
+                    if (IsPivotLow(trailingBars, i, strength))
+                    {
+                        candidateStop = trailingBars.LowPrices[i]
+                            - GetAdaptiveSwingBufferPips(position) * Symbol.PipSize;
+
+                        selectedPivotIndex = i;
+                        break;
+                    }
+                }
+                else
+                {
+                    if (IsPivotHigh(trailingBars, i, strength))
+                    {
+                        candidateStop = trailingBars.HighPrices[i]
+                            + GetAdaptiveSwingBufferPips(position) * Symbol.PipSize;
+
+                        selectedPivotIndex = i;
+                        break;
+                    }
+                }
+            }
+
+            if (selectedPivotIndex < 0)
+                return;
+
+            candidateStop = NormalizePriceToTick(candidateStop);
+
+            double currentPrice = position.TradeType == TradeType.Buy
+                ? Symbol.Bid
+                : Symbol.Ask;
+
+            if (position.TradeType == TradeType.Buy)
+            {
+                if (candidateStop >= currentPrice - Symbol.TickSize)
+                    return;
+
+                if (position.StopLoss.HasValue &&
+                    candidateStop <= position.StopLoss.Value)
+                    return;
+            }
+            else
+            {
+                if (candidateStop <= currentPrice + Symbol.TickSize)
+                    return;
+
+                if (position.StopLoss.HasValue &&
+                    candidateStop >= position.StopLoss.Value)
+                    return;
+            }
+
+            var result = ModifyPosition(
+                position,
+                candidateStop,
+                position.TakeProfit,
+                ProtectionType.Absolute);
+
+            if (!result.IsSuccessful)
+            {
+                Print(
+                    "STRUCTURAL TRAILING FAILED | Position: {0} | Pivot: {1} | SL: {2} | Error: {3}",
+                    position.Id,
+                    trailingBars.OpenTimes[selectedPivotIndex],
+                    candidateStop,
+                    result.Error);
+
+                return;
+            }
+
+            _trailingStopCount++;
+
+            DrawStopManagementVisualization(
+                position,
+                candidateStop,
+                "TRAILING_SL",
+                Color.Orange);
+
+            Print("STRUCTURAL SWING TRAILING UPDATED | Position: {0} | Direction: {1} | Pivot: {2} | SL: {3} | Strength: {4}",
+                position.Id,
+                position.TradeType,
+                trailingBars.OpenTimes[selectedPivotIndex],
+                candidateStop,
+                strength);
+        }
+
+        private void AnalyzeAdaptiveTradeStrength(
+            Position position,
+            PositionManagementState state)
+        {
+            if (_trailingStructureBars == null ||
+                position == null ||
+                state == null ||
+                !state.SwingTrailingStarted ||
+                state.AdaptiveActivationBarTime == DateTime.MinValue ||
+                Symbol.PipSize <= 0)
+                return;
+
+            Bars bars = _trailingStructureBars;
+
+            int lastClosed = bars.Count - 2;
+
+            if (lastClosed < 1)
+                return;
+
+            DateTime closedBarTime = bars.OpenTimes[lastClosed];
+
+            if (closedBarTime <= state.LastStrengthAnalysisBarTime)
+                return;
+
+            state.LastStrengthAnalysisBarTime = closedBarTime;
+
+            int activationIndex = -1;
+
+            for (int i = 0; i <= lastClosed; i++)
+            {
+                if (bars.OpenTimes[i] >= state.AdaptiveActivationBarTime)
+                {
+                    activationIndex = i;
+                    break;
+                }
+            }
+
+            if (activationIndex < 0 || activationIndex >= lastClosed)
+            {
+                SavePositionManagementState(position.Id, state);
+                return;
+            }
+
+            int startIndex = Math.Max(
+                activationIndex + 1,
+                lastClosed - 11);
+
+            int count = lastClosed - startIndex + 1;
+
+            if (count < 1)
+            {
+                SavePositionManagementState(position.Id, state);
+                return;
+            }
+
+            double favorableBody = 0;
+            double totalBody = 0;
+            double totalPath = 0;
+
+            double previousClose = bars.ClosePrices[startIndex - 1];
+
+            double segmentNet = position.TradeType == TradeType.Buy
+                ? bars.ClosePrices[lastClosed] - previousClose
+                : previousClose - bars.ClosePrices[lastClosed];
+
+            for (int i = startIndex; i <= lastClosed; i++)
+            {
+                double body =
+                    bars.ClosePrices[i] - bars.OpenPrices[i];
+
+                totalBody += Math.Abs(body);
+
+                favorableBody += position.TradeType == TradeType.Buy
+                    ? Math.Max(0, body)
+                    : Math.Max(0, -body);
+
+                totalPath += Math.Abs(
+                    bars.ClosePrices[i] - previousClose);
+
+                previousClose = bars.ClosePrices[i];
+            }
+
+            double efficiency = totalPath > 0
+                ? Math.Max(0, Math.Min(1, segmentNet / totalPath))
+                : 0;
+
+            double bodyRatio = totalBody > 0
+                ? Math.Max(0, Math.Min(1, favorableBody / totalBody))
+                : 0;
+
+            // Directional efficiency: 35 points.
+            double score = efficiency * 35.0;
+
+            // Favorable candle bodies: 20 points.
+            score += bodyRatio * 20.0;
+
+            // Structural progression: 25 points.
+            int strength = TrailingSwingStrength;
+
+            List<double> highs = new List<double>();
+            List<double> lows = new List<double>();
+
+            int firstPivot = Math.Max(
+                activationIndex + strength,
+                strength);
+
+            int lastPivot = lastClosed - strength;
+
+            for (int i = lastPivot; i >= firstPivot; i--)
+            {
+                if (highs.Count < 2 &&
+                    IsPivotHigh(bars, i, strength))
+                    highs.Add(bars.HighPrices[i]);
+
+                if (lows.Count < 2 &&
+                    IsPivotLow(bars, i, strength))
+                    lows.Add(bars.LowPrices[i]);
+
+                if (highs.Count >= 2 && lows.Count >= 2)
+                    break;
+            }
+
+            bool firstLeg = false;
+            bool secondLeg = false;
+
+            if (position.TradeType == TradeType.Buy)
+            {
+                firstLeg = highs.Count >= 2 &&
+                    highs[0] > highs[1];
+
+                secondLeg = lows.Count >= 2 &&
+                    lows[0] > lows[1];
+            }
+            else
+            {
+                firstLeg = lows.Count >= 2 &&
+                    lows[0] < lows[1];
+
+                secondLeg = highs.Count >= 2 &&
+                    highs[0] < highs[1];
+            }
+
+            if (firstLeg)
+                score += 12.5;
+
+            if (secondLeg)
+                score += 12.5;
+
+            // Giveback: 20 points.
+            double maxFavorable = 0;
+
+            for (int i = activationIndex; i <= lastClosed; i++)
+            {
+                double favorable = position.TradeType == TradeType.Buy
+                    ? (bars.HighPrices[i] - position.EntryPrice) / Symbol.PipSize
+                    : (position.EntryPrice - bars.LowPrices[i]) / Symbol.PipSize;
+
+                if (favorable > maxFavorable)
+                    maxFavorable = favorable;
+            }
+
+            double currentFavorable = position.TradeType == TradeType.Buy
+                ? (bars.ClosePrices[lastClosed] - position.EntryPrice) / Symbol.PipSize
+                : (position.EntryPrice - bars.ClosePrices[lastClosed]) / Symbol.PipSize;
+
+            double giveback = maxFavorable > 0
+                ? Math.Max(0, Math.Min(1,
+                    (maxFavorable - currentFavorable) / maxFavorable))
+                : 1;
+
+            score += (1.0 - giveback) * 20.0;
+
+            state.LastStrengthScore = (int)Math.Round(
+                Math.Max(0, Math.Min(100, score)));
+
+            SavePositionManagementState(position.Id, state);
+
+            Print(
+                "AUTONOMOUS ADAPTIVE TRAILING | Position={0} | Score={1} | Efficiency={2:P0} | Body={3:P0} | Giveback={4:P0} | Strength={5} | Buffer={6:F1}",
+                position.Id,
+                state.LastStrengthScore,
+                efficiency,
+                bodyRatio,
+                giveback,
+                GetAdaptiveSwingStrength(position),
+                GetAdaptiveSwingBufferPips(position));
+        }
+
+        private int GetAdaptiveSwingStrength(Position position)
+        {
+            int baseStrength = TrailingSwingStrength;
+
+            if (!EnableAdaptiveSwingTrailing)
+                return baseStrength;
+
+            PositionManagementState state;
+
+            if (!_positionStates.TryGetValue(position.Id, out state) ||
+                !state.SwingTrailingStarted ||
+                state.LastStrengthScore < 0)
+                return baseStrength;
+
+            // Weak / noisy movement: filter smaller structural fluctuations.
+            if (state.LastStrengthScore < 35)
+                return Math.Min(10, baseStrength + 1);
+
+            // Strong directional movement: respond to structure sooner.
+            if (state.LastStrengthScore >= 70)
+                return Math.Max(1, baseStrength - 1);
+
+            return baseStrength;
+        }
+
+        private double GetAdaptiveSwingBufferPips(Position position)
+        {
+            double baseBuffer = TrailingSwingBufferPips;
+
+            if (!EnableAdaptiveSwingTrailing)
+                return baseBuffer;
+
+            PositionManagementState state;
+
+            if (!_positionStates.TryGetValue(position.Id, out state) ||
+                !state.SwingTrailingStarted ||
+                state.LastStrengthScore < 0)
+                return baseBuffer;
+
+            double score = state.LastStrengthScore;
+
+            // Lower strength score = wider structural protection.
+            // Higher strength score = closer profit protection.
+            double scoreFactor = 1.20 - (score / 100.0) * 0.40;
+
+            Bars bars = _trailingStructureBars;
+
+            double volatilityFactor = 1.0;
+
+            if (bars != null && bars.Count >= 35)
+            {
+                int lastClosed = bars.Count - 2;
+
+                double recentRange = 0;
+                double baselineRange = 0;
+
+                int recentCount = 10;
+                int baselineCount = 30;
+
+                for (int i = lastClosed - recentCount + 1;
+                     i <= lastClosed;
+                     i++)
+                {
+                    double previousClose = bars.ClosePrices[i - 1];
+
+                    double trueRange = Math.Max(
+                        bars.HighPrices[i] - bars.LowPrices[i],
+                        Math.Max(
+                            Math.Abs(bars.HighPrices[i] - previousClose),
+                            Math.Abs(bars.LowPrices[i] - previousClose)));
+
+                    recentRange += trueRange;
+                }
+
+                for (int i = lastClosed - baselineCount + 1;
+                     i <= lastClosed;
+                     i++)
+                {
+                    double previousClose = bars.ClosePrices[i - 1];
+
+                    double trueRange = Math.Max(
+                        bars.HighPrices[i] - bars.LowPrices[i],
+                        Math.Max(
+                            Math.Abs(bars.HighPrices[i] - previousClose),
+                            Math.Abs(bars.LowPrices[i] - previousClose)));
+
+                    baselineRange += trueRange;
+                }
+
+                double recentAverage = recentRange / recentCount;
+                double baselineAverage = baselineRange / baselineCount;
+
+                if (baselineAverage > 0)
+                {
+                    volatilityFactor = Math.Max(
+                        0.80,
+                        Math.Min(1.25,
+                            recentAverage / baselineAverage));
+                }
+            }
+
+            double dynamicBuffer =
+                baseBuffer * scoreFactor * volatilityFactor;
+
+            double minimum = Math.Max(0, AdaptiveMinimumBufferPips);
+            double maximum = Math.Max(minimum, AdaptiveMaximumBufferPips);
+
+            dynamicBuffer = Math.Max(
+                minimum,
+                Math.Min(maximum, dynamicBuffer));
+
+            return dynamicBuffer;
+        }
+
+        private void DrawStopManagementVisualization(
+            Position position,
+            double stopPrice,
+            string stage,
+            Color color)
+        {
+            if (!EnableChartVisualization)
+                return;
+
+            DateTime start = Server.Time;
+            DateTime end = start.AddMinutes(5 * 10);
+
+            string name = VisualizationPrefix + BotLabel + "_" +
+                stage + "_POSITION_" + position.Id;
+
+            var line = Chart.DrawTrendLine(
+                name,
+                start,
+                stopPrice,
+                end,
+                stopPrice,
+                color);
+
+            line.Thickness = 1;
+            line.LineStyle = LineStyle.Dots;
+            line.IsInteractive = false;
+
+            var label = Chart.DrawText(
+                name + "_LABEL",
+                (stage == "BREAK_EVEN" ? "BE " : "TRAIL SL ") +
+                    stopPrice.ToString("F" + Symbol.Digits),
+                start,
+                stopPrice,
+                color);
+
+            label.IsInteractive = false;
+        }
+
+        // SPREAD PROTECTION
+        private double GetCurrentSpreadPips()
+        {
+            if (Symbol.PipSize <= 0)
+                return double.MaxValue;
+
+            return (Symbol.Ask - Symbol.Bid) / Symbol.PipSize;
+        }
+
+        private bool IsSpreadTooHigh()
+        {
+            return GetCurrentSpreadPips() > MaxSpreadPips;
+        }
+
+        private void EnforceSpreadProtection()
+        {
+            double spread = GetCurrentSpreadPips();
+
+            if (spread <= MaxSpreadPips)
+            {
+                if (_spreadProtectionActive)
+                    Print("SPREAD NORMALIZED: {0:F2} pips", spread);
+
+                _spreadProtectionActive = false;
+                return;
+            }
+
+            if (!_spreadProtectionActive)
+            {
+                Print("SPREAD PROTECTION ACTIVATED");
+                Print("Spread: {0:F2}; maximum: {1:F2}", spread, MaxSpreadPips);
+                Print("New entries blocked. Open positions are not closed.");
+                _spreadProtectionActive = true;
+            }
+
+            var orders = PendingOrders
+                .Where(order =>
+                    order.SymbolName == SymbolName &&
+                    order.Label == BotLabel)
+                .ToArray();
+
+            foreach (var order in orders)
+            {
+                var result = CancelPendingOrder(order);
+
+                if (result.IsSuccessful)
+                {
+                    RemovePendingOrderStateAndSave(order.Id);
+                    Print("SPREAD: Pending order cancelled. ID {0}", order.Id);
+                }
+                else
+                    Print("SPREAD: Cancel failed. {0}", result.Error);
+            }
+
+            ResetSetup();
+        }
+
+        // WEEKEND PROTECTION
+        private bool IsWeekendProtectionActive()
+        {
+            DayOfWeek day = Server.Time.DayOfWeek;
+
+            if (day == DayOfWeek.Saturday || day == DayOfWeek.Sunday)
+                return true;
+
+            if (day == DayOfWeek.Friday)
+            {
+                TimeSpan cutoff = new TimeSpan(
+                    FridayCutoffHour,
+                    FridayCutoffMinute,
+                    0);
+
+                return Server.Time.TimeOfDay >= cutoff;
+            }
+
+            return false;
+        }
+
+        private void EnforceWeekendProtection()
+        {
+            if (!IsWeekendProtectionActive())
+                return;
+
+            var orders = PendingOrders
+                .Where(order =>
+                    order.SymbolName == SymbolName &&
+                    order.Label == BotLabel)
+                .ToArray();
+
+            foreach (var order in orders)
+            {
+                var result = CancelPendingOrder(order);
+
+                if (result.IsSuccessful)
+                {
+                    RemovePendingOrderStateAndSave(order.Id);
+                    Print("WEEKEND: Order cancelled. ID {0}", order.Id);
+                }
+                else
+                    Print("WEEKEND: Cancel failed. {0}", result.Error);
+            }
+
+            var positions = Positions
+                .Where(position =>
+                    position.SymbolName == SymbolName &&
+                    position.Label == BotLabel)
+                .ToArray();
+
+            foreach (var position in positions)
+            {
+                var result = ClosePosition(position);
+
+                if (result.IsSuccessful)
+                    Print("WEEKEND: Position closed. ID {0}", position.Id);
+                else
+                    Print("WEEKEND: Close failed. {0}", result.Error);
+            }
+
+            ResetSetup();
+        }
+
+        private void ClearSweepVisualization(DateTime sweepTime)
+        {
+            if (sweepTime == DateTime.MinValue)
+                return;
+
+            string sweepName = GetVisualizationObjectName("SWEEP", sweepTime);
+            Chart.RemoveObject(sweepName);
+            Chart.RemoveObject(sweepName + "_LABEL");
+            Chart.RemoveObject(GetVisualizationObjectName("SWEEP_LEVEL", sweepTime));
+        }
+
+        private void ClearRetainedSweepVisualizationWhenFlat()
+        {
+            if (_retainedSweepVisualizationTimes.Count == 0)
+                return;
+            if (_activeSetups.Count > 0 || HasExposure())
+                return;
+            foreach (DateTime sweepTime in _retainedSweepVisualizationTimes.ToArray())
+                ClearSweepVisualization(sweepTime);
+            _retainedSweepVisualizationTimes.Clear();
+            Print("SWEEP VISUALIZATION REMOVED: No active setup, pending order or open position remains.");
+        }
+
+        private void ResetSetup(bool preserveSweepVisualization = false)
+        {
+            if (!preserveSweepVisualization)
+                ClearSweepVisualization(_sweepCandleTime);
+            ClearCurrentSetupFields();
+        }
+    }
+private bool TryGetLatestPostEntryMicroHLorLH(
+    Position position,
+    out int selectedPivotIndex,
+    out double candidateStop)
+{
+    selectedPivotIndex = -1;
+    candidateStop = double.NaN;
+
+    if (_trailingStructureBars == null)
+        return false;
+
+    Bars bars = _trailingStructureBars;
+
+    int lastClosed = bars.Count - 2;
+    int strength = GetAdaptiveSwingStrength(position);
+
+    if (lastClosed < 2)
+        return false;
+
+    // Последняя закрытая свеча должна подтвердить продолжение движения.
+    int confirmationIndex = lastClosed;
+    int pullbackEnd = confirmationIndex - 1;
+
+    if (bars.OpenTimes[confirmationIndex] <= position.EntryTime)
+        return false;
+
+    bool isBullishConfirmation =
+        bars.ClosePrices[confirmationIndex] >
+        bars.OpenPrices[confirmationIndex];
+
+    bool isBearishConfirmation =
+        bars.ClosePrices[confirmationIndex] <
+        bars.OpenPrices[confirmationIndex];
+
+    if (position.TradeType == TradeType.Buy && !isBullishConfirmation)
+        return false;
+
+    if (position.TradeType == TradeType.Sell && !isBearishConfirmation)
+        return false;
+
+    // Ограничиваем поиск глубиной Trailing Swing Lookback.
+    int firstSearch = Math.Max(
+        0,
+        confirmationIndex - TrailingSwingLookback);
+
+    // Ищем последнюю свечу импульса перед откатом.
+    // Для BUY это зелёная свеча, для SELL — красная.
+    int impulseIndex = -1;
+
+    for (int i = pullbackEnd; i >= firstSearch; i--)
+    {
+        if (bars.OpenTimes[i] <= position.EntryTime)
+            break;
+
+        bool impulseCandle =
+            position.TradeType == TradeType.Buy
+                ? bars.ClosePrices[i] > bars.OpenPrices[i]
+                : bars.ClosePrices[i] < bars.OpenPrices[i];
+
+        if (impulseCandle)
+        {
+            impulseIndex = i;
+            break;
+        }
+    }
+
+    if (impulseIndex < 0)
+        return false;
+
+    int pullbackStart = impulseIndex + 1;
+
+    if (pullbackStart > pullbackEnd)
+        return false;
+
+    // Находим последнюю свечу противоположного направления.
+    int lastOppositeIndex = -1;
+
+    for (int i = pullbackStart; i <= pullbackEnd; i++)
+    {
+        bool oppositeCandle =
+            position.TradeType == TradeType.Buy
+                ? bars.ClosePrices[i] < bars.OpenPrices[i]
+                : bars.ClosePrices[i] > bars.OpenPrices[i];
+
+        if (oppositeCandle)
+            lastOppositeIndex = i;
+    }
+
+    // Без свечи отката Micro HL/LH не формируется.
+    if (lastOppositeIndex < 0)
+        return false;
+
+    // Подтверждение должно закрыться за High последней красной
+    // свечи для BUY или за Low последней зелёной для SELL.
+    bool continuationConfirmed =
+        position.TradeType == TradeType.Buy
+            ? bars.ClosePrices[confirmationIndex] >
+                  bars.HighPrices[lastOppositeIndex]
+            : bars.ClosePrices[confirmationIndex] <
+                  bars.LowPrices[lastOppositeIndex];
+
+    if (!continuationConfirmed)
+        return false;
+
+    // Находим экстремум всего отката, включая свечи обоих цветов.
+    int extremeIndex = pullbackStart;
+
+    for (int i = pullbackStart + 1; i <= pullbackEnd; i++)
+    {
+        bool moreExtreme =
+            position.TradeType == TradeType.Buy
+                ? bars.LowPrices[i] < bars.LowPrices[extremeIndex]
+                : bars.HighPrices[i] > bars.HighPrices[extremeIndex];
+
+        if (moreExtreme)
+            extremeIndex = i;
+    }
+
+    // Проверяем, что откат сформировал более высокий минимум
+    // для BUY или более низкий максимум для SELL
+    // относительно свечи импульса перед откатом.
+    bool isHigherLow =
+        position.TradeType == TradeType.Buy &&
+        bars.LowPrices[extremeIndex] > bars.LowPrices[impulseIndex];
+
+    bool isLowerHigh =
+        position.TradeType == TradeType.Sell &&
+        bars.HighPrices[extremeIndex] < bars.HighPrices[impulseIndex];
+
+    if (!isHigherLow && !isLowerHigh)
+        return false;
+
+    // Сохраняем существующий адаптивный буфер.
+    double buffer =
+        GetAdaptiveSwingBufferPips(position) * Symbol.PipSize;
+
+    candidateStop =
+        position.TradeType == TradeType.Buy
+            ? bars.LowPrices[extremeIndex] - buffer
+            : bars.HighPrices[extremeIndex] + buffer;
+
+    candidateStop = NormalizePriceToTick(candidateStop);
+
+    selectedPivotIndex = extremeIndex;
+
+    Print(
+        "MICRO HL/LH CONFIRMED | Position={0} | Direction={1} | Impulse={2} | PullbackStart={3} | PullbackEnd={4} | LastOpposite={5} | Confirmation={6} | Extreme={7} | Stop={8}",
+        position.Id,
+        position.TradeType,
+        bars.OpenTimes[impulseIndex],
+        bars.OpenTimes[pullbackStart],
+        bars.OpenTimes[pullbackEnd],
+        bars.OpenTimes[lastOppositeIndex],
+        bars.OpenTimes[confirmationIndex],
+        bars.OpenTimes[extremeIndex],
+        candidateStop);
+
+    return true;
+}
 
         private bool TryGetLatestPostEntryHLorLH(
             Position position,
@@ -7706,16 +8484,6 @@ namespace cAlgo.Robots
             selectedPivotIndex = -1;
             candidateStop = double.NaN;
 
-            // Сначала проверяем короткий подтверждённый откат.
-            if (TryGetLatestPostEntryMicroHLorLH(
-                position,
-                out selectedPivotIndex,
-                out candidateStop))
-            {
-                return true;
-            }
-
-            // Если Micro HL/LH не найден, используем классический HL/LH.
             if (_trailingStructureBars == null)
                 return false;
 
