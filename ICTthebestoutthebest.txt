@@ -977,14 +977,15 @@ namespace cAlgo.Robots
                 closedPosition.Label != BotLabel)
                 return;
 
-            // Удаляем визуализацию завершённых сделок.
-            foreach (DateTime sweepTime in _retainedSweepVisualizationTimes.ToArray())
-            {
-                ClearSweepVisualization(sweepTime);
-                _retainedSweepVisualizationTimes.Remove(sweepTime);
-            }
+            // Удаляем сохранённые отметки только тогда,
+            // когда больше нет ни открытых позиций, ни pending-ордеров.
+            // Активные сетапы из _activeSetups не затрагиваются.
+            ClearRetainedSweepVisualizationWhenFlat();
 
-            Print("POSITION CLOSED | Retained sweep visualizations cleared.");
+            Print(
+                "POSITION CLOSED | ID: {0} | Retained visuals checked. Exposure: {1}",
+                closedPosition.Id,
+                HasExposure());
         }
 
         private bool RegisterPositionManagementState(Position position)
@@ -1798,6 +1799,7 @@ namespace cAlgo.Robots
                     {
                         _activeSetups.Remove(context);
                         ClearSweepVisualization(context.SweepCandleTime);
+                        _retainedSweepVisualizationTimes.Remove(context.SweepCandleTime);
                     }
 
                     ClearCurrentSetupFields();
@@ -2186,8 +2188,10 @@ namespace cAlgo.Robots
             foreach (SetupContext context in _activeSetups.ToArray())
             {
                 ClearSweepVisualization(context.SweepCandleTime);
+                _retainedSweepVisualizationTimes.Remove(context.SweepCandleTime);
                 _activeSetups.Remove(context);
             }
+
             ClearCurrentSetupFields();
         }
 
