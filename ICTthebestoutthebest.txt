@@ -1510,6 +1510,59 @@ namespace cAlgo.Robots
             return result;
         }
 
+        // Gets the UTC start time of the currently active trading session.
+        // Supports sessions that cross midnight.
+        private bool TryGetCurrentTradingSessionStartUtc(
+            DateTime nowUtc,
+            out DateTime sessionStartUtc)
+        {
+            sessionStartUtc = DateTime.MinValue;
+
+            if (!EnableTradingHoursFilter)
+                return false;
+
+            TimeSpan start = new TimeSpan(
+                TradingStartHourUtc,
+                TradingStartMinuteUtc,
+                0);
+
+            TimeSpan end = new TimeSpan(
+                TradingEndHourUtc,
+                TradingEndMinuteUtc,
+                0);
+
+            if (start == end)
+                return false;
+
+            if (start < end)
+            {
+                if (nowUtc.TimeOfDay < start ||
+                    nowUtc.TimeOfDay >= end)
+                    return false;
+
+                sessionStartUtc = nowUtc.Date.Add(start);
+                return true;
+            }
+
+            // Overnight session, for example 22:00-02:00.
+            if (nowUtc.TimeOfDay >= start)
+            {
+                sessionStartUtc = nowUtc.Date.Add(start);
+                return true;
+            }
+
+            if (nowUtc.TimeOfDay < end)
+            {
+                sessionStartUtc = nowUtc.Date
+                    .AddDays(-1)
+                    .Add(start);
+
+                return true;
+            }
+
+            return false;
+        }
+
         // RECOVER ACTIVE ICT SETUPS AFTER ROBOT START
         private void RecoverActiveSetupsFromHistory()
         {
@@ -1525,6 +1578,25 @@ namespace cAlgo.Robots
 
             int lastClosedLtfIndex = Bars.Count - 2;
 
+            DateTime recoverySessionStartUtc = DateTime.MinValue;
+
+            bool restrictRecoveryToTradingSession =
+                EnableTradingHoursFilter;
+
+            if (restrictRecoveryToTradingSession)
+            {
+                if (!TryGetCurrentTradingSessionStartUtc(
+                    Server.Time,
+                    out recoverySessionStartUtc))
+                {
+                    Print(
+                        "HISTORICAL SETUP RECOVERY SKIPPED | " +
+                        "Current time is outside the trading session.");
+
+                    return;
+                }
+            }
+
             if (lastClosedLtfIndex < LtfLookback + AverageBodyPeriod)
             {
                 Print("SETUP RECOVERY SKIPPED | Not enough M5 history.");
@@ -1536,6 +1608,26 @@ namespace cAlgo.Robots
             int replayStart = Math.Max(
                 0,
                 lastClosedLtfIndex - SetupExpiryBars - 2);
+
+            // Do not replay M5 candles that started before
+            // the current trading session.
+            if (restrictRecoveryToTradingSession)
+            {
+                while (replayStart <= lastClosedLtfIndex &&
+                       Bars.OpenTimes[replayStart] < recoverySessionStartUtc)
+                {
+                    replayStart++;
+                }
+            }
+
+            if (replayStart > lastClosedLtfIndex)
+            {
+                Print(
+                    "HISTORICAL SETUP RECOVERY SKIPPED | " +
+                    "No completed M5 candles inside the current trading session.");
+
+                return;
+            }
 
             Print("========================================");
             Print("HISTORICAL SETUP RECOVERY STARTED");
@@ -4948,6 +5040,29 @@ namespace cAlgo.Robots
             DateTime acceptedSweepTime =
                 _htf.OpenTimes[acceptedSweepBarIndex];
 
+            // During historical recovery, reject sweeps
+            // that actually started before the current trading session.
+            if (_historicalEvaluationTime != DateTime.MinValue &&
+                EnableTradingHoursFilter)
+            {
+                DateTime recoverySessionStartUtc;
+
+                if (!TryGetCurrentTradingSessionStartUtc(
+                    Server.Time,
+                    out recoverySessionStartUtc) ||
+                    acceptedSweepTime < recoverySessionStartUtc)
+                {
+                    Print(
+                        "HISTORICAL SWEEP IGNORED | " +
+                        "Sweep time: {0:yyyy-MM-dd HH:mm} | " +
+                        "Session start: {1:yyyy-MM-dd HH:mm}",
+                        acceptedSweepTime,
+                        recoverySessionStartUtc);
+
+                    return;
+                }
+            }
+
             double acceptedSweepHigh =
                 _htf.HighPrices[acceptedSweepBarIndex];
 
@@ -8303,28 +8418,41 @@ namespace cAlgo.Robots
                 return;
 
             string sweepName = GetVisualizationObjectName("SWEEP", sweepTime);
+            string levelName = GetVisualizationObjectName("SWEEP_LEVEL", sweepTime);
+
             Chart.RemoveObject(sweepName);
             Chart.RemoveObject(sweepName + "_LABEL");
-            Chart.RemoveObject(GetVisualizationObjectName("SWEEP_LEVEL", sweepTime));
+            Chart.RemoveObject(levelName);
         }
 
         private void ClearRetainedSweepVisualizationWhenFlat()
         {
-            if (_retainedSweepVisualizationTimes.Count == 0)
+            if (_retainedSweepVisualizationTimes.Count == 0 || HasExposure())
                 return;
-            if (_activeSetups.Count > 0 || HasExposure())
-                return;
-            foreach (DateTime sweepTime in _retainedSweepVisualizationTimes.ToArray())
+
+            foreach (DateTime sweepTime in _retainedSweepVisualizationTimes)
                 ClearSweepVisualization(sweepTime);
+
             _retainedSweepVisualizationTimes.Clear();
-            Print("SWEEP VISUALIZATION REMOVED: No active setup, pending order or open position remains.");
         }
 
+        // RESET
         private void ResetSetup(bool preserveSweepVisualization = false)
         {
-            if (!preserveSweepVisualization)
+            if (!preserveSweepVisualization &&
+                !_retainedSweepVisualizationTimes.Contains(_sweepCandleTime))
                 ClearSweepVisualization(_sweepCandleTime);
-            ClearCurrentSetupFields();
+
+            _direction = 0;
+            _sweepLtfIndex = -1;
+
+            _sweepExtreme = double.NaN;
+            _sweepLevel = double.NaN;
+            _sweepCandleHigh = double.NaN;
+            _sweepCandleLow = double.NaN;
+            _sweepCandleTime = DateTime.MinValue;
+            _sweepSource = LiquiditySource.None;
+            _sweepLiquidityLockKey = null;
         }
     }
 }
