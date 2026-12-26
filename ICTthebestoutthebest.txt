@@ -807,6 +807,7 @@ namespace cAlgo.Robots
             EnforceMissingStopLossProtection();
             ManageOpenPositions();
             Positions.Opened += OnPositionOpened;
+            Positions.Closed += OnPositionClosed;
 
             // Restore still-valid ICT setups from historical M5 bars.
             RecoverActiveSetupsFromHistory();
@@ -815,6 +816,7 @@ namespace cAlgo.Robots
         protected override void OnStop()
         {
             Positions.Opened -= OnPositionOpened;
+            Positions.Closed -= OnPositionClosed;
             Print("========================================");
             Print("ICT BALANCED v2.0 DIAGNOSTICS SUMMARY");
             Print("Sweeps detected: {0}", _sweepsDetected);
@@ -965,6 +967,24 @@ namespace cAlgo.Robots
                         result.Error);
                 }
             }
+        }
+
+        private void OnPositionClosed(PositionClosedEventArgs args)
+        {
+            Position closedPosition = args.Position;
+
+            if (closedPosition.SymbolName != SymbolName ||
+                closedPosition.Label != BotLabel)
+                return;
+
+            // Удаляем визуализацию завершённых сделок.
+            foreach (DateTime sweepTime in _retainedSweepVisualizationTimes.ToArray())
+            {
+                ClearSweepVisualization(sweepTime);
+                _retainedSweepVisualizationTimes.Remove(sweepTime);
+            }
+
+            Print("POSITION CLOSED | Retained sweep visualizations cleared.");
         }
 
         private bool RegisterPositionManagementState(Position position)
@@ -1461,8 +1481,12 @@ namespace cAlgo.Robots
                 if (removeContext)
                 {
                     _activeSetups.Remove(context);
+
                     if (context.Stage != SetupStage.PendingOrderPlaced)
+                    {
                         ClearSweepVisualization(context.SweepCandleTime);
+                        _retainedSweepVisualizationTimes.Remove(context.SweepCandleTime);
+                    }
                 }
                 ClearCurrentSetupFields();
             }
