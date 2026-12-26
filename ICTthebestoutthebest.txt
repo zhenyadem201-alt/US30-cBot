@@ -533,6 +533,15 @@ namespace cAlgo.Robots
 
         private const string VisualizationPrefix = "ICT_MSS_VIS_";
 
+        // Визуальные объекты каждого отдельного сетапа.
+        // Ключ — время свечи Sweep.
+        private readonly Dictionary<DateTime, HashSet<string>>
+            _setupVisualizationObjects =
+                new Dictionary<DateTime, HashSet<string>>();
+
+        // Текущий владелец создаваемых визуальных объектов.
+        private DateTime _visualizationOwnerSweepTime = DateTime.MinValue;
+
         private MarketBias _h4Bias = MarketBias.Neutral;
         private MarketBias _h1Bias = MarketBias.Neutral;
 
@@ -1345,6 +1354,8 @@ namespace cAlgo.Robots
 
             foreach (SetupContext context in _activeSetups.ToArray())
             {
+                _visualizationOwnerSweepTime = context.SweepCandleTime;
+
                 LoadSetupContext(context);
                 bool removeContext = false;
 
@@ -1523,13 +1534,13 @@ namespace cAlgo.Robots
                 {
                     _activeSetups.Remove(context);
 
-                    if (context.Stage != SetupStage.PendingOrderPlaced)
-                    {
-                        ClearSweepVisualization(context.SweepCandleTime);
-                        _retainedSweepVisualizationTimes.Remove(context.SweepCandleTime);
-                    }
+                    // Удаляем ВСЕ визуальные объекты завершённого сетапа.
+                    // Это касается и случая успешной постановки ордера.
+                    ClearSetupVisualization(context.SweepCandleTime);
                 }
                 ClearCurrentSetupFields();
+
+                _visualizationOwnerSweepTime = DateTime.MinValue;
             }
 
             PrintDiagnosticsIfDue();
@@ -1789,6 +1800,8 @@ namespace cAlgo.Robots
                 // Historical replay is not allowed to place orders.
                 foreach (SetupContext context in _activeSetups.ToArray())
                 {
+                    _visualizationOwnerSweepTime = context.SweepCandleTime;
+
                     LoadSetupContext(context);
 
                     bool removeContext = false;
@@ -1838,11 +1851,13 @@ namespace cAlgo.Robots
                     if (removeContext)
                     {
                         _activeSetups.Remove(context);
-                        ClearSweepVisualization(context.SweepCandleTime);
-                        _retainedSweepVisualizationTimes.Remove(context.SweepCandleTime);
+
+                        ClearSetupVisualization(context.SweepCandleTime);
                     }
 
                     ClearCurrentSetupFields();
+
+                    _visualizationOwnerSweepTime = DateTime.MinValue;
                 }
             }
 
@@ -2227,8 +2242,7 @@ namespace cAlgo.Robots
         {
             foreach (SetupContext context in _activeSetups.ToArray())
             {
-                ClearSweepVisualization(context.SweepCandleTime);
-                _retainedSweepVisualizationTimes.Remove(context.SweepCandleTime);
+                ClearSetupVisualization(context.SweepCandleTime);
                 _activeSetups.Remove(context);
             }
 
@@ -2359,6 +2373,59 @@ namespace cAlgo.Robots
             return VisualizationPrefix + BotLabel + "_" + stage + "_" + time.Ticks;
         }
 
+        private void RegisterSetupVisualizationObject(string objectName)
+        {
+            if (string.IsNullOrEmpty(objectName))
+                return;
+
+            DateTime ownerTime = _visualizationOwnerSweepTime;
+
+            // При первоначальной отрисовке Sweep контекст
+            // ещё не создан, поэтому используем время Sweep.
+            if (ownerTime == DateTime.MinValue)
+                ownerTime = _sweepCandleTime;
+
+            if (ownerTime == DateTime.MinValue)
+                return;
+
+            HashSet<string> objects;
+
+            if (!_setupVisualizationObjects.TryGetValue(
+                ownerTime, out objects))
+            {
+                objects = new HashSet<string>();
+                _setupVisualizationObjects[ownerTime] = objects;
+            }
+
+            objects.Add(objectName);
+        }
+
+        private void ClearSetupVisualization(DateTime sweepTime)
+        {
+            if (sweepTime == DateTime.MinValue)
+                return;
+
+            HashSet<string> objects;
+
+            if (_setupVisualizationObjects.TryGetValue(
+                sweepTime, out objects))
+            {
+                foreach (string objectName in objects)
+                    Chart.RemoveObject(objectName);
+
+                _setupVisualizationObjects.Remove(sweepTime);
+            }
+
+            // Дополнительная очистка основных отметок Sweep.
+            ClearSweepVisualization(sweepTime);
+
+            _retainedSweepVisualizationTimes.Remove(sweepTime);
+
+            Print(
+                "SETUP VISUALIZATION CLEARED | Sweep: {0:yyyy-MM-dd HH:mm}",
+                sweepTime);
+        }
+
         private void ClearChartVisualizationObjects()
         {
             var oldObjects = Chart.Objects
@@ -2369,6 +2436,11 @@ namespace cAlgo.Robots
 
             foreach (var chartObject in oldObjects)
                 Chart.RemoveObject(chartObject.Name);
+
+            // Очищаем внутренний реестр удалённых объектов.
+            _setupVisualizationObjects.Clear();
+
+            _visualizationOwnerSweepTime = DateTime.MinValue;
         }
 
         private void DrawVisualizationRectangle(
@@ -2387,6 +2459,8 @@ namespace cAlgo.Robots
                 return;
 
             string name = GetVisualizationObjectName(stage, startTime);
+            RegisterSetupVisualizationObject(name);
+            RegisterSetupVisualizationObject(name + "_LABEL");
             var rectangle = Chart.DrawRectangle(
                 name, startTime, high, endTime, low, color);
 
@@ -2420,6 +2494,7 @@ namespace cAlgo.Robots
                 label);
 
             string levelName = GetVisualizationObjectName("SWEEP_LEVEL", _sweepCandleTime);
+            RegisterSetupVisualizationObject(levelName);
             var level = Chart.DrawTrendLine(
                 levelName, _sweepCandleTime, _sweepLevel,
                 endTime.AddMinutes(10), _sweepLevel, color);
@@ -2486,6 +2561,9 @@ namespace cAlgo.Robots
                 GetVisualizationObjectName(
                     "MSS_LEVEL",
                     displacementTime);
+            RegisterSetupVisualizationObject(mssName);
+            RegisterSetupVisualizationObject(mssName + "_LABEL");
+            RegisterSetupVisualizationObject(mssName + "_CONFIRMED");
 
             // Уровень от исходного Swing до подтверждения MSS.
             var mssLine = Chart.DrawTrendLine(
