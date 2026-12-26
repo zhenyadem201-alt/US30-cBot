@@ -8453,15 +8453,33 @@ namespace cAlgo.Robots
             Chart.RemoveObject(levelName);
         }
 
+        private void ClearTradePlanVisualization()
+        {
+            string prefix = VisualizationPrefix + BotLabel + "_";
+
+            Chart.RemoveObject(prefix + "ENTRY");
+            Chart.RemoveObject(prefix + "SL");
+            Chart.RemoveObject(prefix + "TP");
+            Chart.RemoveObject(prefix + "TRADE_LABEL");
+
+            Print("TRADE PLAN VISUALIZATION CLEARED.");
+        }
+
         private void ClearRetainedSweepVisualizationWhenFlat()
         {
-            if (_retainedSweepVisualizationTimes.Count == 0 || HasExposure())
+            // Не удаляем визуализацию, пока остаются позиции
+            // или отложенные ордера этого робота.
+            if (HasExposure())
                 return;
 
-            foreach (DateTime sweepTime in _retainedSweepVisualizationTimes)
+            // Удаляем визуализации завершённых sweep.
+            foreach (DateTime sweepTime in _retainedSweepVisualizationTimes.ToArray())
                 ClearSweepVisualization(sweepTime);
 
             _retainedSweepVisualizationTimes.Clear();
+
+            // Удаляем линии последнего торгового плана.
+            ClearTradePlanVisualization();
         }
 
         // RESET
