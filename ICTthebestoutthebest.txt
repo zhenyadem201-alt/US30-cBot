@@ -528,6 +528,9 @@ namespace cAlgo.Robots
 
         private bool _spreadProtectionActive;
 
+        // Контроль однократной очистки визуализаций вне торгового окна.
+        private bool _outsideTradingHoursCleanupDone = false;
+
         private const string VisualizationPrefix = "ICT_MSS_VIS_";
 
         private MarketBias _h4Bias = MarketBias.Neutral;
@@ -868,6 +871,32 @@ namespace cAlgo.Robots
             CancelPendingOrdersAgainstCurrentBias();
 
             EnforceTradingHours();
+
+            // Полная очистка после выхода из торгового окна.
+            if (!IsWithinTradingHours())
+            {
+                if (!_outsideTradingHoursCleanupDone)
+                {
+                    Print("TRADING SESSION ENDED | Clearing all setups and chart visualizations.");
+
+                    // Удаляем все неисполненные сетапы.
+                    ClearUnfilledSetupContexts();
+
+                    // Удаляем все визуальные объекты этого робота.
+                    ClearChartVisualizationObjects();
+
+                    // Очищаем сохранённые временные отметки.
+                    _retainedSweepVisualizationTimes.Clear();
+
+                    _outsideTradingHoursCleanupDone = true;
+                }
+            }
+            else
+            {
+                // При открытии следующей торговой сессии
+                // снова разрешаем обычную работу.
+                _outsideTradingHoursCleanupDone = false;
+            }
 
             SyncPositionStopLossReferences();
             EnforceMissingStopLossProtection();
@@ -1224,6 +1253,17 @@ namespace cAlgo.Robots
             if (IsWeekendProtectionActive())
             {
                 EnforceWeekendProtection();
+                return;
+            }
+
+            // Вне торгового окна запрещаем поиск и обработку сетапов.
+            // Управление открытыми позициями продолжает выполняться в OnTick().
+            if (!IsWithinTradingHours())
+            {
+                ClearUnfilledSetupContexts();
+                ClearChartVisualizationObjects();
+                _retainedSweepVisualizationTimes.Clear();
+
                 return;
             }
 
@@ -2340,7 +2380,7 @@ namespace cAlgo.Robots
             Color color,
             string label)
         {
-            if (!EnableChartVisualization || endTime <= startTime ||
+            if (!CanDrawChartVisualization() || endTime <= startTime ||
                 double.IsNaN(high) || double.IsNaN(low) ||
                 double.IsInfinity(high) || double.IsInfinity(low) ||
                 high <= low)
@@ -2362,7 +2402,7 @@ namespace cAlgo.Robots
 
         private void DrawSweepVisualization()
         {
-            if (!EnableChartVisualization ||
+            if (!CanDrawChartVisualization() ||
                 _sweepCandleTime == DateTime.MinValue)
                 return;
 
@@ -2395,7 +2435,7 @@ namespace cAlgo.Robots
             double brokenStructureLevel,
             string structureType)
         {
-            if (!EnableChartVisualization ||
+            if (!CanDrawChartVisualization() ||
                 index < 0 || index >= Bars.Count)
                 return;
 
@@ -2488,7 +2528,7 @@ namespace cAlgo.Robots
             int currentIndex,
             int direction)
         {
-            if (!EnableChartVisualization ||
+            if (!CanDrawChartVisualization() ||
                 obIndex < 0 || obIndex >= Bars.Count ||
                 currentIndex < 0 || currentIndex >= Bars.Count)
                 return;
@@ -2516,7 +2556,7 @@ namespace cAlgo.Robots
             double fvgHigh,
             int direction)
         {
-            if (!EnableChartVisualization ||
+            if (!CanDrawChartVisualization() ||
                 fvgIndex < 2 || fvgIndex >= Bars.Count ||
                 currentIndex < 0 || currentIndex >= Bars.Count)
                 return;
@@ -2543,7 +2583,7 @@ namespace cAlgo.Robots
             double takeProfit,
             TradeType tradeType)
         {
-            if (!EnableChartVisualization)
+            if (!CanDrawChartVisualization())
                 return;
 
             DateTime start = Server.Time;
@@ -6905,6 +6945,15 @@ namespace cAlgo.Robots
             return now >= start || now < end;
         }
 
+        // Разрешаем рисование только внутри торгового окна
+        // и только при обычной работе, не во время исторического восстановления.
+        private bool CanDrawChartVisualization()
+        {
+            return EnableChartVisualization &&
+                   IsWithinTradingHours() &&
+                   _historicalEvaluationTime == DateTime.MinValue;
+        }
+
         private void EnforceTradingHours()
         {
             if (IsWithinTradingHours())
@@ -8287,7 +8336,7 @@ namespace cAlgo.Robots
             string stage,
             Color color)
         {
-            if (!EnableChartVisualization)
+            if (!CanDrawChartVisualization())
                 return;
 
             DateTime start = Server.Time;
