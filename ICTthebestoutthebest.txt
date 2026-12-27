@@ -1513,28 +1513,59 @@ namespace cAlgo.Robots
         // RECOVER ACTIVE ICT SETUPS AFTER ROBOT START
         private void RecoverActiveSetupsFromHistory()
         {
-            // Восстанавливаем исторические сетапы ТОЛЬКО
-            // если сейчас существует открытая позиция робота.
-            var recoveryPositions = Positions
-                .Where(position =>
-                    position.SymbolName == SymbolName &&
-                    position.Label == BotLabel)
-                .OrderBy(position => position.EntryTime)
-                .ToArray();
+            // Восстанавливаем сетапы только внутри заданного
+            // торгового окна, независимо от наличия открытой позиции.
 
-            if (recoveryPositions.Length == 0)
+            TimeSpan tradingStart = new TimeSpan(
+                TradingStartHourUtc,
+                TradingStartMinuteUtc,
+                0);
+
+            TimeSpan tradingEnd = new TimeSpan(
+                TradingEndHourUtc,
+                TradingEndMinuteUtc,
+                0);
+
+            DateTime recoveryNow = Server.Time;
+            TimeSpan currentTime = recoveryNow.TimeOfDay;
+
+            if (tradingStart == tradingEnd)
+            {
+                Print("SETUP RECOVERY SKIPPED | Trading window is invalid.");
+                return;
+            }
+
+            bool isInsideTradingWindow =
+                tradingStart < tradingEnd
+                    ? currentTime >= tradingStart && currentTime < tradingEnd
+                    : currentTime >= tradingStart || currentTime < tradingEnd;
+
+            if (!isInsideTradingWindow)
             {
                 Print(
-                    "SETUP RECOVERY SKIPPED | No open position. " +
-                    "Historical setups will not be restored.");
+                    "SETUP RECOVERY SKIPPED | Outside trading window. " +
+                    "Current: {0:HH:mm} | Window: {1:hh\:mm}-{2:hh\:mm}",
+                    recoveryNow,
+                    tradingStart,
+                    tradingEnd);
 
                 return;
             }
 
-            // Начало восстановления — открытие самой ранней
-            // текущей позиции робота.
-            DateTime recoveryStartTime =
-                recoveryPositions[0].EntryTime;
+            // Определяем начало текущего торгового окна.
+            // Поддерживается и окно, переходящее через полночь.
+            DateTime recoveryStartTime = recoveryNow.Date + tradingStart;
+
+            if (tradingStart > tradingEnd &&
+                currentTime < tradingEnd)
+            {
+                recoveryStartTime = recoveryStartTime.AddDays(-1);
+            }
+
+            Print(
+                "SETUP RECOVERY WINDOW | Start: {0:yyyy-MM-dd HH:mm} | Now: {1:yyyy-MM-dd HH:mm}",
+                recoveryStartTime,
+                recoveryNow);
 
             if (_htf == null ||
                 _majorSwingBars == null ||
