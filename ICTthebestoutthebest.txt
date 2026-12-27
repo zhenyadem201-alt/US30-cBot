@@ -393,10 +393,10 @@ namespace cAlgo.Robots
         public int SetupExpiryBars { get; set; }
 
         // 13. TRADING HOURS (UTC)
-        [Parameter("Enable Trading Hours Filter", DefaultValue = false)]
+        [Parameter("Enable Trading Hours Filter", DefaultValue = true)]
         public bool EnableTradingHoursFilter { get; set; }
 
-        [Parameter("Trading Start Hour UTC", DefaultValue = 5, MinValue = 0, MaxValue = 23)]
+        [Parameter("Trading Start Hour UTC", DefaultValue = 13, MinValue = 0, MaxValue = 23)]
         public int TradingStartHourUtc { get; set; }
 
         [Parameter("Trading Start Minute UTC", DefaultValue = 0, MinValue = 0, MaxValue = 59)]
@@ -793,6 +793,12 @@ namespace cAlgo.Robots
             Print("Equal levels: {0}", UseEqualLevels);
             Print("========================================");
 
+            // Удаляем все старые отложенные ордера этого cBot.
+            // Они не должны открывать сделки после перезапуска
+            // без нового прохождения ICT-цепочки.
+            CancelExistingBotPendingOrdersAtStartup();
+
+            // После очистки восстанавливаем только актуальные состояния.
             RecoverExpectedStopLossFromPendingOrders();
 
             RecoverPositionStatesFromStorage();
@@ -1105,6 +1111,65 @@ namespace cAlgo.Robots
                     ExpectedStopLoss = expectedStopLoss
                 };
             }
+        }
+
+        // ======================================================
+        // CANCEL OLD PENDING ORDERS AT STARTUP
+        // ======================================================
+        private void CancelExistingBotPendingOrdersAtStartup()
+        {
+            var existingOrders = GetMatchingPendingOrders();
+
+            if (existingOrders.Length == 0)
+            {
+                Print(
+                    "STARTUP ORDER CLEANUP | No existing pending orders found.");
+
+                return;
+            }
+
+            Print(
+                "STARTUP ORDER CLEANUP | Found {0} existing pending orders. Cancelling...",
+                existingOrders.Length);
+
+            bool cancellationFailed = false;
+
+            foreach (var order in existingOrders)
+            {
+                var result = CancelPendingOrder(order);
+
+                if (result.IsSuccessful)
+                {
+                    RemovePendingOrderStateAndSave(order.Id);
+
+                    Print(
+                        "STARTUP ORDER CLEANUP | Pending order {0} cancelled. Type: {1} | Price: {2}",
+                        order.Id,
+                        order.TradeType,
+                        order.TargetPrice);
+                }
+                else
+                {
+                    cancellationFailed = true;
+
+                    Print(
+                        "CRITICAL STARTUP ERROR | Could not cancel pending order {0}. Error: {1}",
+                        order.Id,
+                        result.Error);
+                }
+            }
+
+            if (cancellationFailed)
+            {
+                Print(
+                    "CRITICAL | Startup stopped because one or more old pending orders could not be cancelled. Check and cancel remaining orders manually.");
+
+                Stop();
+                return;
+            }
+
+            Print(
+                "STARTUP ORDER CLEANUP | Completed successfully. No old pending orders will be reused.");
         }
 
         private void RecoverExpectedStopLossFromPendingOrders()
