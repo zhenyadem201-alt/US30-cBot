@@ -1513,6 +1513,29 @@ namespace cAlgo.Robots
         // RECOVER ACTIVE ICT SETUPS AFTER ROBOT START
         private void RecoverActiveSetupsFromHistory()
         {
+            // Восстанавливаем исторические сетапы ТОЛЬКО
+            // если сейчас существует открытая позиция робота.
+            var recoveryPositions = Positions
+                .Where(position =>
+                    position.SymbolName == SymbolName &&
+                    position.Label == BotLabel)
+                .OrderBy(position => position.EntryTime)
+                .ToArray();
+
+            if (recoveryPositions.Length == 0)
+            {
+                Print(
+                    "SETUP RECOVERY SKIPPED | No open position. " +
+                    "Historical setups will not be restored.");
+
+                return;
+            }
+
+            // Начало восстановления — открытие самой ранней
+            // текущей позиции робота.
+            DateTime recoveryStartTime =
+                recoveryPositions[0].EntryTime;
+
             if (_htf == null ||
                 _majorSwingBars == null ||
                 _h1 == null ||
@@ -1536,6 +1559,14 @@ namespace cAlgo.Robots
             int replayStart = Math.Max(
                 0,
                 lastClosedLtfIndex - SetupExpiryBars - 2);
+
+            // Исключаем все M5-свечи, закрывшиеся
+            // до открытия текущей позиции.
+            while (replayStart <= lastClosedLtfIndex &&
+                   Bars.OpenTimes[replayStart].AddMinutes(5) < recoveryStartTime)
+            {
+                replayStart++;
+            }
 
             Print("========================================");
             Print("HISTORICAL SETUP RECOVERY STARTED");
