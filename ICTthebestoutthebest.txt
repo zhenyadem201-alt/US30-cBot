@@ -1594,7 +1594,7 @@ namespace cAlgo.Robots
             // Исключаем все M5-свечи, закрывшиеся
             // до начала текущего торгового окна.
             while (replayStart <= lastClosedLtfIndex &&
-                   Bars.OpenTimes[replayStart].AddMinutes(5) < recoveryStartTime)
+                   Bars.OpenTimes[replayStart].AddMinutes(5) <= recoveryStartTime)
             {
                 replayStart++;
             }
@@ -5010,6 +5010,39 @@ namespace cAlgo.Robots
             DateTime acceptedSweepTime =
                 _htf.OpenTimes[acceptedSweepBarIndex];
 
+            // ===============================================
+            // SESSION PROTECTION:
+            // Sweep candle must fully close AFTER session start.
+            // ===============================================
+
+            DateTime sweepEvaluationTime =
+                _historicalEvaluationTime != DateTime.MinValue
+                    ? _historicalEvaluationTime
+                    : Server.Time;
+
+            DateTime tradingSessionStart =
+                GetTradingSessionStart(sweepEvaluationTime);
+
+            DateTime acceptedSweepCloseTime =
+                acceptedSweepTime.AddMinutes(
+                    GetLiquidityTimeframeMinutes());
+
+            // Не разрешаем использовать Sweep,
+            // свеча которого закрылась до начала сессии
+            // или ровно в момент начала сессии.
+            if (tradingSessionStart == DateTime.MinValue ||
+                acceptedSweepCloseTime <= tradingSessionStart)
+            {
+                Print(
+                    "SWEEP REJECTED | Outside current session formation window. " +
+                    "Sweep: {0:yyyy-MM-dd HH:mm} | Sweep close: {1:HH:mm} | Session start: {2:HH:mm}",
+                    acceptedSweepTime,
+                    acceptedSweepCloseTime,
+                    tradingSessionStart);
+
+                return;
+            }
+
             double acceptedSweepHigh =
                 _htf.HighPrices[acceptedSweepBarIndex];
 
@@ -6803,6 +6836,35 @@ namespace cAlgo.Robots
                         order.Id, result.Error);
                 }
             }
+        }
+
+        // GET START OF CURRENT UTC TRADING SESSION
+        private DateTime GetTradingSessionStart(DateTime referenceTime)
+        {
+            TimeSpan tradingStart = new TimeSpan(
+                TradingStartHourUtc,
+                TradingStartMinuteUtc,
+                0);
+
+            TimeSpan tradingEnd = new TimeSpan(
+                TradingEndHourUtc,
+                TradingEndMinuteUtc,
+                0);
+
+            if (tradingStart == tradingEnd)
+                return DateTime.MinValue;
+
+            DateTime sessionStart =
+                referenceTime.Date + tradingStart;
+
+            // Поддержка торгового окна через полночь.
+            if (tradingStart > tradingEnd &&
+                referenceTime.TimeOfDay < tradingEnd)
+            {
+                sessionStart = sessionStart.AddDays(-1);
+            }
+
+            return sessionStart;
         }
 
         // TRADING HOURS
