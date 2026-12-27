@@ -528,19 +528,7 @@ namespace cAlgo.Robots
 
         private bool _spreadProtectionActive;
 
-        // Контроль однократной очистки визуализаций вне торгового окна.
-        private bool _outsideTradingHoursCleanupDone = false;
-
         private const string VisualizationPrefix = "ICT_MSS_VIS_";
-
-        // Визуальные объекты каждого отдельного сетапа.
-        // Ключ — время свечи Sweep.
-        private readonly Dictionary<DateTime, HashSet<string>>
-            _setupVisualizationObjects =
-                new Dictionary<DateTime, HashSet<string>>();
-
-        // Текущий владелец создаваемых визуальных объектов.
-        private DateTime _visualizationOwnerSweepTime = DateTime.MinValue;
 
         private MarketBias _h4Bias = MarketBias.Neutral;
         private MarketBias _h1Bias = MarketBias.Neutral;
@@ -819,7 +807,6 @@ namespace cAlgo.Robots
             EnforceMissingStopLossProtection();
             ManageOpenPositions();
             Positions.Opened += OnPositionOpened;
-            Positions.Closed += OnPositionClosed;
 
             // Restore still-valid ICT setups from historical M5 bars.
             RecoverActiveSetupsFromHistory();
@@ -828,7 +815,6 @@ namespace cAlgo.Robots
         protected override void OnStop()
         {
             Positions.Opened -= OnPositionOpened;
-            Positions.Closed -= OnPositionClosed;
             Print("========================================");
             Print("ICT BALANCED v2.0 DIAGNOSTICS SUMMARY");
             Print("Sweeps detected: {0}", _sweepsDetected);
@@ -880,32 +866,6 @@ namespace cAlgo.Robots
             CancelPendingOrdersAgainstCurrentBias();
 
             EnforceTradingHours();
-
-            // Полная очистка после выхода из торгового окна.
-            if (!IsWithinTradingHours())
-            {
-                if (!_outsideTradingHoursCleanupDone)
-                {
-                    Print("TRADING SESSION ENDED | Clearing all setups and chart visualizations.");
-
-                    // Удаляем все неисполненные сетапы.
-                    ClearUnfilledSetupContexts();
-
-                    // Удаляем все визуальные объекты этого робота.
-                    ClearChartVisualizationObjects();
-
-                    // Очищаем сохранённые временные отметки.
-                    _retainedSweepVisualizationTimes.Clear();
-
-                    _outsideTradingHoursCleanupDone = true;
-                }
-            }
-            else
-            {
-                // При открытии следующей торговой сессии
-                // снова разрешаем обычную работу.
-                _outsideTradingHoursCleanupDone = false;
-            }
 
             SyncPositionStopLossReferences();
             EnforceMissingStopLossProtection();
@@ -1005,25 +965,6 @@ namespace cAlgo.Robots
                         result.Error);
                 }
             }
-        }
-
-        private void OnPositionClosed(PositionClosedEventArgs args)
-        {
-            Position closedPosition = args.Position;
-
-            if (closedPosition.SymbolName != SymbolName ||
-                closedPosition.Label != BotLabel)
-                return;
-
-            // Удаляем сохранённые отметки только тогда,
-            // когда больше нет ни открытых позиций, ни pending-ордеров.
-            // Активные сетапы из _activeSetups не затрагиваются.
-            ClearRetainedSweepVisualizationWhenFlat();
-
-            Print(
-                "POSITION CLOSED | ID: {0} | Retained visuals checked. Exposure: {1}",
-                closedPosition.Id,
-                HasExposure());
         }
 
         private bool RegisterPositionManagementState(Position position)
@@ -1265,17 +1206,6 @@ namespace cAlgo.Robots
                 return;
             }
 
-            // Вне торгового окна запрещаем поиск и обработку сетапов.
-            // Управление открытыми позициями продолжает выполняться в OnTick().
-            if (!IsWithinTradingHours())
-            {
-                ClearUnfilledSetupContexts();
-                ClearChartVisualizationObjects();
-                _retainedSweepVisualizationTimes.Clear();
-
-                return;
-            }
-
             if (_htf == null || _majorSwingBars == null || _h1 == null || _h4 == null)
                 return;
 
@@ -1354,8 +1284,6 @@ namespace cAlgo.Robots
 
             foreach (SetupContext context in _activeSetups.ToArray())
             {
-                _visualizationOwnerSweepTime = context.SweepCandleTime;
-
                 LoadSetupContext(context);
                 bool removeContext = false;
 
@@ -1533,14 +1461,10 @@ namespace cAlgo.Robots
                 if (removeContext)
                 {
                     _activeSetups.Remove(context);
-
-                    // Удаляем ВСЕ визуальные объекты завершённого сетапа.
-                    // Это касается и случая успешной постановки ордера.
-                    ClearSetupVisualization(context.SweepCandleTime);
+                    if (context.Stage != SetupStage.PendingOrderPlaced)
+                        ClearSweepVisualization(context.SweepCandleTime);
                 }
                 ClearCurrentSetupFields();
-
-                _visualizationOwnerSweepTime = DateTime.MinValue;
             }
 
             PrintDiagnosticsIfDue();
@@ -1586,62 +1510,37 @@ namespace cAlgo.Robots
             return result;
         }
 
-        // Gets the UTC start time of the currently active trading session.
-        // Supports sessions that cross midnight.
-        private bool TryGetCurrentTradingSessionStartUtc(
-            DateTime nowUtc,
-            out DateTime sessionStartUtc)
-        {
-            sessionStartUtc = DateTime.MinValue;
-
-            if (!EnableTradingHoursFilter)
-                return false;
-
-            TimeSpan start = new TimeSpan(
-                TradingStartHourUtc,
-                TradingStartMinuteUtc,
-                0);
-
-            TimeSpan end = new TimeSpan(
-                TradingEndHourUtc,
-                TradingEndMinuteUtc,
-                0);
-
-            if (start == end)
-                return false;
-
-            if (start < end)
-            {
-                if (nowUtc.TimeOfDay < start ||
-                    nowUtc.TimeOfDay >= end)
-                    return false;
-
-                sessionStartUtc = nowUtc.Date.Add(start);
-                return true;
-            }
-
-            // Overnight session, for example 22:00-02:00.
-            if (nowUtc.TimeOfDay >= start)
-            {
-                sessionStartUtc = nowUtc.Date.Add(start);
-                return true;
-            }
-
-            if (nowUtc.TimeOfDay < end)
-            {
-                sessionStartUtc = nowUtc.Date
-                    .AddDays(-1)
-                    .Add(start);
-
-                return true;
-            }
-
-            return false;
-        }
-
         // RECOVER ACTIVE ICT SETUPS AFTER ROBOT START
         private void RecoverActiveSetupsFromHistory()
         {
+            // Восстанавливаем сетапы только в том случае,
+            // если у робота уже есть открытая позиция.
+            // Старые сетапы до открытия позиции игнорируются.
+            var recoveryPositions = Positions
+                .Where(position =>
+                    position.SymbolName == SymbolName &&
+                    position.Label == BotLabel)
+                .OrderBy(position => position.EntryTime)
+                .ToArray();
+
+            if (recoveryPositions.Length == 0)
+            {
+                Print(
+                    "SETUP RECOVERY SKIPPED | No open position. " +
+                    "Historical setups will not be restored.");
+
+                return;
+            }
+
+            // Восстановление разрешено только начиная
+            // с момента открытия самой ранней текущей позиции.
+            DateTime recoveryStartTime =
+                recoveryPositions[0].EntryTime;
+
+            Print(
+                "POSITION-BASED SETUP RECOVERY | Start: {0:yyyy-MM-dd HH:mm:ss}",
+                recoveryStartTime);
+
             if (_htf == null ||
                 _majorSwingBars == null ||
                 _h1 == null ||
@@ -1653,25 +1552,6 @@ namespace cAlgo.Robots
             }
 
             int lastClosedLtfIndex = Bars.Count - 2;
-
-            DateTime recoverySessionStartUtc = DateTime.MinValue;
-
-            bool restrictRecoveryToTradingSession =
-                EnableTradingHoursFilter;
-
-            if (restrictRecoveryToTradingSession)
-            {
-                if (!TryGetCurrentTradingSessionStartUtc(
-                    Server.Time,
-                    out recoverySessionStartUtc))
-                {
-                    Print(
-                        "HISTORICAL SETUP RECOVERY SKIPPED | " +
-                        "Current time is outside the trading session.");
-
-                    return;
-                }
-            }
 
             if (lastClosedLtfIndex < LtfLookback + AverageBodyPeriod)
             {
@@ -1685,24 +1565,12 @@ namespace cAlgo.Robots
                 0,
                 lastClosedLtfIndex - SetupExpiryBars - 2);
 
-            // Do not replay M5 candles that started before
-            // the current trading session.
-            if (restrictRecoveryToTradingSession)
+            // Не восстанавливаем Sweep, которые произошли
+            // до открытия текущей позиции.
+            while (replayStart <= lastClosedLtfIndex &&
+                   Bars.OpenTimes[replayStart] < recoveryStartTime)
             {
-                while (replayStart <= lastClosedLtfIndex &&
-                       Bars.OpenTimes[replayStart] < recoverySessionStartUtc)
-                {
-                    replayStart++;
-                }
-            }
-
-            if (replayStart > lastClosedLtfIndex)
-            {
-                Print(
-                    "HISTORICAL SETUP RECOVERY SKIPPED | " +
-                    "No completed M5 candles inside the current trading session.");
-
-                return;
+                replayStart++;
             }
 
             Print("========================================");
@@ -1800,8 +1668,6 @@ namespace cAlgo.Robots
                 // Historical replay is not allowed to place orders.
                 foreach (SetupContext context in _activeSetups.ToArray())
                 {
-                    _visualizationOwnerSweepTime = context.SweepCandleTime;
-
                     LoadSetupContext(context);
 
                     bool removeContext = false;
@@ -1851,13 +1717,10 @@ namespace cAlgo.Robots
                     if (removeContext)
                     {
                         _activeSetups.Remove(context);
-
-                        ClearSetupVisualization(context.SweepCandleTime);
+                        ClearSweepVisualization(context.SweepCandleTime);
                     }
 
                     ClearCurrentSetupFields();
-
-                    _visualizationOwnerSweepTime = DateTime.MinValue;
                 }
             }
 
@@ -2242,10 +2105,9 @@ namespace cAlgo.Robots
         {
             foreach (SetupContext context in _activeSetups.ToArray())
             {
-                ClearSetupVisualization(context.SweepCandleTime);
+                ClearSweepVisualization(context.SweepCandleTime);
                 _activeSetups.Remove(context);
             }
-
             ClearCurrentSetupFields();
         }
 
@@ -2373,59 +2235,6 @@ namespace cAlgo.Robots
             return VisualizationPrefix + BotLabel + "_" + stage + "_" + time.Ticks;
         }
 
-        private void RegisterSetupVisualizationObject(string objectName)
-        {
-            if (string.IsNullOrEmpty(objectName))
-                return;
-
-            DateTime ownerTime = _visualizationOwnerSweepTime;
-
-            // При первоначальной отрисовке Sweep контекст
-            // ещё не создан, поэтому используем время Sweep.
-            if (ownerTime == DateTime.MinValue)
-                ownerTime = _sweepCandleTime;
-
-            if (ownerTime == DateTime.MinValue)
-                return;
-
-            HashSet<string> objects;
-
-            if (!_setupVisualizationObjects.TryGetValue(
-                ownerTime, out objects))
-            {
-                objects = new HashSet<string>();
-                _setupVisualizationObjects[ownerTime] = objects;
-            }
-
-            objects.Add(objectName);
-        }
-
-        private void ClearSetupVisualization(DateTime sweepTime)
-        {
-            if (sweepTime == DateTime.MinValue)
-                return;
-
-            HashSet<string> objects;
-
-            if (_setupVisualizationObjects.TryGetValue(
-                sweepTime, out objects))
-            {
-                foreach (string objectName in objects)
-                    Chart.RemoveObject(objectName);
-
-                _setupVisualizationObjects.Remove(sweepTime);
-            }
-
-            // Дополнительная очистка основных отметок Sweep.
-            ClearSweepVisualization(sweepTime);
-
-            _retainedSweepVisualizationTimes.Remove(sweepTime);
-
-            Print(
-                "SETUP VISUALIZATION CLEARED | Sweep: {0:yyyy-MM-dd HH:mm}",
-                sweepTime);
-        }
-
         private void ClearChartVisualizationObjects()
         {
             var oldObjects = Chart.Objects
@@ -2436,11 +2245,6 @@ namespace cAlgo.Robots
 
             foreach (var chartObject in oldObjects)
                 Chart.RemoveObject(chartObject.Name);
-
-            // Очищаем внутренний реестр удалённых объектов.
-            _setupVisualizationObjects.Clear();
-
-            _visualizationOwnerSweepTime = DateTime.MinValue;
         }
 
         private void DrawVisualizationRectangle(
@@ -2452,15 +2256,13 @@ namespace cAlgo.Robots
             Color color,
             string label)
         {
-            if (!CanDrawChartVisualization() || endTime <= startTime ||
+            if (!EnableChartVisualization || endTime <= startTime ||
                 double.IsNaN(high) || double.IsNaN(low) ||
                 double.IsInfinity(high) || double.IsInfinity(low) ||
                 high <= low)
                 return;
 
             string name = GetVisualizationObjectName(stage, startTime);
-            RegisterSetupVisualizationObject(name);
-            RegisterSetupVisualizationObject(name + "_LABEL");
             var rectangle = Chart.DrawRectangle(
                 name, startTime, high, endTime, low, color);
 
@@ -2476,7 +2278,7 @@ namespace cAlgo.Robots
 
         private void DrawSweepVisualization()
         {
-            if (!CanDrawChartVisualization() ||
+            if (!EnableChartVisualization ||
                 _sweepCandleTime == DateTime.MinValue)
                 return;
 
@@ -2494,7 +2296,6 @@ namespace cAlgo.Robots
                 label);
 
             string levelName = GetVisualizationObjectName("SWEEP_LEVEL", _sweepCandleTime);
-            RegisterSetupVisualizationObject(levelName);
             var level = Chart.DrawTrendLine(
                 levelName, _sweepCandleTime, _sweepLevel,
                 endTime.AddMinutes(10), _sweepLevel, color);
@@ -2510,7 +2311,7 @@ namespace cAlgo.Robots
             double brokenStructureLevel,
             string structureType)
         {
-            if (!CanDrawChartVisualization() ||
+            if (!EnableChartVisualization ||
                 index < 0 || index >= Bars.Count)
                 return;
 
@@ -2561,9 +2362,6 @@ namespace cAlgo.Robots
                 GetVisualizationObjectName(
                     "MSS_LEVEL",
                     displacementTime);
-            RegisterSetupVisualizationObject(mssName);
-            RegisterSetupVisualizationObject(mssName + "_LABEL");
-            RegisterSetupVisualizationObject(mssName + "_CONFIRMED");
 
             // Уровень от исходного Swing до подтверждения MSS.
             var mssLine = Chart.DrawTrendLine(
@@ -2606,7 +2404,7 @@ namespace cAlgo.Robots
             int currentIndex,
             int direction)
         {
-            if (!CanDrawChartVisualization() ||
+            if (!EnableChartVisualization ||
                 obIndex < 0 || obIndex >= Bars.Count ||
                 currentIndex < 0 || currentIndex >= Bars.Count)
                 return;
@@ -2634,7 +2432,7 @@ namespace cAlgo.Robots
             double fvgHigh,
             int direction)
         {
-            if (!CanDrawChartVisualization() ||
+            if (!EnableChartVisualization ||
                 fvgIndex < 2 || fvgIndex >= Bars.Count ||
                 currentIndex < 0 || currentIndex >= Bars.Count)
                 return;
@@ -2661,7 +2459,7 @@ namespace cAlgo.Robots
             double takeProfit,
             TradeType tradeType)
         {
-            if (!CanDrawChartVisualization())
+            if (!EnableChartVisualization)
                 return;
 
             DateTime start = Server.Time;
@@ -5186,29 +4984,6 @@ namespace cAlgo.Robots
             DateTime acceptedSweepTime =
                 _htf.OpenTimes[acceptedSweepBarIndex];
 
-            // During historical recovery, reject sweeps
-            // that actually started before the current trading session.
-            if (_historicalEvaluationTime != DateTime.MinValue &&
-                EnableTradingHoursFilter)
-            {
-                DateTime recoverySessionStartUtc;
-
-                if (!TryGetCurrentTradingSessionStartUtc(
-                    Server.Time,
-                    out recoverySessionStartUtc) ||
-                    acceptedSweepTime < recoverySessionStartUtc)
-                {
-                    Print(
-                        "HISTORICAL SWEEP IGNORED | " +
-                        "Sweep time: {0:yyyy-MM-dd HH:mm} | " +
-                        "Session start: {1:yyyy-MM-dd HH:mm}",
-                        acceptedSweepTime,
-                        recoverySessionStartUtc);
-
-                    return;
-                }
-            }
-
             double acceptedSweepHigh =
                 _htf.HighPrices[acceptedSweepBarIndex];
 
@@ -7023,15 +6798,6 @@ namespace cAlgo.Robots
             return now >= start || now < end;
         }
 
-        // Разрешаем рисование только внутри торгового окна
-        // и только при обычной работе, не во время исторического восстановления.
-        private bool CanDrawChartVisualization()
-        {
-            return EnableChartVisualization &&
-                   IsWithinTradingHours() &&
-                   _historicalEvaluationTime == DateTime.MinValue;
-        }
-
         private void EnforceTradingHours()
         {
             if (IsWithinTradingHours())
@@ -8414,7 +8180,7 @@ namespace cAlgo.Robots
             string stage,
             Color color)
         {
-            if (!CanDrawChartVisualization())
+            if (!EnableChartVisualization)
                 return;
 
             DateTime start = Server.Time;
@@ -8573,59 +8339,28 @@ namespace cAlgo.Robots
                 return;
 
             string sweepName = GetVisualizationObjectName("SWEEP", sweepTime);
-            string levelName = GetVisualizationObjectName("SWEEP_LEVEL", sweepTime);
-
             Chart.RemoveObject(sweepName);
             Chart.RemoveObject(sweepName + "_LABEL");
-            Chart.RemoveObject(levelName);
-        }
-
-        private void ClearTradePlanVisualization()
-        {
-            string prefix = VisualizationPrefix + BotLabel + "_";
-
-            Chart.RemoveObject(prefix + "ENTRY");
-            Chart.RemoveObject(prefix + "SL");
-            Chart.RemoveObject(prefix + "TP");
-            Chart.RemoveObject(prefix + "TRADE_LABEL");
-
-            Print("TRADE PLAN VISUALIZATION CLEARED.");
+            Chart.RemoveObject(GetVisualizationObjectName("SWEEP_LEVEL", sweepTime));
         }
 
         private void ClearRetainedSweepVisualizationWhenFlat()
         {
-            // Не удаляем визуализацию, пока остаются позиции
-            // или отложенные ордера этого робота.
-            if (HasExposure())
+            if (_retainedSweepVisualizationTimes.Count == 0)
                 return;
-
-            // Удаляем визуализации завершённых sweep.
+            if (_activeSetups.Count > 0 || HasExposure())
+                return;
             foreach (DateTime sweepTime in _retainedSweepVisualizationTimes.ToArray())
                 ClearSweepVisualization(sweepTime);
-
             _retainedSweepVisualizationTimes.Clear();
-
-            // Удаляем линии последнего торгового плана.
-            ClearTradePlanVisualization();
+            Print("SWEEP VISUALIZATION REMOVED: No active setup, pending order or open position remains.");
         }
 
-        // RESET
         private void ResetSetup(bool preserveSweepVisualization = false)
         {
-            if (!preserveSweepVisualization &&
-                !_retainedSweepVisualizationTimes.Contains(_sweepCandleTime))
+            if (!preserveSweepVisualization)
                 ClearSweepVisualization(_sweepCandleTime);
-
-            _direction = 0;
-            _sweepLtfIndex = -1;
-
-            _sweepExtreme = double.NaN;
-            _sweepLevel = double.NaN;
-            _sweepCandleHigh = double.NaN;
-            _sweepCandleLow = double.NaN;
-            _sweepCandleTime = DateTime.MinValue;
-            _sweepSource = LiquiditySource.None;
-            _sweepLiquidityLockKey = null;
+            ClearCurrentSetupFields();
         }
     }
 }
