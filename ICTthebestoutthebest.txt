@@ -1544,10 +1544,10 @@ namespace cAlgo.Robots
             {
                 Print(
                     "SETUP RECOVERY SKIPPED | Outside trading window. " +
-                    "Current: {0:HH:mm} | Window: {1:hh\:mm}-{2:hh\:mm}",
+                    "Current: {0:HH:mm} | Window: {1}-{2}",
                     recoveryNow,
-                    tradingStart,
-                    tradingEnd);
+                    tradingStart.ToString(@"hh\:mm"),
+                    tradingEnd.ToString(@"hh\:mm"));
 
                 return;
             }
@@ -1592,7 +1592,7 @@ namespace cAlgo.Robots
                 lastClosedLtfIndex - SetupExpiryBars - 2);
 
             // Исключаем все M5-свечи, закрывшиеся
-            // до открытия текущей позиции.
+            // до начала текущего торгового окна.
             while (replayStart <= lastClosedLtfIndex &&
                    Bars.OpenTimes[replayStart].AddMinutes(5) < recoveryStartTime)
             {
