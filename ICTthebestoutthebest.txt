@@ -1513,34 +1513,6 @@ namespace cAlgo.Robots
         // RECOVER ACTIVE ICT SETUPS AFTER ROBOT START
         private void RecoverActiveSetupsFromHistory()
         {
-            // Восстанавливаем сетапы только в том случае,
-            // если у робота уже есть открытая позиция.
-            // Старые сетапы до открытия позиции игнорируются.
-            var recoveryPositions = Positions
-                .Where(position =>
-                    position.SymbolName == SymbolName &&
-                    position.Label == BotLabel)
-                .OrderBy(position => position.EntryTime)
-                .ToArray();
-
-            if (recoveryPositions.Length == 0)
-            {
-                Print(
-                    "SETUP RECOVERY SKIPPED | No open position. " +
-                    "Historical setups will not be restored.");
-
-                return;
-            }
-
-            // Восстановление разрешено только начиная
-            // с момента открытия самой ранней текущей позиции.
-            DateTime recoveryStartTime =
-                recoveryPositions[0].EntryTime;
-
-            Print(
-                "POSITION-BASED SETUP RECOVERY | Start: {0:yyyy-MM-dd HH:mm:ss}",
-                recoveryStartTime);
-
             if (_htf == null ||
                 _majorSwingBars == null ||
                 _h1 == null ||
@@ -1564,14 +1536,6 @@ namespace cAlgo.Robots
             int replayStart = Math.Max(
                 0,
                 lastClosedLtfIndex - SetupExpiryBars - 2);
-
-            // Не восстанавливаем Sweep, которые закрылись
-            // до открытия текущей позиции.
-            while (replayStart <= lastClosedLtfIndex &&
-                   Bars.OpenTimes[replayStart].AddMinutes(5) < recoveryStartTime)
-            {
-                replayStart++;
-            }
 
             Print("========================================");
             Print("HISTORICAL SETUP RECOVERY STARTED");
