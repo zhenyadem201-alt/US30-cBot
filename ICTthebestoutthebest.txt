@@ -1565,10 +1565,10 @@ namespace cAlgo.Robots
                 0,
                 lastClosedLtfIndex - SetupExpiryBars - 2);
 
-            // Не восстанавливаем Sweep, которые произошли
+            // Не восстанавливаем Sweep, которые закрылись
             // до открытия текущей позиции.
             while (replayStart <= lastClosedLtfIndex &&
-                   Bars.OpenTimes[replayStart] < recoveryStartTime)
+                   Bars.OpenTimes[replayStart].AddMinutes(5) < recoveryStartTime)
             {
                 replayStart++;
             }
