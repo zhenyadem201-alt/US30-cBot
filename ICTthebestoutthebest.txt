@@ -796,7 +796,14 @@ namespace cAlgo.Robots
             // Удаляем все старые отложенные ордера этого cBot.
             // Они не должны открывать сделки после перезапуска
             // без нового прохождения ICT-цепочки.
-            CancelExistingBotPendingOrdersAtStartup();
+            if (!CancelExistingBotPendingOrdersAtStartup())
+            {
+                Print(
+                    "STARTUP ABORTED | Old pending orders were not fully cancelled.");
+
+                Stop();
+                return;
+            }
 
             // После очистки восстанавливаем только актуальные состояния.
             RecoverExpectedStopLossFromPendingOrders();
@@ -1116,7 +1123,7 @@ namespace cAlgo.Robots
         // ======================================================
         // CANCEL OLD PENDING ORDERS AT STARTUP
         // ======================================================
-        private void CancelExistingBotPendingOrdersAtStartup()
+        private bool CancelExistingBotPendingOrdersAtStartup()
         {
             var existingOrders = GetMatchingPendingOrders();
 
@@ -1125,7 +1132,7 @@ namespace cAlgo.Robots
                 Print(
                     "STARTUP ORDER CLEANUP | No existing pending orders found.");
 
-                return;
+                return true;
             }
 
             Print(
@@ -1164,12 +1171,13 @@ namespace cAlgo.Robots
                 Print(
                     "CRITICAL | Startup stopped because one or more old pending orders could not be cancelled. Check and cancel remaining orders manually.");
 
-                Stop();
-                return;
+                return false;
             }
 
             Print(
                 "STARTUP ORDER CLEANUP | Completed successfully. No old pending orders will be reused.");
+
+            return true;
         }
 
         private void RecoverExpectedStopLossFromPendingOrders()
