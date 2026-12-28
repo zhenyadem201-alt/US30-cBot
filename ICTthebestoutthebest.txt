@@ -1593,31 +1593,72 @@ namespace cAlgo.Robots
 
                         CheckLiquiditySweep(htfIndex, ltfIndex);
 
-                        if (_direction != 0 &&
-                            _sweepsAccepted > acceptedBefore &&
-                            IsWithinTradingHours(evaluationTime))
+                        bool sweepWasAccepted =
+                            _direction != 0 &&
+                            _sweepsAccepted > acceptedBefore;
+
+                        if (sweepWasAccepted)
                         {
-                            SetupContext context = CaptureCurrentSetup();
+                            // Время открытия именно той HTF-свечи,
+                            // которая сняла ликвидность.
+                            DateTime sweepCandleTime = _sweepCandleTime;
 
-                            // CaptureCurrentSetup uses the current Bars.Count
-                            // for CreatedLtfIndex. During replay, use the
-                            // actual historical M5 index instead.
-                            context.CreatedLtfIndex = ltfIndex;
+                            // Время, когда Sweep был подтверждён
+                            // и обнаружен роботом при историческом replay.
+                            DateTime sweepConfirmationTime = evaluationTime;
 
-                            string sweepEventKey =
-                                context.Direction + "|" +
-                                context.SweepCandleTime.Ticks;
+                            bool sweepCandleInsideTradingHours =
+                                sweepCandleTime != DateTime.MinValue &&
+                                IsWithinTradingHours(sweepCandleTime);
 
-                            if (_acceptedSweepEvents.Add(sweepEventKey))
+                            bool sweepConfirmationInsideTradingHours =
+                                IsWithinTradingHours(sweepConfirmationTime);
+
+                            // Строгое правило:
+                            // и сама Sweep-свеча, и её подтверждение
+                            // должны находиться внутри Trading Start / End.
+                            if (sweepCandleInsideTradingHours &&
+                                sweepConfirmationInsideTradingHours)
                             {
-                                _activeSetups.Add(context);
-                                recoveredSweeps++;
+                                SetupContext context = CaptureCurrentSetup();
+
+                                // Используем реальный исторический M5 индекс.
+                                context.CreatedLtfIndex = ltfIndex;
+
+                                string sweepEventKey =
+                                    context.Direction + "|" +
+                                    context.SweepCandleTime.Ticks;
+
+                                if (_acceptedSweepEvents.Add(sweepEventKey))
+                                {
+                                    _activeSetups.Add(context);
+                                    recoveredSweeps++;
+
+                                    Print(
+                                        "HISTORICAL SWEEP RECOVERED | ID: {0} | Direction: {1} | Sweep: {2:yyyy-MM-dd HH:mm} | Confirmation: {3:yyyy-MM-dd HH:mm}",
+                                        context.SetupId,
+                                        context.Direction == 1 ? "BUY" : "SELL",
+                                        context.SweepCandleTime,
+                                        sweepConfirmationTime);
+                                }
+                            }
+                            else
+                            {
+                                // Sweep был принят алгоритмом, но не подходит
+                                // для восстановления из-за времени формирования.
+                                // Не учитываем его как принятый торговый Sweep.
+                                _sweepsAccepted = Math.Max(0, _sweepsAccepted - 1);
+
+                                // CheckLiquiditySweep уже мог нарисовать Sweep.
+                                // Удаляем его, чтобы не оставлять ложную визуализацию.
+                                ClearSweepVisualization(sweepCandleTime);
 
                                 Print(
-                                    "HISTORICAL SWEEP RECOVERED | ID: {0} | Direction: {1} | Sweep: {2:yyyy-MM-dd HH:mm}",
-                                    context.SetupId,
-                                    context.Direction == 1 ? "BUY" : "SELL",
-                                    context.SweepCandleTime);
+                                    "HISTORICAL SWEEP SKIPPED | Outside Trading Hours | Sweep: {0:yyyy-MM-dd HH:mm} | Confirmation: {1:yyyy-MM-dd HH:mm} | Sweep Inside: {2} | Confirmation Inside: {3}",
+                                    sweepCandleTime,
+                                    sweepConfirmationTime,
+                                    sweepCandleInsideTradingHours,
+                                    sweepConfirmationInsideTradingHours);
                             }
                         }
 
