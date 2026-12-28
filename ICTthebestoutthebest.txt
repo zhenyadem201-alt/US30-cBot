@@ -1594,7 +1594,8 @@ namespace cAlgo.Robots
                         CheckLiquiditySweep(htfIndex, ltfIndex);
 
                         if (_direction != 0 &&
-                            _sweepsAccepted > acceptedBefore)
+                            _sweepsAccepted > acceptedBefore &&
+                            IsWithinTradingHours(evaluationTime))
                         {
                             SetupContext context = CaptureCurrentSetup();
 
@@ -6746,20 +6747,36 @@ namespace cAlgo.Robots
         // TRADING HOURS
         private bool IsWithinTradingHours()
         {
+            return IsWithinTradingHours(Server.Time);
+        }
+
+        // Проверка торгового окна для конкретного исторического времени.
+        private bool IsWithinTradingHours(DateTime utcTime)
+        {
             if (!EnableTradingHoursFilter)
                 return true;
 
-            TimeSpan start = new TimeSpan(TradingStartHourUtc, TradingStartMinuteUtc, 0);
-            TimeSpan end = new TimeSpan(TradingEndHourUtc, TradingEndMinuteUtc, 0);
-            TimeSpan now = Server.Time.TimeOfDay;
+            TimeSpan start = new TimeSpan(
+                TradingStartHourUtc,
+                TradingStartMinuteUtc,
+                0);
+
+            TimeSpan end = new TimeSpan(
+                TradingEndHourUtc,
+                TradingEndMinuteUtc,
+                0);
+
+            TimeSpan checkTime = utcTime.TimeOfDay;
 
             if (start == end)
                 return false;
 
+            // Обычное торговое окно.
             if (start < end)
-                return now >= start && now < end;
+                return checkTime >= start && checkTime < end;
 
-            return now >= start || now < end;
+            // Торговое окно через полночь, например 22:00–02:00 UTC.
+            return checkTime >= start || checkTime < end;
         }
 
         private void EnforceTradingHours()
