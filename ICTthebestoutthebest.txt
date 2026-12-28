@@ -1491,9 +1491,20 @@ namespace cAlgo.Robots
                                         selectedEntryOverride);
 
                                     if (_lastPlacedPendingOrderId >= 0)
+                                    {
                                         context.Stage = SetupStage.PendingOrderPlaced;
-
-                                    removeContext = true;
+                                        removeContext = true;
+                                    }
+                                    else if (!IsWithinTradingHours())
+                                    {
+                                        // Сетап остаётся активным до истечения срока действия
+                                        // или до открытия разрешённого торгового окна.
+                                        removeContext = false;
+                                    }
+                                    else
+                                    {
+                                        removeContext = true;
+                                    }
                                 }
                             }
                         }
@@ -6511,7 +6522,7 @@ namespace cAlgo.Robots
             if (!IsWithinTradingHours())
             {
                 Print(
-                    "ORDER BLOCKED | Outside Trading Hours | Direction: {0} | Time: {1:yyyy-MM-dd HH:mm:ss}",
+                    "ORDER DEFERRED | Outside Trading Hours | Direction: {0} | Time: {1:yyyy-MM-dd HH:mm:ss} | Setup retained.",
                     direction == 1 ? "BUY" : "SELL",
                     Server.Time);
 
