@@ -6508,6 +6508,15 @@ namespace cAlgo.Robots
             int direction,
             double? entryOverride = null)
         {
+            if (!IsWithinTradingHours())
+            {
+                Print(
+                    "ORDER BLOCKED | Outside Trading Hours | Direction: {0} | Time: {1:yyyy-MM-dd HH:mm:ss}",
+                    direction == 1 ? "BUY" : "SELL",
+                    Server.Time);
+
+                return;
+            }
             if (!IsDirectionAllowedByBias(direction))
             {
                 _biasRevalidatedRejected++;
