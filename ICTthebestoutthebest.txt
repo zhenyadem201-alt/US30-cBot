@@ -1247,76 +1247,34 @@ namespace cAlgo.Robots
             if (CanAcceptAnotherSetup())
             {
                 ClearCurrentSetupFields();
-
                 int acceptedBefore = _sweepsAccepted;
-
                 CheckLiquiditySweep(htfIndex, ltfIndex);
-
                 if (_direction != 0 && _sweepsAccepted > acceptedBefore)
                 {
-                    // Время свечи, которая сняла ликвидность.
-                    DateTime sweepCandleTime = _sweepCandleTime;
+                    SetupContext context = CaptureCurrentSetup();
 
-                    // Время подтверждения Sweep.
-                    // ltfIndex — последняя закрытая M5-свеча.
-                    // Следующая M5-свеча начинается в момент её закрытия.
-                    DateTime sweepConfirmationTime =
-                        Bars.OpenTimes[ltfIndex].AddMinutes(5);
+                    // One sweep candle in one direction = one independent setup.
+                    // Different sweep candles can still create new setups.
+                    string sweepEventKey =
+                        context.Direction + "|" + context.SweepCandleTime.Ticks;
 
-                    bool sweepCandleInsideTradingHours =
-                        sweepCandleTime != DateTime.MinValue &&
-                        IsWithinTradingHours(sweepCandleTime);
-
-                    bool sweepConfirmationInsideTradingHours =
-                        IsWithinTradingHours(sweepConfirmationTime);
-
-                    // Строгое правило:
-                    // и Sweep-свеча, и подтверждение Sweep
-                    // должны находиться внутри Trading Start / End.
-                    if (sweepCandleInsideTradingHours &&
-                        sweepConfirmationInsideTradingHours)
+                    if (_acceptedSweepEvents.Add(sweepEventKey))
                     {
-                        SetupContext context = CaptureCurrentSetup();
+                        _activeSetups.Add(context);
 
-                        // One sweep candle in one direction = one independent setup.
-                        string sweepEventKey =
-                            context.Direction + "|" + context.SweepCandleTime.Ticks;
-
-                        if (_acceptedSweepEvents.Add(sweepEventKey))
-                        {
-                            _activeSetups.Add(context);
-
-                            Print("SETUP CONTEXT CREATED | ID: {0} | Direction: {1} | Active: {2} | Pending: {3}",
-                                context.SetupId,
-                                context.Direction == 1 ? "BUY" : "SELL",
-                                _activeSetups.Count,
-                                GetMatchingPendingOrders().Length);
-                        }
-                        else
-                        {
-                            Print("DUPLICATE SWEEP BLOCKED | Direction: {0} | Sweep time: {1:yyyy-MM-dd HH:mm}",
-                                context.Direction == 1 ? "BUY" : "SELL",
-                                context.SweepCandleTime);
-                        }
+                        Print("SETUP CONTEXT CREATED | ID: {0} | Direction: {1} | Active: {2} | Pending: {3}",
+                            context.SetupId,
+                            context.Direction == 1 ? "BUY" : "SELL",
+                            _activeSetups.Count,
+                            GetMatchingPendingOrders().Length);
                     }
                     else
                     {
-                        // Sweep был обнаружен, но не соответствует
-                        // строгому правилу торгового окна.
-                        _sweepsAccepted = Math.Max(0, _sweepsAccepted - 1);
-
-                        // Удаляем визуализацию отклонённого Sweep.
-                        ClearSweepVisualization(sweepCandleTime);
-
-                        Print(
-                            "LIVE SWEEP SKIPPED | Outside Trading Hours | Sweep: {0:yyyy-MM-dd HH:mm} | Confirmation: {1:yyyy-MM-dd HH:mm} | Sweep Inside: {2} | Confirmation Inside: {3}",
-                            sweepCandleTime,
-                            sweepConfirmationTime,
-                            sweepCandleInsideTradingHours,
-                            sweepConfirmationInsideTradingHours);
+                        Print("DUPLICATE SWEEP BLOCKED | Direction: {0} | Sweep time: {1:yyyy-MM-dd HH:mm}",
+                            context.Direction == 1 ? "BUY" : "SELL",
+                            context.SweepCandleTime);
                     }
                 }
-
                 ClearCurrentSetupFields();
             }
             else if (_htf.OpenTimes[htfIndex] != _lastHtfBarTime)
@@ -1491,20 +1449,9 @@ namespace cAlgo.Robots
                                         selectedEntryOverride);
 
                                     if (_lastPlacedPendingOrderId >= 0)
-                                    {
                                         context.Stage = SetupStage.PendingOrderPlaced;
-                                        removeContext = true;
-                                    }
-                                    else if (!IsWithinTradingHours())
-                                    {
-                                        // Сетап остаётся активным до истечения срока действия
-                                        // или до открытия разрешённого торгового окна.
-                                        removeContext = false;
-                                    }
-                                    else
-                                    {
-                                        removeContext = true;
-                                    }
+
+                                    removeContext = true;
                                 }
                             }
                         }
@@ -1646,72 +1593,30 @@ namespace cAlgo.Robots
 
                         CheckLiquiditySweep(htfIndex, ltfIndex);
 
-                        bool sweepWasAccepted =
-                            _direction != 0 &&
-                            _sweepsAccepted > acceptedBefore;
-
-                        if (sweepWasAccepted)
+                        if (_direction != 0 &&
+                            _sweepsAccepted > acceptedBefore)
                         {
-                            // Время открытия именно той HTF-свечи,
-                            // которая сняла ликвидность.
-                            DateTime sweepCandleTime = _sweepCandleTime;
+                            SetupContext context = CaptureCurrentSetup();
 
-                            // Время, когда Sweep был подтверждён
-                            // и обнаружен роботом при историческом replay.
-                            DateTime sweepConfirmationTime = evaluationTime;
+                            // CaptureCurrentSetup uses the current Bars.Count
+                            // for CreatedLtfIndex. During replay, use the
+                            // actual historical M5 index instead.
+                            context.CreatedLtfIndex = ltfIndex;
 
-                            bool sweepCandleInsideTradingHours =
-                                sweepCandleTime != DateTime.MinValue &&
-                                IsWithinTradingHours(sweepCandleTime);
+                            string sweepEventKey =
+                                context.Direction + "|" +
+                                context.SweepCandleTime.Ticks;
 
-                            bool sweepConfirmationInsideTradingHours =
-                                IsWithinTradingHours(sweepConfirmationTime);
-
-                            // Строгое правило:
-                            // и сама Sweep-свеча, и её подтверждение
-                            // должны находиться внутри Trading Start / End.
-                            if (sweepCandleInsideTradingHours &&
-                                sweepConfirmationInsideTradingHours)
+                            if (_acceptedSweepEvents.Add(sweepEventKey))
                             {
-                                SetupContext context = CaptureCurrentSetup();
-
-                                // Используем реальный исторический M5 индекс.
-                                context.CreatedLtfIndex = ltfIndex;
-
-                                string sweepEventKey =
-                                    context.Direction + "|" +
-                                    context.SweepCandleTime.Ticks;
-
-                                if (_acceptedSweepEvents.Add(sweepEventKey))
-                                {
-                                    _activeSetups.Add(context);
-                                    recoveredSweeps++;
-
-                                    Print(
-                                        "HISTORICAL SWEEP RECOVERED | ID: {0} | Direction: {1} | Sweep: {2:yyyy-MM-dd HH:mm} | Confirmation: {3:yyyy-MM-dd HH:mm}",
-                                        context.SetupId,
-                                        context.Direction == 1 ? "BUY" : "SELL",
-                                        context.SweepCandleTime,
-                                        sweepConfirmationTime);
-                                }
-                            }
-                            else
-                            {
-                                // Sweep был принят алгоритмом, но не подходит
-                                // для восстановления из-за времени формирования.
-                                // Не учитываем его как принятый торговый Sweep.
-                                _sweepsAccepted = Math.Max(0, _sweepsAccepted - 1);
-
-                                // CheckLiquiditySweep уже мог нарисовать Sweep.
-                                // Удаляем его, чтобы не оставлять ложную визуализацию.
-                                ClearSweepVisualization(sweepCandleTime);
+                                _activeSetups.Add(context);
+                                recoveredSweeps++;
 
                                 Print(
-                                    "HISTORICAL SWEEP SKIPPED | Outside Trading Hours | Sweep: {0:yyyy-MM-dd HH:mm} | Confirmation: {1:yyyy-MM-dd HH:mm} | Sweep Inside: {2} | Confirmation Inside: {3}",
-                                    sweepCandleTime,
-                                    sweepConfirmationTime,
-                                    sweepCandleInsideTradingHours,
-                                    sweepConfirmationInsideTradingHours);
+                                    "HISTORICAL SWEEP RECOVERED | ID: {0} | Direction: {1} | Sweep: {2:yyyy-MM-dd HH:mm}",
+                                    context.SetupId,
+                                    context.Direction == 1 ? "BUY" : "SELL",
+                                    context.SweepCandleTime);
                             }
                         }
 
@@ -6519,15 +6424,6 @@ namespace cAlgo.Robots
             int direction,
             double? entryOverride = null)
         {
-            if (!IsWithinTradingHours())
-            {
-                Print(
-                    "ORDER DEFERRED | Outside Trading Hours | Direction: {0} | Time: {1:yyyy-MM-dd HH:mm:ss} | Setup retained.",
-                    direction == 1 ? "BUY" : "SELL",
-                    Server.Time);
-
-                return;
-            }
             if (!IsDirectionAllowedByBias(direction))
             {
                 _biasRevalidatedRejected++;
@@ -6850,36 +6746,20 @@ namespace cAlgo.Robots
         // TRADING HOURS
         private bool IsWithinTradingHours()
         {
-            return IsWithinTradingHours(Server.Time);
-        }
-
-        // Проверка торгового окна для конкретного исторического времени.
-        private bool IsWithinTradingHours(DateTime utcTime)
-        {
             if (!EnableTradingHoursFilter)
                 return true;
 
-            TimeSpan start = new TimeSpan(
-                TradingStartHourUtc,
-                TradingStartMinuteUtc,
-                0);
-
-            TimeSpan end = new TimeSpan(
-                TradingEndHourUtc,
-                TradingEndMinuteUtc,
-                0);
-
-            TimeSpan checkTime = utcTime.TimeOfDay;
+            TimeSpan start = new TimeSpan(TradingStartHourUtc, TradingStartMinuteUtc, 0);
+            TimeSpan end = new TimeSpan(TradingEndHourUtc, TradingEndMinuteUtc, 0);
+            TimeSpan now = Server.Time.TimeOfDay;
 
             if (start == end)
                 return false;
 
-            // Обычное торговое окно.
             if (start < end)
-                return checkTime >= start && checkTime < end;
+                return now >= start && now < end;
 
-            // Торговое окно через полночь, например 22:00–02:00 UTC.
-            return checkTime >= start || checkTime < end;
+            return now >= start || now < end;
         }
 
         private void EnforceTradingHours()
